@@ -1,0 +1,147 @@
+import logging
+import mimetypes
+from urllib.error import URLError
+from urllib.parse import urlparse
+from urllib.request import urlopen
+
+from django.core.files.base import ContentFile
+from django.core.mail import send_mail
+from django.conf import settings
+
+from apps.authentication.models import OTP
+from apps.authentication.sms import send_otp_sms
+from apps.authentication.utils.common import _is_otp_locked, _register_otp_event
+
+
+logger = logging.getLogger(__name__)
+
+
+def send_verification_email(user, otp_code):
+    subject = "Verify your Teacher Account"
+    html_message = f"""
+            Hello {user.get_full_name() or user.email},
+
+            Welcome!
+
+            Your email verification OTP is:
+
+            {otp_code}
+
+            This OTP is valid for 10 minutes.
+
+            If you did not create this account, please ignore this email.
+
+            Thanks,
+            {settings.SITE_NAME}
+            """
+    return send_mail(
+        subject=subject,
+        message=html_message,
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        fail_silently=False,
+    )
+
+
+def forgot_password_email(user, otp_code):
+    subject = "Reset Your Password"
+    html_message = f"""
+            Hello {user.get_full_name() or user.email},
+
+            Your password reset OTP is:
+
+            {otp_code}
+
+            This OTP is valid for 10 minutes.
+
+            If you did not request this, please ignore this email.
+
+            Thanks,
+            {settings.SITE_NAME}
+            """
+    return send_mail(
+        subject=subject,
+        message=html_message,
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        html_message=html_message,
+        fail_silently=False,
+    )
+
+
+def _save_remote_image_to_field(field_file, image_url, filename_prefix):
+    if not image_url:
+        return False
+
+    try:
+        with urlopen(image_url, timeout=10) as response:
+            content = response.read()
+            content_type = (response.headers.get("Content-Type") or "").split(";")[0].strip()
+    except (URLError, ValueError, TimeoutError, OSError) as exc:
+        logger.warning("Unable to fetch remote profile image from %s: %s", image_url, exc)
+        return False
+
+    extension = mimetypes.guess_extension(content_type) or ".jpg"
+    parsed = urlparse(image_url)
+    filename = f"{filename_prefix}{extension}"
+    if parsed.path:
+        basename = parsed.path.rsplit("/", 1)[-1]
+        if "." in basename:
+            filename = basename
+
+    try:
+        field_file.save(filename, ContentFile(content), save=False)
+        return True
+    except Exception as exc:  # pragma: no cover - defensive fallback
+        logger.warning("Unable to attach remote profile image %s: %s", image_url, exc)
+        return False
+
+
+def _apply_google_profile(user, profile, *, full_name="", address="", profile_picture_url=""):
+    updated_user_fields = []
+    if full_name and user.full_name != full_name:
+        user.full_name = full_name
+        updated_user_fields.append("full_name")
+    if not user.is_active:
+        user.is_active = True
+        updated_user_fields.append("is_active")
+    if not user.is_verified:
+        user.is_verified = True
+        updated_user_fields.append("is_verified")
+    if updated_user_fields:
+        user.save(update_fields=updated_user_fields)
+
+    profile_changed = False
+    if full_name and getattr(profile, "full_name", "") != full_name:
+        profile.full_name = full_name
+        profile_changed = True
+    if address is not None and hasattr(profile, "address") and getattr(profile, "address", "") != address:
+        profile.address = address
+        profile_changed = True
+
+    if profile_picture_url and hasattr(profile, "profile_picture") and not profile.profile_picture:
+        profile_changed = _save_remote_image_to_field(
+            profile.profile_picture,
+            profile_picture_url,
+            f"profile_{user.pk}",
+        ) or profile_changed
+
+    if profile_changed:
+        profile.save()
+
+    return profile
+
+
+def _send_otp_for_user(user, code, channel, destination=None):
+    if _is_otp_locked(user, "send"):
+        return False, "Too many OTP send attempts. Please wait before trying again."
+
+    if not _register_otp_event(user, "send"):
+        return False, "Too many OTP send attempts. Please wait before trying again."
+
+    if channel == OTP.CHANNEL_EMAIL:
+        sent = send_verification_email(user, code)
+    else:
+        sent = send_otp_sms(code, destination or user.phone_number)
+
+    return sent, None

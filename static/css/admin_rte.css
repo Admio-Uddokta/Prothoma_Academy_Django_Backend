@@ -1,0 +1,48 @@
+.admin-rte-wrapper { border: 1px solid #e5e7eb; border-radius: 6px; overflow: hidden; }
+.admin-rte-toolbar { background: #f8fafc; padding: 6px; display: flex; gap: 6px; border-bottom: 1px solid #e6e9ee; }
+.admin-rte-btn { background: white; border: 1px solid #d1d5db; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+.admin-rte-btn:hover { background: #f1f5f9; }
+.admin-rte-editor { min-height: 160px; padding: 12px; background: white; outline: none; }
+
+.admin-rte-btn[disabled] { opacity: 0.6; cursor: default; }
+.admin-rte-editor img { max-width: 100%; display: block; margin: 8px 0; }
+.admin-rte-editor audio, .admin-rte-editor video { display: block; margin: 8px 0; max-width: 100%; }
+
+/* highlight-link styling for editor preview */
+.highlight-link {
+    display: inline-block;
+    padding: 0 8px;
+    border-radius: 999px;
+    text-decoration: none;
+    font-weight: 700;
+    border: 1px solid transparent;
+}
+.highlight-link--blue,
+.highlight-link--link { background: rgba(59,130,246,0.12); color: #1d4ed8; border-color: rgba(59,130,246,0.22); }
+.highlight-link--red { background: rgba(239,68,68,0.12); color: #dc2626; border-color: rgba(239,68,68,0.2); }
+.highlight-link--image { background: rgba(16,185,129,0.12); color: #047857; border-color: rgba(16,185,129,0.22); }
+.highlight-link--audio { background: rgba(249,115,22,0.12); color: #c2410c; border-color: rgba(249,115,22,0.22); }
+.highlight-link--video { background: rgba(139,92,246,0.12); color: #7c3aed; border-color: rgba(139,92,246,0.22); }
+.highlight-link--youtube { background: rgba(239,68,68,0.12); color: #b91c1c; border-color: rgba(239,68,68,0.22); }
+
+@media (prefers-color-scheme: dark) {
+	.highlight-link { background: rgba(96,165,250,0.08); }
+	.highlight-link--blue,
+	.highlight-link--link { color: #93c5fd; }
+	.highlight-link--red,
+    .highlight-link--youtube { color: #fca5a5; }
+    .highlight-link--image { color: #86efac; }
+    .highlight-link--audio { color: #fdba74; }
+    .highlight-link--video { color: #c4b5fd; }
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+	.admin-rte-wrapper { border-color: #374151; }
+	.admin-rte-toolbar { background: #0b1220; border-bottom: 1px solid #1f2937; }
+	.admin-rte-btn { background: #0b1220; border: 1px solid #374151; color: #e5e7eb; }
+	.admin-rte-btn:hover { background: #111827; }
+	.admin-rte-editor { min-height: 160px; padding: 12px; background: #0b1220; color: #e5e7eb; }
+	.admin-rte-editor a { color: #60a5fa; }
+	.admin-rte-toolbar, .admin-rte-editor, .admin-rte-btn { transition: background .12s ease, color .12s ease; }
+}

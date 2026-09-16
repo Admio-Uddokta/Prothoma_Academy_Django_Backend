@@ -1,0 +1,666 @@
+from datetime import timedelta
+
+from django.db import IntegrityError
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework.views import APIView
+
+from apps.authentication.models import OTP, PasswordResetSession, User
+from apps.authentication.models import UserRole
+from apps.authentication.serializers import (
+    StudentLoginSerializer,
+    StudentProfileSerializer,
+    StudentRegisterSerializer,
+    TeacherLoginSerializer,
+    TeacherProfileSerializer,
+    TeacherRegisterSerializer,
+)
+from apps.authentication.firebase import verify_id_token
+from apps.authentication.sms import send_otp_sms
+from apps.authentication.utils.common import (
+    _clear_otp_limits,
+    _is_otp_locked,
+    _register_otp_event,
+    _resolve_contact,
+    generate_otp,
+)
+from apps.authentication.utils.student import _student_issue_session_login
+from apps.authentication.utils.teacher import (
+    _apply_google_profile,
+    _send_otp_for_user,
+    forgot_password_email,
+    send_verification_email,
+)
+from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
+from apps.teacher_dashboard.models import TeacherProfile
+
+
+class RegisterView(APIView):
+    def post(self, request):
+        serializer = TeacherRegisterSerializer(data=request.data)
+        if serializer.is_valid():
+            user = serializer.save()
+            channel = OTP.CHANNEL_EMAIL if user.email else OTP.CHANNEL_SMS
+            channel_label = "email" if channel == OTP.CHANNEL_EMAIL else "phone number"
+            code = generate_otp(user, channel=channel)
+            sent, error_message = _send_otp_for_user(
+                user,
+                code,
+                channel,
+                user.phone_number if channel == OTP.CHANNEL_SMS else None,
+            )
+            if not sent:
+                user.delete()
+                return Response(
+                    {"message": error_message or f"Failed to send OTP to your {channel_label}."},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+            return Response({"message": f"OTP sent to your {channel_label}. Please verify to complete registration."}, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class VerifyOTPView(APIView):
+    def post(self, request):
+        contact = request.data.get("email_or_phone") or request.data.get("email")
+        otp = request.data.get("otp")
+        otp_type = request.data.get("type", "register")
+        if not contact or not otp:
+            return Response({"message": "Email/phone and OTP are required."}, status=status.HTTP_400_BAD_REQUEST)
+        user = _resolve_contact(contact)
+        if not user:
+            return Response({"message": "User with this contact does not exist."}, status=status.HTTP_404_NOT_FOUND)
+        if _is_otp_locked(user, "verify"):
+            return Response({"message": "Too many invalid OTP attempts. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        try:
+            otp_record = OTP.objects.get(user=user, code=otp, is_used=False, expires_at__gt=timezone.now())
+        except OTP.DoesNotExist:
+            if not _register_otp_event(user, "verify"):
+                return Response({"message": "Too many invalid OTP attempts. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return Response({"message": "Invalid OTP."}, status=status.HTTP_400_BAD_REQUEST)
+        user.is_verified = True
+        user.is_active = True
+        user.save(update_fields=["is_verified", "is_active"])
+        otp_record.is_used = True
+        otp_record.save(update_fields=["is_used"])
+        _clear_otp_limits(user, "verify", "send")
+        response_data = {"message": "OTP verified successfully."}
+        if otp_type != "register":
+            session = PasswordResetSession.objects.create(user=user, expires_at=timezone.now() + timedelta(minutes=15))
+            response_data["reset_token"] = str(session.token)
+        else:
+            refresh = RefreshToken.for_user(user)
+            response_data["refresh_token"] = str(refresh)
+            response_data["access_token"] = str(refresh.access_token)
+        return Response(response_data)
+
+
+class ResendOTPView(APIView):
+    def post(self, request):
+        contact = request.data.get("email_or_phone") or request.data.get("email")
+        if not contact:
+            return Response({"message": "Email/phone is required."}, status=status.HTTP_400_BAD_REQUEST)
+        user = _resolve_contact(contact)
+        if not user:
+            return Response({"message": "User with this contact does not exist."}, status=status.HTTP_404_NOT_FOUND)
+        if user.is_verified:
+            return Response({"message": "User is already verified."}, status=status.HTTP_400_BAD_REQUEST)
+        if _is_otp_locked(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        if not _register_otp_event(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        code = generate_otp(user, channel=OTP.CHANNEL_SMS if user.phone_number and not user.email else OTP.CHANNEL_EMAIL)
+        sent = send_verification_email(user, code) if user.email else send_otp_sms(code, user.phone_number)
+        if not sent:
+            return Response({"message": "Failed to send verification."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({"message": "A new OTP has been sent to your contact."})
+
+
+class LoginView(APIView):
+    def post(self, request):
+        serializer = TeacherLoginSerializer(data=request.data)
+        if serializer.is_valid():
+            user = serializer.validated_data["user"]
+            try:
+                TeacherProfile.objects.update_or_create(user=user)
+            except IntegrityError:
+                pass
+            refresh = RefreshToken.for_user(user)
+            return Response({"message": "Teacher login successful", "refresh_token": str(refresh), "access_token": str(refresh.access_token), "user": {"id": user.id, "email": user.email, "name": user.get_full_name(), "profile_picture": user.profile.profile_picture.url if hasattr(user, "profile") and hasattr(user.profile, "profile_picture") and user.profile.profile_picture else None}})
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class TeacherProfileView(APIView):
+    permission_classes = [IsAuthenticated]
+    def get(self, request):
+        profile = getattr(request.user, "teacher_profile", None)
+        if not profile:
+            return Response({"message": "Teacher profile not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"message": "Teacher profile retrieved successfully", "data": TeacherProfileSerializer(profile, context={"request": request}).data})
+    def put(self, request):
+        profile = getattr(request.user, "teacher_profile", None)
+        if not profile:
+            return Response({"message": "Teacher profile not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = TeacherProfileSerializer(profile, data=request.data, partial=True, context={"request": request})
+        if serializer.is_valid():
+            serializer.save()
+            return Response({"message": "Teacher profile updated successfully", "data": serializer.data})
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+    def post(self, request):
+        current_password = request.data.get("current_password")
+        new_password = request.data.get("new_password")
+        confirm_password = request.data.get("confirm_password")
+        if not current_password or not new_password or not confirm_password:
+            return Response({"message": "All password fields are required."}, status=status.HTTP_400_BAD_REQUEST)
+        if new_password != confirm_password:
+            return Response({"message": "New passwords do not match."}, status=status.HTTP_400_BAD_REQUEST)
+        user = request.user
+        if not user.check_password(current_password):
+            return Response({"message": "Current password is incorrect."}, status=status.HTTP_400_BAD_REQUEST)
+        user.set_password(new_password)
+        user.save()
+        return Response({"message": "Password changed successfully."})
+
+
+class ForgotPasswordView(APIView):
+    def post(self, request):
+        contact = request.data.get("email_or_phone")
+        user = _resolve_contact(contact)
+        if not user:
+            return Response({"message": "User with this contact does not exist."}, status=status.HTTP_404_NOT_FOUND)
+        if _is_otp_locked(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        code = generate_otp(user, channel=OTP.CHANNEL_EMAIL if user.email else OTP.CHANNEL_SMS)
+        sent = forgot_password_email(user, code) if user.email else send_otp_sms(code, user.phone_number)
+        if not _register_otp_event(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        if not sent:
+            return Response({"message": "Failed to send password reset OTP."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({"message": "A password reset OTP has been sent to your contact."})
+
+
+class ResetPasswordView(APIView):
+    def post(self, request):
+        contact = request.data.get("email_or_phone")
+        reset_token = request.data.get("reset_token")
+        new_password = request.data.get("password")
+        confirm_password = request.data.get("confirm_password")
+        if not contact or not reset_token or not new_password or not confirm_password:
+            return Response({"message": "All fields are required."}, status=status.HTTP_400_BAD_REQUEST)
+        if new_password != confirm_password:
+            return Response({"message": "New passwords do not match."}, status=status.HTTP_400_BAD_REQUEST)
+        user = _resolve_contact(contact)
+        if not user:
+            return Response({"message": "User with this contact does not exist."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            session = PasswordResetSession.objects.get(user=user, token=reset_token, is_used=False, expires_at__gt=timezone.now())
+        except PasswordResetSession.DoesNotExist:
+            return Response({"message": "Invalid reset token."}, status=status.HTTP_400_BAD_REQUEST)
+        user.set_password(new_password)
+        user.save()
+        session.is_used = True
+        session.save(update_fields=["is_used"])
+        return Response({"message": "Password reset successfully."})
+
+
+class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+    def post(self, request):
+        return Response({"message": "Logged out successfully."})
+
+
+class FirebaseGoogleLoginView(APIView):
+    def post(self, request):
+        id_token = request.data.get("id_token")
+        if not id_token:
+            return Response({"message": "id_token is required."}, status=status.HTTP_400_BAD_REQUEST)
+        payload = verify_id_token(id_token)
+        email = payload.get("email")
+        if not email:
+            return Response({"message": "Email not found in Google token."}, status=status.HTTP_400_BAD_REQUEST)
+        full_name = (payload.get("name") or request.data.get("full_name") or "").strip()
+        address = (request.data.get("address") or payload.get("address") or "").strip()
+        profile_picture_url = (request.data.get("profile_picture_url") or payload.get("picture") or "").strip()
+        user, created = User.objects.get_or_create(
+            email=email.lower(),
+            defaults={
+                "full_name": full_name,
+                "role": UserRole.TEACHER,
+                "is_active": True,
+                "is_verified": True,
+            },
+        )
+        if not created and user.role not in (UserRole.TEACHER,):
+            return Response({"message": "This account is not registered as a teacher."}, status=status.HTTP_400_BAD_REQUEST)
+        updated_fields = []
+        if created:
+            user.set_unusable_password()
+            updated_fields.append("password")
+        if full_name and user.full_name != full_name:
+            user.full_name = full_name
+            updated_fields.append("full_name")
+        if not user.is_active:
+            user.is_active = True
+            updated_fields.append("is_active")
+        if not user.is_verified:
+            user.is_verified = True
+            updated_fields.append("is_verified")
+        if updated_fields or created:
+            user.save(update_fields=updated_fields or None)
+
+        try:
+            profile, _ = TeacherProfile.objects.update_or_create(
+                user=user,
+                defaults={
+                    "full_name": full_name or user.full_name,
+                    "phone_number": user.phone_number,
+                    "address": address,
+                },
+            )
+            _apply_google_profile(
+                user,
+                profile,
+                full_name=full_name or user.full_name,
+                address=address,
+                profile_picture_url=profile_picture_url,
+            )
+        except IntegrityError:
+            pass
+
+        refresh = RefreshToken.for_user(user)
+        return Response({"message": "Google login successful", "refresh_token": str(refresh), "access_token": str(refresh.access_token), "user": {"id": user.id, "email": user.email, "name": user.get_full_name(), "profile_picture": getattr(getattr(user, "profile", None), "profile_picture", None).url if getattr(getattr(user, "profile", None), "profile_picture", None) else None}})
+
+
+class StudentRegisterView(APIView):
+    def post(self, request):
+        serializer = StudentRegisterSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        user = serializer.save()
+
+        channel = OTP.CHANNEL_SMS if user.phone_number and not user.email else OTP.CHANNEL_EMAIL
+        code = generate_otp(user, channel=channel)
+        sent, error_message = _send_otp_for_user(
+            user,
+            code,
+            channel,
+            user.phone_number if channel == OTP.CHANNEL_SMS else None,
+        )
+
+        if not sent:
+            user.delete()
+            return Response(
+                {"message": error_message or "We could not send the OTP. Please try again."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        return Response(
+            {"message": "OTP sent to your contact. Please verify to complete registration."},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class StudentVerifyOTPView(APIView):
+    def post(self, request):
+        contact = request.data.get("email_or_phone") or request.data.get("email")
+        otp = request.data.get("otp")
+        otp_type = request.data.get("type", "register")
+
+        if not contact or not otp:
+            return Response({"message": "Email/phone and OTP are required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = _resolve_contact(contact)
+        if not user:
+            return Response({"message": "User with this contact does not exist."}, status=status.HTTP_404_NOT_FOUND)
+        if _is_otp_locked(user, "verify"):
+            return Response({"message": "Too many invalid OTP attempts. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        try:
+            otp_record = OTP.objects.get(user=user, code=otp, is_used=False, expires_at__gt=timezone.now())
+        except OTP.DoesNotExist:
+            if not _register_otp_event(user, "verify"):
+                return Response({"message": "Too many invalid OTP attempts. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return Response({"message": "Invalid OTP."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.is_verified = True
+        user.is_active = True
+        user.save(update_fields=["is_verified", "is_active"])
+
+        otp_record.is_used = True
+        otp_record.save(update_fields=["is_used"])
+        _clear_otp_limits(user, "verify", "send")
+
+        if otp_type != "register":
+            session = PasswordResetSession.objects.create(user=user, expires_at=timezone.now() + timedelta(minutes=15))
+            return Response({"message": "OTP verified successfully.", "reset_token": str(session.token)})
+
+        refresh = RefreshToken.for_user(user)
+        return Response(
+            {
+                "message": "OTP verified successfully.",
+                "refresh_token": str(refresh),
+                "access_token": str(refresh.access_token),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class StudentResendOTPView(APIView):
+    def post(self, request):
+        contact = request.data.get("email_or_phone") or request.data.get("email")
+        if not contact:
+            return Response({"message": "Email/phone is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = _resolve_contact(contact)
+        if not user:
+            return Response({"message": "User with this contact does not exist."}, status=status.HTTP_404_NOT_FOUND)
+        if user.is_verified:
+            return Response({"message": "User is already verified."}, status=status.HTTP_400_BAD_REQUEST)
+        if _is_otp_locked(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        if not _register_otp_event(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        code = generate_otp(user, channel=OTP.CHANNEL_SMS if user.phone_number and not user.email else OTP.CHANNEL_EMAIL)
+        sent = send_verification_email(user, code) if user.email else send_otp_sms(code, user.phone_number)
+        if not sent:
+            return Response({"message": "Failed to send verification."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({"message": "A new OTP has been sent to your contact."}, status=status.HTTP_200_OK)
+
+
+class StudentLoginView(APIView):
+    def post(self, request):
+        serializer = StudentLoginSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        user = serializer.validated_data["user"]
+        return _student_issue_session_login(request, user)
+
+
+class StudentFirebaseGoogleLoginView(APIView):
+    def post(self, request):
+        id_token = request.data.get("id_token")
+        if not id_token:
+            return Response({"message": "ID token is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            decoded_token = verify_id_token(id_token)
+        except Exception as exc:
+            return Response({"message": "Invalid Firebase token", "detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        email = (decoded_token.get("email") or "").strip()
+        if not email:
+            return Response({"message": "Email not found in Firebase token"}, status=status.HTTP_400_BAD_REQUEST)
+
+        full_name = (request.data.get("full_name") or decoded_token.get("name") or "").strip()
+        address = (request.data.get("address") or decoded_token.get("address") or "").strip()
+        profile_picture_url = (request.data.get("profile_picture_url") or decoded_token.get("picture") or "").strip()
+
+        normalized_email = email.lower()
+        user = User.objects.filter(email__iexact=normalized_email).first()
+        created = False
+        if user is None:
+            user = User.objects.create_user(
+                email=normalized_email,
+                phone_number="",
+                full_name=full_name,
+                role=UserRole.STUDENT,
+                is_active=True,
+                is_verified=True,
+            )
+            user.set_unusable_password()
+            user.save()
+            created = True
+        else:
+            if user.role not in (UserRole.STUDENT,):
+                return Response({"message": "This account is not registered as a student."}, status=status.HTTP_400_BAD_REQUEST)
+            if not user.is_active:
+                user.is_active = True
+            if not user.is_verified:
+                user.is_verified = True
+            user.save()
+
+        try:
+            profile, _ = StudentProfile.objects.update_or_create(
+                user=user,
+                defaults={
+                    "full_name": full_name or user.full_name,
+                    "phone_number": user.phone_number,
+                    "address": address,
+                },
+            )
+            _apply_google_profile(
+                user,
+                profile,
+                full_name=full_name or user.full_name,
+                address=address,
+                profile_picture_url=profile_picture_url,
+            )
+        except IntegrityError:
+            pass
+
+        return _student_issue_session_login(request, user, created=created)
+
+
+class StudentForgotPasswordView(APIView):
+    def post(self, request):
+        contact = request.data.get("email_or_phone") or request.data.get("email")
+        if not contact:
+            return Response({"message": "Email or phone number is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = _resolve_contact(contact)
+        if not user:
+            return Response({"message": "User with this contact does not exist."}, status=status.HTTP_404_NOT_FOUND)
+        if _is_otp_locked(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        if not _register_otp_event(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        code = generate_otp(user, channel=OTP.CHANNEL_EMAIL if user.email else OTP.CHANNEL_SMS)
+        sent = forgot_password_email(user, code) if user.email else send_otp_sms(code, user.phone_number)
+        if not sent:
+            return Response({"message": "Failed to send password reset OTP."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({"message": "A password reset OTP has been sent to your contact."}, status=status.HTTP_200_OK)
+
+
+class StudentResetPasswordView(APIView):
+    def post(self, request):
+        contact = request.data.get("email_or_phone") or request.data.get("email")
+        reset_token = request.data.get("reset_token")
+        new_password = request.data.get("password") or request.data.get("new_password")
+        confirm_password = request.data.get("confirm_password")
+
+        if not contact or not reset_token or not new_password or not confirm_password:
+            return Response({"message": "All fields are required."}, status=status.HTTP_400_BAD_REQUEST)
+        if new_password != confirm_password:
+            return Response({"message": "New passwords do not match."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = _resolve_contact(contact)
+        if not user:
+            return Response({"message": "User with this contact does not exist."}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            session = PasswordResetSession.objects.get(user=user, token=reset_token, is_used=False, expires_at__gt=timezone.now())
+        except PasswordResetSession.DoesNotExist:
+            return Response({"message": "Invalid reset token."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(new_password)
+        user.save()
+        session.is_used = True
+        session.save(update_fields=["is_used"])
+        return Response({"message": "Password reset successfully."}, status=status.HTTP_200_OK)
+
+
+class StudentChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        user = request.user
+        current_password = request.data.get("current_password")
+        new_password = request.data.get("new_password")
+        confirm_password = request.data.get("confirm_password")
+
+        if not current_password or not new_password or not confirm_password:
+            return Response({"message": "All password fields are required."}, status=status.HTTP_400_BAD_REQUEST)
+        if new_password != confirm_password:
+            return Response({"message": "New passwords do not match."}, status=status.HTTP_400_BAD_REQUEST)
+        if not user.check_password(current_password):
+            return Response({"message": "Current password is incorrect."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(new_password)
+        user.save()
+        return Response({"message": "Password changed successfully."}, status=status.HTTP_200_OK)
+
+
+class StudentLogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        try:
+            refresh_token = request.data.get("refresh_token")
+            if refresh_token:
+                token = RefreshToken(refresh_token)
+                token.blacklist()
+                StudentDeviceSession.objects.filter(user=request.user, jti=token.get("jti")).delete()
+        except Exception:
+            pass
+        return Response({"message": "Logout successful"}, status=status.HTTP_205_RESET_CONTENT)
+
+
+class StudentActiveSessionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        active = StudentDeviceSession.objects.filter(user=request.user, expires_at__gt=timezone.now()).order_by("-created_at").first()
+        if not active:
+            return Response({"data": None}, status=status.HTTP_200_OK)
+        return Response({"data": {"device": "Unknown device", "user_agent": active.user_agent, "ip_address": active.ip_address, "last_seen": active.last_seen, "created_at": active.created_at}}, status=status.HTTP_200_OK)
+
+
+class StudentProfileView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def _get_profile(self, user):
+        profile = getattr(user, "student_profile", None)
+        if profile is None and getattr(user, "role", None) == UserRole.STUDENT:
+            try:
+                profile, _ = StudentProfile.objects.update_or_create(user=user)
+            except IntegrityError:
+                profile = StudentProfile.objects.filter(user=user).first()
+        return profile
+
+    def get(self, request):
+        profile = self._get_profile(request.user)
+        if not profile:
+            return Response({"message": "Student profile not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = StudentProfileSerializer(profile, context={"request": request})
+        return Response({"message": "Student profile retrieved successfully", "data": serializer.data}, status=status.HTTP_200_OK)
+
+    def put(self, request):
+        profile = self._get_profile(request.user)
+        if not profile:
+            return Response({"message": "Student profile not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = StudentProfileSerializer(profile, data=request.data, partial=True, context={"request": request})
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        serializer.save()
+        return Response({"message": "Student profile updated successfully", "data": serializer.data}, status=status.HTTP_200_OK)
+
+
+class StudentContactOTPView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        action = (request.data.get("action") or "send").lower()
+        if action == "verify":
+            return self._verify(request)
+        return self._send(request)
+
+    def _send(self, request):
+        field = request.data.get("field")
+        value = (request.data.get("value") or "").strip()
+        if field not in ("email", "phone_number"):
+            return Response({"message": "Invalid field. Use 'email' or 'phone_number'."}, status=status.HTTP_400_BAD_REQUEST)
+        if not value:
+            return Response({"message": "A value is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = request.user
+        current = (getattr(user, field) or "").strip()
+        if current:
+            return Response({"message": f"Your {field} is already set and cannot be changed."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if _is_otp_locked(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        if not _register_otp_event(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        old_email = user.email
+        old_phone = user.phone_number
+
+        if field == "email":
+            value = User.objects.normalize_email(value)
+            if User.objects.filter(email=value).exclude(pk=user.pk).exists():
+                return Response({"message": "This email is already in use."}, status=status.HTTP_400_BAD_REQUEST)
+            channel = OTP.CHANNEL_EMAIL
+            user.email = value
+        else:
+            normalized = value.replace(" ", "").replace("-", "")
+            if not (normalized.startswith("+") or normalized.isdigit()) or not (10 <= len(normalized) <= 15):
+                return Response({"message": "Enter a valid phone number."}, status=status.HTTP_400_BAD_REQUEST)
+            if User.objects.filter(phone_number=normalized).exclude(pk=user.pk).exists():
+                return Response({"message": "This phone number is already in use."}, status=status.HTTP_400_BAD_REQUEST)
+            user.phone_number = normalized
+            channel = OTP.CHANNEL_SMS
+
+        code = generate_otp(user, channel=channel)
+        if channel == OTP.CHANNEL_EMAIL:
+            sent = send_verification_email(user, code)
+        else:
+            sent = send_otp_sms(code, value)
+
+        if not sent:
+            user.email = old_email
+            user.phone_number = old_phone
+            return Response({"message": "Could not send the OTP. Please try again later."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.save(update_fields=["email", "phone_number"])
+        return Response({"message": f"OTP sent to your {field}. Verify to confirm."}, status=status.HTTP_200_OK)
+
+    def _verify(self, request):
+        field = request.data.get("field")
+        otp = request.data.get("otp")
+        if field not in ("email", "phone_number"):
+            return Response({"message": "Invalid field. Use 'email' or 'phone_number'."}, status=status.HTTP_400_BAD_REQUEST)
+        if not otp:
+            return Response({"message": "OTP is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = request.user
+        if field == "email" and not user.email:
+            return Response({"message": "No pending email verification found."}, status=status.HTTP_400_BAD_REQUEST)
+        if field == "phone_number" and not user.phone_number:
+            return Response({"message": "No pending phone verification found."}, status=status.HTTP_400_BAD_REQUEST)
+        if _is_otp_locked(user, "verify"):
+            return Response({"message": "Too many invalid OTP attempts. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        try:
+            otp_record = OTP.objects.get(user=user, code=otp, is_used=False, expires_at__gt=timezone.now())
+        except OTP.DoesNotExist:
+            if not _register_otp_event(user, "verify"):
+                return Response({"message": "Too many invalid OTP attempts. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return Response({"message": "Invalid or expired OTP."}, status=status.HTTP_400_BAD_REQUEST)
+
+        otp_record.is_used = True
+        otp_record.save(update_fields=["is_used"])
+        user.is_verified = True
+        user.save(update_fields=["is_verified"])
+        _clear_otp_limits(user, "send", "verify")
+
+        return Response({"message": f"Your {field} has been verified successfully.", "email": user.email, "phone_number": user.phone_number}, status=status.HTTP_200_OK)

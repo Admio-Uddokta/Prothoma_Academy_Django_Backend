@@ -1,0 +1,44 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual env
+venv/
+
+# Environment files
+
+
+# Django build/runtime
+staticfiles/
+*.sqlite3
+
+# OS/Editor
+.DS_Store
+.vscode/
+.codex
+.agent
+.agent/
+
+# database
+*.sqlite3
+db.sqlite3
+
+# IDEs and editors
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store   
+
+# AI
+.codex/
+.agent/
+
+# media
+media/
+
+# firebase-service-account.json
+
+
+move_content.py
