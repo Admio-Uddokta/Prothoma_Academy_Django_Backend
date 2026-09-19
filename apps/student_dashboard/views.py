@@ -23,6 +23,7 @@ from apps.content.models import (
     LessonResource,
     LessonResourceType,
     Module,
+    ModuleVideoLecture,
     PaymentInstruction,
     PaymentSubmission,
     PaymentSubmissionStatus,
@@ -33,6 +34,7 @@ from apps.content.services import (
     ensure_enrollment,
     ensure_profile,
     get_owned_course_ids,
+    get_module_access,
     has_course_access,
 )
 
@@ -62,10 +64,11 @@ def _nav_href(item_type, item_id):
     return "#"
 
 
-def _nav_accessible(request, course, linked_lesson=None):
-    if has_course_access(request.user, course):
-        return True
-    return bool(linked_lesson and getattr(linked_lesson, "is_preview", False))
+def _nav_accessible(request, course, linked_lesson=None, linked_module=None):
+    module = linked_module or (getattr(linked_lesson, "module", None) if linked_lesson else None)
+    if module is None:
+        return has_course_access(request.user, course)
+    return get_module_access(request.user, module)["is_accessible"]
 
 
 # ---------------------------------------------------------------------------
@@ -105,6 +108,7 @@ class StudentCourseDetailView(APIView):
 
         modules_data = []
         for module in course.modules.all():
+            module_access = get_module_access(request.user, module)
             lessons = list(
                 Lesson.objects.filter(module=module, is_published=True).order_by(
                     "order", "created_at"
@@ -130,7 +134,7 @@ class StudentCourseDetailView(APIView):
                         "resource_count": len(resources),
                         "quiz_count": len(mcqs),
                         "cq_count": len(cqs),
-                        "is_accessible": has_access or lesson.is_preview,
+                        "is_accessible": module_access["is_accessible"],
                     }
                 )
 
@@ -140,7 +144,7 @@ class StudentCourseDetailView(APIView):
                             "cq_id": cq.id,
                             "title": cq.title,
                             "is_cq": True,
-                            "is_accessible": has_access or lesson.is_preview,
+                            "is_accessible": module_access["is_accessible"],
                         }
                     )
 
@@ -152,7 +156,7 @@ class StudentCourseDetailView(APIView):
                         "quiz_id": mcq.id,
                         "title": mcq.title,
                         "is_quiz": True,
-                        "is_accessible": has_access,
+                        "is_accessible": module_access["is_accessible"],
                     }
                 )
 
@@ -164,7 +168,7 @@ class StudentCourseDetailView(APIView):
                         "cq_id": cq.id,
                         "title": cq.title,
                         "is_cq": True,
-                        "is_accessible": has_access,
+                        "is_accessible": module_access["is_accessible"],
                     }
                 )
 
@@ -179,18 +183,17 @@ class StudentCourseDetailView(APIView):
                     "resource_count": resource_count,
                     "quiz_count": quiz_count,
                     "cq_count": cq_count,
+                    "video_lecture_count": ModuleVideoLecture.objects.filter(
+                        module=module, is_published=True
+                    ).count(),
+                    "is_accessible": module_access["is_accessible"],
+                    "access_status": module_access["status"],
+                    "requires_login": module_access["requires_login"],
+                    "requires_purchase": module_access["requires_purchase"],
                     "lessons": lesson_items,
                 }
             )
 
-        related_courses = CourseListSerializer(
-            Course.objects.exclude(id=course.id)
-            .filter(is_published=True)
-            .select_related("subcategory__category")
-            .prefetch_related("modules")[:3],
-            many=True,
-            context={"request": request, "enrolled_ids": get_owned_course_ids(request.user)},
-        ).data
 
         course_data = CourseListSerializer(
             course, context={"request": request, "enrolled_ids": get_owned_course_ids(request.user)}
@@ -203,7 +206,6 @@ class StudentCourseDetailView(APIView):
                     "course": course_data,
                     "has_access": has_access,
                     "modules": modules_data,
-                    "related_courses": related_courses,
                 },
             },
             status=status.HTTP_200_OK,
@@ -329,11 +331,28 @@ class StudentLessonDetailView(APIView):
             )
 
         course = lesson.module.course
-        has_access = _nav_accessible(request, course, lesson)
+        module_access = get_module_access(request.user, lesson.module)
+        has_access = module_access["is_accessible"]
         if not has_access:
+            response_status = (
+                status.HTTP_401_UNAUTHORIZED
+                if module_access["requires_login"]
+                else status.HTTP_403_FORBIDDEN
+            )
             return Response(
-                {"message": "You do not have access to this lesson."},
-                status=status.HTTP_403_FORBIDDEN,
+                {
+                    "message": (
+                        "Please log in to access this lesson."
+                        if module_access["requires_login"]
+                        else "Purchase this course to unlock this lesson."
+                    ),
+                    "data": {
+                        "module_id": lesson.module_id,
+                        "is_accessible": False,
+                        **module_access,
+                    },
+                },
+                status=response_status,
             )
 
         module_lessons = list(
@@ -399,7 +418,7 @@ class StudentLessonDetailView(APIView):
                     "slug": None,
                     "href": _nav_href("quiz", mcq.id),
                     "is_current": False,
-                    "is_accessible": _nav_accessible(request, course),
+                    "is_accessible": _nav_accessible(request, course, linked_module=lesson.module),
                 }
             )
 
@@ -416,7 +435,7 @@ class StudentLessonDetailView(APIView):
                     "slug": None,
                     "href": _nav_href("cq", cq.id),
                     "is_current": False,
-                    "is_accessible": _nav_accessible(request, course),
+                    "is_accessible": _nav_accessible(request, course, linked_module=lesson.module),
                 }
             )
 
@@ -492,7 +511,12 @@ class StudentQuizDetailView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        has_access = _nav_accessible(request, course, mcq.lesson if mcq.lesson_id else None)
+        has_access = _nav_accessible(
+            request,
+            course,
+            mcq.lesson if mcq.lesson_id else None,
+            mcq.module if mcq.module_id else None,
+        )
         if not has_access:
             return Response(
                 {"message": "You do not have access to this mcq."},
@@ -532,7 +556,10 @@ class StudentQuizListView(APIView):
             if not course:
                 continue
             if not _nav_accessible(
-                request, course, mcq.lesson if mcq.lesson_id else None
+                request,
+                course,
+                mcq.lesson if mcq.lesson_id else None,
+                mcq.module if mcq.module_id else None,
             ):
                 continue
             accessible.append(mcq)
@@ -585,7 +612,12 @@ class StudentCQListView(APIView):
             course = _get_cq_course(cq)
             if not course:
                 continue
-            if not _nav_accessible(request, course, cq.lesson if cq.lesson_id else None):
+            if not _nav_accessible(
+                request,
+                course,
+                cq.lesson if cq.lesson_id else None,
+                cq.module if cq.module_id else None,
+            ):
                 continue
             accessible.append(cq)
 
@@ -614,7 +646,12 @@ class StudentMCQAttemptView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        has_access = _nav_accessible(request, course, mcq.lesson if mcq.lesson_id else None)
+        has_access = _nav_accessible(
+            request,
+            course,
+            mcq.lesson if mcq.lesson_id else None,
+            mcq.module if mcq.module_id else None,
+        )
         if not has_access:
             return Response(
                 {"message": "You do not have access to this mcq."},
@@ -997,13 +1034,13 @@ from rest_framework import viewsets, status
 from rest_framework.views import APIView
 class StudentCourseCQViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = StudentCourseCQSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = []
     
     def get_queryset(self):
         user = self.request.user
-        queryset = CourseCQ.objects.filter(
-            models.Q(module__course__enrollments__user=user) | models.Q(lesson__module__course__enrollments__user=user)
-        ).filter(is_active=True).prefetch_related('questions').distinct()
+        queryset = CourseCQ.objects.filter(is_active=True).select_related(
+            "module__course", "lesson__module__course"
+        ).prefetch_related("questions")
 
         course = self.request.query_params.get('course') or self.request.query_params.get('course_id')
         course_slug = self.request.query_params.get('course_slug')
@@ -1016,7 +1053,16 @@ class StudentCourseCQViewSet(viewsets.ReadOnlyModelViewSet):
             queryset = queryset.filter(
                 models.Q(module__course__slug=course_slug) | models.Q(lesson__module__course__slug=course_slug)
             )
-        return queryset
+
+        accessible_module_ids = {
+            module.id
+            for module in Module.objects.select_related("course").all()
+            if get_module_access(self.request.user, module)["is_accessible"]
+        }
+        return queryset.filter(
+            models.Q(module_id__in=accessible_module_ids)
+            | models.Q(lesson__module_id__in=accessible_module_ids)
+        ).distinct()
 
 class SubmitCQAttemptView(APIView):
     permission_classes = [IsAuthenticated]

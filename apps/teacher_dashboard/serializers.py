@@ -2,7 +2,8 @@ from django.db import transaction
 from django.utils.text import slugify
 from rest_framework import serializers
 from apps.courses.models import Category, Course, Subcategory
-from apps.lessons.models import Lesson, LessonResource, LessonResourceType, Module
+from apps.lessons.models import Lesson, LessonResource, LessonResourceType, Module, ModuleVideoLecture
+from apps.lessons.serializers import ModuleVideoLectureSerializer
 from apps.quizzes.models import CourseMCQ, CourseMCQQuestion
 from apps.teacher_dashboard.models import TeacherProfile
 
@@ -234,6 +235,7 @@ class CourseSerializer(serializers.ModelSerializer):
 class ModuleSerializer(serializers.ModelSerializer):
     slug = serializers.SlugField(read_only=True)
     lesson_count = serializers.IntegerField(source="lessons.count", read_only=True)
+    video_lecture_count = serializers.IntegerField(source="video_lectures.count", read_only=True)
     class Meta:
         model = Module
         fields = (
@@ -244,8 +246,9 @@ class ModuleSerializer(serializers.ModelSerializer):
             "is_published",
             "slug",
             "lesson_count",
+            "video_lecture_count",
         )
-        read_only_fields = ("id", "course", "slug", "lesson_count")
+        read_only_fields = ("id", "course", "slug", "lesson_count", "video_lecture_count")
 
 
     def _generate_unique_slug(self, title):

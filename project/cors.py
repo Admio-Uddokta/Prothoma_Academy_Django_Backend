@@ -7,6 +7,8 @@ def _normalize_origin(origin):
 
 
 def _origin_allowed(origin):
+    if getattr(settings, 'CORS_ALLOW_ALL_ORIGINS', False):
+        return True
     allowed_origins = getattr(settings, 'CORS_ALLOWED_ORIGINS', [])
     normalized_origin = _normalize_origin(origin)
     normalized_allowed = {_normalize_origin(item) for item in allowed_origins}

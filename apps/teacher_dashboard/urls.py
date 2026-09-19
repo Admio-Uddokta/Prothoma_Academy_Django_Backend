@@ -5,10 +5,13 @@ from .views import (
     SubcategoryCreateView, SubcategoryDetailUpdateDeleteView,
     CategorySubcategoryListView, CategoryCreateView, CategoryUpdateDeleteView, ModuleListView, LessonListView,
     NextResourceIdView,
+    ModuleVideoLectureView,
     QuizListView
 )
 from .admin_views import (
     AdminDashboardView,
+    AdminBundleDetailView,
+    AdminBundleListCreateView,
     AdminCertificateListView,
     AdminDeviceSessionListView,
     AdminEnrollmentListView, AdminEnrollmentDetailView,
@@ -66,6 +69,7 @@ urlpatterns = router.urls + [
     path('update-lesson/', LessonListView.as_view(), name='teacher_update_lesson'),
     path('delete-lesson/', LessonListView.as_view(), name='teacher_delete_lesson'),
     path('next-resource-id/', NextResourceIdView.as_view(), name='teacher_next_resource_id'),
+    path('module-video-lectures/', ModuleVideoLectureView.as_view(), name='teacher_module_video_lectures'),
 
 
     # MCQ URLs
@@ -91,4 +95,6 @@ urlpatterns = router.urls + [
     path('admin/certificates/', AdminCertificateListView.as_view(), name='admin_certificate_list'),
     path('admin/payment-instructions/', AdminPaymentInstructionListCreateView.as_view(), name='admin_payment_instruction_list'),
     path('admin/payment-instructions/<int:pk>/', AdminPaymentInstructionDetailView.as_view(), name='admin_payment_instruction_detail'),
+    path('admin/bundles/', AdminBundleListCreateView.as_view(), name='admin_bundle_list_create'),
+    path('admin/bundles/<int:pk>/', AdminBundleDetailView.as_view(), name='admin_bundle_detail'),
 ]

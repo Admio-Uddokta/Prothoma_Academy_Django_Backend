@@ -76,6 +76,7 @@ class CourseCQ(models.Model):
 class CourseCQQuestion(models.Model):
     cq = models.ForeignKey(CourseCQ, on_delete=models.CASCADE, related_name="questions")
     question = models.TextField()
+    answer = models.TextField(blank=True, null=True)
     order = models.PositiveIntegerField(default=0)
     image = models.ImageField(upload_to="cq_questions/", blank=True, null=True)
 

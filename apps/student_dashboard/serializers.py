@@ -16,76 +16,17 @@ from apps.content.models import (
     MCQAttempt,
     CourseEnrollment,
 )
+
 # ---------------------------------------------------------------------------
-# Course / content serializers
+# Course / content serializers - now imported from apps.courses.serializers
 # ---------------------------------------------------------------------------
-class CategorySimpleSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Category
-        fields = ("id", "name", "slug")
-
-
-class SubcategorySimpleSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Subcategory
-        fields = ("id", "name", "slug")
-
-
-class CourseListSerializer(serializers.ModelSerializer):
-    category = serializers.SerializerMethodField(read_only=True)
-    subcategory = SubcategorySimpleSerializer(read_only=True)
-    cover_image_url = serializers.SerializerMethodField(read_only=True)
-    is_free = serializers.BooleanField(read_only=True)
-    modules_count = serializers.SerializerMethodField(read_only=True)
-    is_enrolled = serializers.SerializerMethodField(read_only=True)
-
-    class Meta:
-        model = Course
-        fields = (
-            "id",
-            "name",
-            "slug",
-            "description",
-            "cover_image_url",
-            "price",
-            "is_free",
-            "enrollment_count",
-            "is_published",
-            "modules_count",
-            "category",
-            "subcategory",
-            "is_enrolled",
-        )
-
-    def get_category(self, obj):
-        subcategory = getattr(obj, "subcategory", None)
-        category = getattr(subcategory, "category", None) if subcategory else None
-        if not category:
-            return None
-        return {
-            "id": category.id,
-            "name": category.name,
-            "slug": category.slug,
-        }
-
-    def get_modules_count(self, obj):
-        try:
-            return obj.modules.count()
-        except Exception:
-            return 0
-
-    def get_cover_image_url(self, obj):
-        if not obj.cover_image:
-            return None
-        request = self.context.get("request")
-        url = obj.cover_image.url
-        if request is not None:
-            return request.build_absolute_uri(url)
-        return url
-
-    def get_is_enrolled(self, obj):
-        enrolled_ids = self.context.get("enrolled_ids") or set()
-        return obj.id in enrolled_ids
+from apps.courses.serializers import (
+    CategorySimpleSerializer,
+    SubcategorySimpleSerializer,
+    CourseListSerializer,
+    CertificateSerializer,
+    StudentBundleSerializer,
+)
 
 
 class LessonResourceSerializer(serializers.ModelSerializer):

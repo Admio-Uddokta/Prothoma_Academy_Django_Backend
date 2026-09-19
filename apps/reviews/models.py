@@ -1,0 +1,16 @@
+from django.db import models
+
+# Create your models here.
+class Review(models.Model):
+    name = models.CharField(max_length=100)
+    institute = models.CharField(max_length=100)
+    academic_class = models.CharField(max_length=100)
+    academic_group = models.CharField(max_length=100, blank=True, null=True)
+    review = models.TextField(blank=True)
+    video_url = models.URLField(blank=True, null=True)
+    image = models.ImageField(upload_to="reviews", blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "content_review"
+        ordering = ["-created_at"]

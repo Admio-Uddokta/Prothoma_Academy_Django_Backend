@@ -150,6 +150,26 @@ class TeacherProfileView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
+class TeacherProfileListView(APIView):
+    """Return all teacher profiles for authenticated and anonymous users."""
+
+    def get(self, request):
+        profiles = TeacherProfile.objects.all().order_by("full_name", "id")
+        serializer = TeacherProfileSerializer(
+            profiles,
+            many=True,
+            context={"request": request},
+        )
+        return Response(
+            {
+                "message": "Teacher profiles retrieved successfully",
+                "data": serializer.data,
+                "count": len(serializer.data),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
     def post(self, request):
@@ -220,7 +240,10 @@ class FirebaseGoogleLoginView(APIView):
         id_token = request.data.get("id_token")
         if not id_token:
             return Response({"message": "id_token is required."}, status=status.HTTP_400_BAD_REQUEST)
-        payload = verify_id_token(id_token)
+        try:
+            payload = verify_id_token(id_token)
+        except Exception as exc:
+            return Response({"message": "Invalid Firebase token", "detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         email = payload.get("email")
         if not email:
             return Response({"message": "Email not found in Google token."}, status=status.HTTP_400_BAD_REQUEST)

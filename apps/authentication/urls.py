@@ -23,11 +23,14 @@ from apps.authentication.views import (
     VerifyOTPView,
     TeacherProfileView,
     ChangePasswordView,
+    TeacherProfileListView
 )
 
 app_name = "authentication"
 
 urlpatterns = [
+    path("teacher-profile-list/", TeacherProfileListView.as_view(), name="teacher_profile_list"),
+
     # Teacher Urls
     path("auth/register/", RegisterView.as_view(), name="teacher_register"),
     path("auth/verify-otp/", VerifyOTPView.as_view(), name="teacher_verify_otp"),

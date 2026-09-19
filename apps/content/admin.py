@@ -19,6 +19,7 @@ from .models import (
     LessonResource,
     LessonResourceType,
     Module,
+    ModuleVideoLecture,
     PaymentInstruction,
     PaymentSubmission,
     PaymentSubmissionStatus,
@@ -422,6 +423,7 @@ class LessonResourceAdmin(ModelAdmin):
         ("Audit", {"fields": ("created_at", "updated_at")}),
     )
 
+
     def resource_kind(self, obj):
         tone_map = {
             LessonResourceType.TEXT: "slate",
@@ -450,6 +452,15 @@ class LessonResourceAdmin(ModelAdmin):
         if obj.text_content:
             return format_html('<div style="max-width:260px;overflow:hidden;font-size:12px;line-height:1.6;color:#475569;">{}</div>', obj.text_content[:140])
         return "—"
+
+
+@admin.register(ModuleVideoLecture)
+class ModuleVideoLectureAdmin(ModelAdmin):
+    list_display = ("id", "title", "module", "order", "is_published", "is_preview")
+    list_filter = ("is_published", "is_preview")
+    search_fields = ("title", "slug", "module__title", "module__course__name")
+    autocomplete_fields = ("module",)
+    readonly_fields = ("slug", "created_at", "updated_at")
 
 
 class CourseMCQQuestionInline(TabularInline):

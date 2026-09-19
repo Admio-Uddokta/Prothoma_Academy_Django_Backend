@@ -11,6 +11,9 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include(('apps.content.urls', 'content'), namespace='content')),
     path('api/', include(('apps.authentication.urls', 'authentication'), namespace='authentication')),
+    path('api/', include(('apps.courses.urls', 'courses'), namespace='courses')),
+    path('api/', include(('apps.lessons.urls', 'lessons'), namespace='lessons')),
+    path('api/', include(('apps.reviews.urls', 'reviews'), namespace='reviews')),
     path('api/', include(('apps.teacher_dashboard.urls', 'apps.teacher_dashboard'), namespace='teacher_dashboard')),
     path('api/', include(('apps.student_dashboard.urls', 'apps.student_dashboard'), namespace='student_dashboard'))
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

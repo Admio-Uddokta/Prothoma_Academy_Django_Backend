@@ -5,7 +5,8 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from apps.content import models
 from apps.courses.models import Course
-from apps.lessons.models import Lesson, LessonResource, Module
+from apps.lessons.models import Lesson, LessonResource, Module, ModuleVideoLecture
+from apps.lessons.serializers import ModuleVideoLectureSerializer
 from apps.quizzes.models import CourseMCQ, CourseMCQQuestion
 from .models import TeacherProfile
 from apps.courses.models import Category, Subcategory
@@ -993,6 +994,88 @@ class NextResourceIdView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class ModuleVideoLectureView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def _module(self, request, module_id):
+        profile = getattr(request.user, "teacher_profile", None)
+        filters = {"id": module_id}
+        if not request.user.is_staff:
+            filters["course__teacher"] = profile
+        return get_object_or_404(Module.objects.select_related("course"), **filters)
+
+    def get(self, request):
+        module_id = request.query_params.get("module_id")
+        if not module_id:
+            return Response({"module_id": "This query parameter is required."}, status=400)
+        module = self._module(request, module_id)
+        lectures = ModuleVideoLecture.objects.filter(module=module)
+        return Response({
+            "message": "Module video lectures retrieved successfully",
+            "data": ModuleVideoLectureSerializer(
+                lectures, many=True, context={"request": request}
+            ).data,
+        })
+
+    def post(self, request):
+        module_id = request.query_params.get("module_id") or request.data.get("module")
+        if not module_id:
+            return Response({"module_id": "This query parameter is required."}, status=400)
+        module = self._module(request, module_id)
+        payload = request.data.copy()
+        payload["module"] = module.id
+        serializer = ModuleVideoLectureSerializer(
+            data=payload, context={"request": request}
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=400)
+        lecture = serializer.save()
+        return Response(
+            {
+                "message": "Module video lecture created successfully",
+                "data": ModuleVideoLectureSerializer(
+                    lecture, context={"request": request}
+                ).data,
+            },
+            status=201,
+        )
+
+    def patch(self, request):
+        lecture = self._get_lecture(request)
+        payload = request.data.copy()
+        payload.pop("module", None)
+        serializer = ModuleVideoLectureSerializer(
+            lecture, data=payload, partial=True, context={"request": request}
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=400)
+        lecture = serializer.save()
+        return Response({
+            "message": "Module video lecture updated successfully",
+            "data": ModuleVideoLectureSerializer(lecture, context={"request": request}).data,
+        })
+
+    def delete(self, request):
+        lecture = self._get_lecture(request)
+        lecture.delete()
+        return Response({"message": "Module video lecture deleted successfully"})
+
+    def _get_lecture(self, request):
+        lecture_id = request.query_params.get("lecture_id")
+        if not lecture_id:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"lecture_id": "This query parameter is required."})
+        lecture = get_object_or_404(
+            ModuleVideoLecture.objects.select_related("module__course"), id=lecture_id
+        )
+        if not request.user.is_staff and lecture.module.course.teacher_id != getattr(
+            getattr(request.user, "teacher_profile", None), "id", None
+        ):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("You can only manage your own course content.")
+        return lecture
 
 
 # ------------------------------- MCQ Views -------------------------------

@@ -1,4 +1,4 @@
-from .access import get_owned_course_ids, has_course_access
+from .access import get_module_access, get_owned_course_ids, has_course_access
 from .learning import (
     ensure_primary_lesson,
     visible_lessons_qs,

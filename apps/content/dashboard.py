@@ -73,20 +73,20 @@ def admin_dashboard(request):
             "value": pending_purchase_count,
             "tone": "amber" if pending_purchase_count else "emerald",
             "note": "Review payments awaiting approval.",
-            "url": reverse("admin:content_paymentsubmission_changelist"),
+            "url": reverse("admin:payments_paymentsubmission_changelist"),
         },
         {
             "label": "Courses",
             "value": courses_count,
             "tone": "slate",
             "note": "Manage catalog structure.",
-            "url": reverse("admin:content_course_changelist"),
+            "url": reverse("admin:courses_course_changelist"),
         },
     ]
 
     quick_actions = [
-        {"label": "Create Course", "url": reverse("admin:content_course_add"), "tone": "primary"},
-        {"label": "Review Payments", "url": reverse("admin:content_paymentsubmission_changelist"), "tone": "secondary"},
+        {"label": "Create Course", "url": reverse("admin:courses_course_add"), "tone": "primary"},
+        {"label": "Review Payments", "url": reverse("admin:payments_paymentsubmission_changelist"), "tone": "secondary"},
         {"label": "Manage Users", "url": reverse("admin:authentication_user_changelist"), "tone": "secondary"},
     ]
 

@@ -5,8 +5,14 @@ internal imports while API modules are migrated.
 """
 
 from apps.authentication.models import UserRole
-from apps.courses.models import Category, Course, Subcategory
-from apps.lessons.models import Lesson, LessonResource, LessonResourceType, Module
+from apps.courses.models import Category, Course, Subcategory, Bundle, BundleCourse
+from apps.lessons.models import (
+    Lesson,
+    LessonResource,
+    LessonResourceType,
+    Module,
+    ModuleVideoLecture,
+)
 from apps.payments.models import (
     CourseEnrollment,
     EnrollmentStatus,
@@ -26,3 +32,4 @@ from apps.quizzes.models import (
     MCQAttempt,
 )
 from apps.courses.models import CourseCertificate
+
