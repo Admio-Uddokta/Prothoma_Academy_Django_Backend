@@ -9,7 +9,11 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.views import APIView
 
 from apps.authentication.models import OTP, PasswordResetSession, User
-from apps.authentication.models import UserRole
+from apps.authentication.models import AuthProvider, UserRole
+from apps.authentication.google import (
+    GoogleOAuthConfigurationError,
+    verify_google_id_token,
+)
 from apps.authentication.serializers import (
     StudentLoginSerializer,
     StudentProfileSerializer,
@@ -334,7 +338,7 @@ class StudentVerifyOTPView(APIView):
     def post(self, request):
         contact = request.data.get("email_or_phone") or request.data.get("email")
         otp = request.data.get("otp")
-        otp_type = request.data.get("type", "register")
+        otp_type = request.data.get("otp_type", "register")
 
         if not contact or not otp:
             return Response({"message": "Email/phone and OTP are required."}, status=status.HTTP_400_BAD_REQUEST)
@@ -408,27 +412,50 @@ class StudentLoginView(APIView):
         return _student_issue_session_login(request, user)
 
 
-class StudentFirebaseGoogleLoginView(APIView):
+class StudentGoogleOAuthLoginView(APIView):
     def post(self, request):
-        id_token = request.data.get("id_token")
+        # Google Identity Services posts its ID token as ``credential``.
+        # ``id_token`` is accepted as a compatibility alias for API clients.
+        id_token = request.data.get("credential") or request.data.get("id_token")
         if not id_token:
-            return Response({"message": "ID token is required"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"message": "Google credential is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         try:
-            decoded_token = verify_id_token(id_token)
-        except Exception as exc:
-            return Response({"message": "Invalid Firebase token", "detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            decoded_token = verify_google_id_token(id_token)
+        except GoogleOAuthConfigurationError:
+            return Response(
+                {"message": "Google sign-in is not configured."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except Exception:
+            return Response(
+                {"message": "Invalid Google credential."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         email = (decoded_token.get("email") or "").strip()
-        if not email:
-            return Response({"message": "Email not found in Firebase token"}, status=status.HTTP_400_BAD_REQUEST)
+        google_id = (decoded_token.get("sub") or "").strip()
+        if not email or not google_id:
+            return Response(
+                {"message": "Google account email or subject is missing."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if decoded_token.get("email_verified") is not True:
+            return Response(
+                {"message": "The Google account email is not verified."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         full_name = (request.data.get("full_name") or decoded_token.get("name") or "").strip()
-        address = (request.data.get("address") or decoded_token.get("address") or "").strip()
         profile_picture_url = (request.data.get("profile_picture_url") or decoded_token.get("picture") or "").strip()
 
         normalized_email = email.lower()
-        user = User.objects.filter(email__iexact=normalized_email).first()
+        user = User.objects.filter(google_id=google_id).first()
+        if user is None:
+            user = User.objects.filter(email__iexact=normalized_email).first()
         created = False
         if user is None:
             user = User.objects.create_user(
@@ -438,6 +465,8 @@ class StudentFirebaseGoogleLoginView(APIView):
                 role=UserRole.STUDENT,
                 is_active=True,
                 is_verified=True,
+                auth_provider=AuthProvider.GOOGLE,
+                google_id=google_id,
             )
             user.set_unusable_password()
             user.save()
@@ -445,11 +474,23 @@ class StudentFirebaseGoogleLoginView(APIView):
         else:
             if user.role not in (UserRole.STUDENT,):
                 return Response({"message": "This account is not registered as a student."}, status=status.HTTP_400_BAD_REQUEST)
+            if user.google_id and user.google_id != google_id:
+                return Response(
+                    {"message": "This email is already linked to another Google account."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             if not user.is_active:
                 user.is_active = True
             if not user.is_verified:
                 user.is_verified = True
-            user.save()
+            update_fields = ["is_active", "is_verified"]
+            if user.google_id != google_id:
+                user.google_id = google_id
+                update_fields.append("google_id")
+            if user.auth_provider != AuthProvider.GOOGLE:
+                user.auth_provider = AuthProvider.GOOGLE
+                update_fields.append("auth_provider")
+            user.save(update_fields=update_fields)
 
         try:
             profile, _ = StudentProfile.objects.update_or_create(
@@ -457,14 +498,12 @@ class StudentFirebaseGoogleLoginView(APIView):
                 defaults={
                     "full_name": full_name or user.full_name,
                     "phone_number": user.phone_number,
-                    "address": address,
                 },
             )
             _apply_google_profile(
                 user,
                 profile,
                 full_name=full_name or user.full_name,
-                address=address,
                 profile_picture_url=profile_picture_url,
             )
         except IntegrityError:

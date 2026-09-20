@@ -133,9 +133,6 @@ class StudentRegisterSerializer(_PhoneMixin, serializers.Serializer):
     email_or_phone = serializers.CharField()
     password = serializers.CharField(write_only=True)
     confirm_password = serializers.CharField(write_only=True)
-    student_institution = serializers.CharField(required=False, default="", allow_blank=True)
-    student_level = serializers.CharField(required=False, default="", allow_blank=True)
-    address = serializers.CharField(required=False, default="", allow_blank=True)
 
     def validate_email_or_phone(self, value):
         if self._is_phone(value):
@@ -155,9 +152,6 @@ class StudentRegisterSerializer(_PhoneMixin, serializers.Serializer):
     def create(self, validated_data):
         validated_data.pop("confirm_password")
         contact = validated_data.pop("email_or_phone")
-        address = (validated_data.pop("address", "") or "").strip()
-        student_institution = (validated_data.pop("student_institution") or "").strip()
-        student_level = (validated_data.pop("student_level") or "").strip()
         if self._is_phone(contact):
             normalized = contact.replace(" ", "").replace("-", "")
             user = User.objects.create_user(phone_number=normalized, password=validated_data["password"], full_name=validated_data["full_name"], role=UserRole.STUDENT)
@@ -169,9 +163,6 @@ class StudentRegisterSerializer(_PhoneMixin, serializers.Serializer):
                 defaults={
                     "full_name": validated_data["full_name"].strip(),
                     "phone_number": user.phone_number or "",
-                    "address": address,
-                    "student_institution": student_institution,
-                    "student_level": student_level,
                 },
             )
         except IntegrityError:
@@ -201,13 +192,12 @@ class StudentProfileSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source="user.email", read_only=True)
     full_name = serializers.CharField(source="user.full_name")
     phone_number = serializers.CharField(source="user.phone_number", required=False, allow_blank=True)
-    address = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     profile_picture = serializers.ImageField(required=False, allow_null=True)
     profile_picture_url = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = StudentProfile
-        fields = ("id", "email", "full_name", "phone_number", "address", "profile_picture", "profile_picture_url", "student_institution", "student_level", "created_at", "updated_at")
+        fields = ("id", "email", "full_name", "phone_number", "profile_picture", "profile_picture_url", "created_at", "updated_at")
         read_only_fields = ("id", "email", "profile_picture_url", "created_at", "updated_at")
 
     def get_profile_picture_url(self, obj):

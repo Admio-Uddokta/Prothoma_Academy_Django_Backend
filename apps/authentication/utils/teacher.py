@@ -97,7 +97,7 @@ def _save_remote_image_to_field(field_file, image_url, filename_prefix):
         return False
 
 
-def _apply_google_profile(user, profile, *, full_name="", address="", profile_picture_url=""):
+def _apply_google_profile(user, profile, *, full_name="", address=None, profile_picture_url=""):
     updated_user_fields = []
     if full_name and user.full_name != full_name:
         user.full_name = full_name

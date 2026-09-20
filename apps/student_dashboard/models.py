@@ -1,5 +1,6 @@
 from django.db import models
 from django.conf import settings
+from django.utils import timezone
 from apps.content.models import UserRole
 
 
@@ -58,3 +59,90 @@ class StudentDeviceSession(models.Model):
 
     def __str__(self):
         return f"{self.user.email} device session ({self.jti})"
+
+
+class ProgressStatus(models.TextChoices):
+    NOT_STARTED = "not_started", "Not started"
+    IN_PROGRESS = "in_progress", "In progress"
+    COMPLETED = "completed", "Completed"
+
+
+class CourseProgress(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="course_progress")
+    course = models.ForeignKey("courses.Course", on_delete=models.CASCADE, related_name="student_progress")
+    status = models.CharField(max_length=20, choices=ProgressStatus.choices, default=ProgressStatus.NOT_STARTED)
+    progress_percent = models.PositiveSmallIntegerField(default=0)
+    last_lesson = models.ForeignKey("lessons.Lesson", on_delete=models.SET_NULL, null=True, blank=True, related_name="last_for_course_progress")
+    last_video_lecture = models.ForeignKey("lessons.ModuleVideoLecture", on_delete=models.SET_NULL, null=True, blank=True, related_name="last_for_course_progress")
+    last_accessed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "course"], name="uniq_student_course_progress")]
+        indexes = [models.Index(fields=["user", "status", "last_accessed_at"])]
+
+
+class LessonProgress(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="lesson_progress")
+    lesson = models.ForeignKey("lessons.Lesson", on_delete=models.CASCADE, related_name="student_progress")
+    status = models.CharField(max_length=20, choices=ProgressStatus.choices, default=ProgressStatus.NOT_STARTED)
+    progress_percent = models.PositiveSmallIntegerField(default=0)
+    last_position_seconds = models.PositiveIntegerField(default=0)
+    last_viewed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "lesson"], name="uniq_student_lesson_progress")]
+        indexes = [models.Index(fields=["user", "status", "last_viewed_at"])]
+
+
+class ModuleVideoProgress(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="module_video_progress")
+    video_lecture = models.ForeignKey("lessons.ModuleVideoLecture", on_delete=models.CASCADE, related_name="student_progress")
+    status = models.CharField(max_length=20, choices=ProgressStatus.choices, default=ProgressStatus.NOT_STARTED)
+    progress_percent = models.PositiveSmallIntegerField(default=0)
+    watched_seconds = models.PositiveIntegerField(default=0)
+    last_viewed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "video_lecture"], name="uniq_student_module_video_progress")]
+        indexes = [models.Index(fields=["user", "status", "last_viewed_at"])]
+
+
+class DailyLearningActivity(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="daily_learning_activity")
+    activity_date = models.DateField(default=timezone.localdate)
+    study_seconds = models.PositiveIntegerField(default=0)
+    lessons_completed = models.PositiveIntegerField(default=0)
+    videos_completed = models.PositiveIntegerField(default=0)
+    quizzes_attempted = models.PositiveIntegerField(default=0)
+    cqs_submitted = models.PositiveIntegerField(default=0)
+    points_earned = models.IntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "activity_date"], name="uniq_student_daily_activity")]
+        indexes = [models.Index(fields=["user", "activity_date"])]
+
+
+class PointTransaction(models.Model):
+    class ActivityType(models.TextChoices):
+        LESSON_COMPLETED = "lesson_completed", "Lesson completed"
+        VIDEO_COMPLETED = "video_completed", "Video completed"
+        MCQ_ATTEMPTED = "mcq_attempted", "MCQ attempted"
+        CQ_SUBMITTED = "cq_submitted", "CQ submitted"
+        COURSE_COMPLETED = "course_completed", "Course completed"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="point_transactions")
+    activity_type = models.CharField(max_length=30, choices=ActivityType.choices)
+    source_key = models.CharField(max_length=100)
+    points = models.IntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "source_key"], name="uniq_student_point_source")]
+        indexes = [models.Index(fields=["user", "created_at"])]

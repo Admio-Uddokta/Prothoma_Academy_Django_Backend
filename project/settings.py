@@ -172,6 +172,10 @@ SITE_NAME = config('SITE_NAME', default='Prothoma Academy')
 SITE_URL = config('SITE_URL', default='http://localhost:3000')
 
 
+# Google Identity Services / OAuth OpenID Connect settings
+GOOGLE_OAUTH_CLIENT_ID = config('GOOGLE_OAUTH_CLIENT_ID', default='')
+
+
 # Firebase settings
 FIREBASE_SERVICE_ACCOUNT_FILE = config(
     'FIREBASE_SERVICE_ACCOUNT_FILE',

@@ -4,7 +4,7 @@ from rest_framework.views import APIView
 
 from apps.content.services import get_module_access, has_course_access
 from apps.quizzes.models import CourseCQ, CourseMCQ
-from apps.student_dashboard.serializers import (
+from apps.quizzes.serializers import (
     QuizPublicSerializer,
     StudentCourseCQSerializer,
 )

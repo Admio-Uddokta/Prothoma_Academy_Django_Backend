@@ -14,6 +14,7 @@ from apps.courses.serializers import (
 )
 from apps.authentication.serializers import TeacherProfileSerializer
 from apps.lessons.models import Lesson, ModuleVideoLecture
+from apps.student_dashboard.models import CourseProgress, ProgressStatus
 from apps.payments.models import (
     PaymentInstruction,
     PaymentSubmission,
@@ -400,6 +401,16 @@ class StudentClaimCertificateView(APIView):
         if not course.modules.exists():
             return Response(
                 {"message": "No modules are available for this course yet."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not CourseProgress.objects.filter(
+            user=request.user,
+            course=course,
+            status=ProgressStatus.COMPLETED,
+        ).exists():
+            return Response(
+                {"message": "Complete all course learning items before claiming the certificate."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

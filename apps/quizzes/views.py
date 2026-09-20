@@ -1,0 +1,210 @@
+import json
+
+from django.db import models
+from rest_framework import status, viewsets
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.content.services import get_module_access, has_course_access
+from apps.lessons.models import Module
+from apps.quizzes.models import (
+    CQAttempt, CQAttemptAttachment, CQQuestionAnswer, CourseCQ, CourseMCQ, MCQAttempt,
+)
+from apps.quizzes.serializers import (
+    QuizPublicSerializer, StudentCQAttemptSerializer, StudentCourseCQSerializer,
+    StudentMCQAttemptSerializer,
+)
+from apps.student_dashboard.models import PointTransaction
+from apps.student_dashboard.services.learning import (
+    record_learning_activity,
+    recompute_course_progress,
+)
+
+
+def _get_mcq_course(mcq):
+    if mcq.lesson_id:
+        lesson = getattr(mcq, "lesson", None)
+        module = getattr(lesson, "module", None) if lesson else None
+        return getattr(module, "course", None) if module else None
+    if mcq.module_id:
+        module = getattr(mcq, "module", None)
+        return getattr(module, "course", None) if module else None
+    return None
+
+
+def _get_cq_course(cq):
+    if cq.lesson_id:
+        lesson = getattr(cq, "lesson", None)
+        module = getattr(lesson, "module", None) if lesson else None
+        return getattr(module, "course", None) if module else None
+    if cq.module_id:
+        module = getattr(cq, "module", None)
+        return getattr(module, "course", None) if module else None
+    return None
+
+
+def _has_quiz_access(user, course, linked_lesson=None, linked_module=None):
+    module = linked_module or (getattr(linked_lesson, "module", None) if linked_lesson else None)
+    return has_course_access(user, course) if module is None else get_module_access(user, module)["is_accessible"]
+
+
+class StudentQuizDetailView(APIView):
+    def get(self, request, quiz_id):
+        mcq = (CourseMCQ.objects.filter(id=quiz_id, is_active=True).select_related("lesson", "module").prefetch_related("questions").first())
+        if not mcq:
+            return Response({"message": "MCQ not found."}, status=status.HTTP_404_NOT_FOUND)
+        course = _get_mcq_course(mcq)
+        if not course:
+            return Response({"message": "MCQ is not linked to a valid course."}, status=status.HTTP_404_NOT_FOUND)
+        if not _has_quiz_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None):
+            return Response({"message": "You do not have access to this mcq."}, status=status.HTTP_403_FORBIDDEN)
+        return Response({"message": "MCQ retrieved successfully", "data": QuizPublicSerializer(mcq, context={"request": request}).data}, status=status.HTTP_200_OK)
+
+
+class StudentQuizListView(APIView):
+    def get(self, request):
+        course_slug = request.query_params.get("course_slug")
+        queryset = CourseMCQ.objects.filter(is_active=True)
+        if course_slug:
+            queryset = queryset.filter(models.Q(module__course__slug=course_slug) | models.Q(lesson__module__course__slug=course_slug))
+        mcqs = queryset.select_related("lesson", "module").prefetch_related("questions").order_by("module__course__name", "module__order", "lesson__order", "order")
+        accessible = [mcq for mcq in mcqs if (course := _get_mcq_course(mcq)) and _has_quiz_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None)]
+        return Response({"message": "MCQs retrieved successfully", "data": QuizPublicSerializer(accessible, many=True, context={"request": request}).data}, status=status.HTTP_200_OK)
+
+
+class StudentCQListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        course_slug = request.query_params.get("course_slug")
+        queryset = CourseCQ.objects.filter(is_active=True)
+        if course_slug:
+            queryset = queryset.filter(models.Q(module__course__slug=course_slug) | models.Q(lesson__module__course__slug=course_slug))
+        cqs = queryset.select_related("lesson", "module").prefetch_related("questions").order_by("module__course__name", "module__order", "lesson__order", "order")
+        accessible = [cq for cq in cqs if (course := _get_cq_course(cq)) and _has_quiz_access(request.user, course, cq.lesson if cq.lesson_id else None, cq.module if cq.module_id else None)]
+        return Response(StudentCourseCQSerializer(accessible, many=True, context={"request": request}).data, status=status.HTTP_200_OK)
+
+
+class StudentMCQAttemptView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, quiz_id):
+        mcq = CourseMCQ.objects.filter(id=quiz_id, is_active=True).prefetch_related("questions").first()
+        if not mcq:
+            return Response({"message": "MCQ not found."}, status=status.HTTP_404_NOT_FOUND)
+        course = _get_mcq_course(mcq)
+        if not course:
+            return Response({"message": "MCQ is not linked to a valid course."}, status=status.HTTP_404_NOT_FOUND)
+        if not _has_quiz_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None):
+            return Response({"message": "You do not have access to this mcq."}, status=status.HTTP_403_FORBIDDEN)
+        answers = request.data.get("answers") or {}
+        if not isinstance(answers, dict):
+            return Response({"message": "answers must be an object mapping question ids to options."}, status=status.HTTP_400_BAD_REQUEST)
+        questions = list(mcq.questions.all())
+        correct = 0
+        review = []
+        for question in questions:
+            selected = str(answers.get(str(question.id)) or answers.get(question.id) or "").upper()
+            is_correct = selected == question.correct_option
+            correct += is_correct
+            review.append({"id": question.id, "question": question.question, "selected_option": selected, "correct_option": question.correct_option, "is_correct": is_correct, "explanation": question.explanation, "explanation_image": request.build_absolute_uri(question.explanation_image.url) if question.explanation_image else None, "explanation_note": question.explanation_note, "explanation_video_url": question.explanation_video_url, "options": question.get_options()})
+        total = len(questions)
+        score = round((correct / total) * 100) if total else 0
+        attempt = MCQAttempt.objects.create(user=request.user, mcq=mcq, score=score)
+        record_learning_activity(
+            request.user,
+            quizzes_attempted=1,
+            activity_type=PointTransaction.ActivityType.MCQ_ATTEMPTED,
+            source_key=f"mcq_attempt:{attempt.id}",
+        )
+        recompute_course_progress(request.user, course)
+        return Response({"message": "MCQ submitted successfully", "data": {"score": score, "correct": correct, "total": total, "passed": score >= mcq.pass_score, "pass_score": mcq.pass_score, "review": review}}, status=status.HTTP_200_OK)
+
+
+class StudentCourseCQViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = StudentCourseCQSerializer
+    permission_classes = []
+
+    def get_queryset(self):
+        queryset = CourseCQ.objects.filter(is_active=True).select_related("module__course", "lesson__module__course").prefetch_related("questions")
+        course = self.request.query_params.get("course") or self.request.query_params.get("course_id")
+        course_slug = self.request.query_params.get("course_slug")
+        if course:
+            queryset = queryset.filter(models.Q(module__course_id=course) | models.Q(lesson__module__course_id=course))
+        if course_slug:
+            queryset = queryset.filter(models.Q(module__course__slug=course_slug) | models.Q(lesson__module__course__slug=course_slug))
+        accessible_module_ids = {module.id for module in Module.objects.select_related("course") if get_module_access(self.request.user, module)["is_accessible"]}
+        return queryset.filter(models.Q(module_id__in=accessible_module_ids) | models.Q(lesson__module_id__in=accessible_module_ids)).distinct()
+
+
+class SubmitCQAttemptView(APIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, cq_id):
+        try:
+            cq = CourseCQ.objects.get(pk=cq_id, is_active=True)
+        except CourseCQ.DoesNotExist:
+            return Response({"error": "CQ not found"}, status=status.HTTP_404_NOT_FOUND)
+        attempt = CQAttempt.objects.create(user=request.user, cq=cq, submitted_answer=request.data.get("submitted_answer", ""))
+        raw_answers = request.data.get("answers")
+        answers_dict = {}
+        if raw_answers:
+            if isinstance(raw_answers, str):
+                try:
+                    answers_dict = json.loads(raw_answers)
+                except Exception:
+                    pass
+            elif isinstance(raw_answers, dict):
+                answers_dict = raw_answers
+        for key, value in request.data.items():
+            if key.startswith("answer_"):
+                try:
+                    answers_dict[int(key.split("_", 1)[1])] = value
+                except ValueError:
+                    pass
+        valid_questions = {question.id: question for question in cq.questions.all()}
+        for question_id, answer in answers_dict.items():
+            try:
+                question_id = int(question_id)
+            except ValueError:
+                continue
+            if question_id in valid_questions:
+                CQQuestionAnswer.objects.create(attempt=attempt, question=valid_questions[question_id], user=request.user, submitted_answer=answer)
+        for key in request.FILES:
+            question = None
+            if key.startswith("files_") or key.startswith("file_"):
+                try:
+                    question = valid_questions.get(int(key.split("_", 1)[1]))
+                except ValueError:
+                    pass
+            for file_obj in request.FILES.getlist(key):
+                CQAttemptAttachment.objects.create(attempt=attempt, question=question, file=file_obj)
+        record_learning_activity(
+            request.user,
+            cqs_submitted=1,
+            activity_type=PointTransaction.ActivityType.CQ_SUBMITTED,
+            source_key=f"cq_attempt:{attempt.id}",
+        )
+        course = _get_cq_course(cq)
+        if course:
+            recompute_course_progress(request.user, course)
+        return Response(StudentCQAttemptSerializer(attempt).data, status=status.HTTP_201_CREATED)
+
+
+class StudentMyCQAttemptsViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = StudentCQAttemptSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return CQAttempt.objects.filter(user=self.request.user).prefetch_related("answers", "attachments")
+
+
+class StudentMyMCQAttemptsViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = StudentMCQAttemptSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return MCQAttempt.objects.filter(user=self.request.user)
