@@ -502,8 +502,8 @@ class CourseMCQAdmin(ModelAdmin):
 
 @admin.register(MCQAttempt)
 class MCQAttemptAdmin(ModelAdmin):
-    list_display = ("user", "mcq", "score_badge", "submitted_at")
-    list_filter = ("submitted_at", RelatedCourseCategoryFilter)
+    list_display = ("user", "mcq", "score_badge", "is_retake", "submitted_at")
+    list_filter = ("is_retake", "submitted_at", RelatedCourseCategoryFilter)
     search_fields = ("user__email", "quiz__title")
     autocomplete_fields = ("user", "mcq")
 

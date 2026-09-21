@@ -139,6 +139,7 @@ class Profile(models.Model):
     district = models.CharField(max_length=100, blank=True, default="")
     institution = models.CharField(max_length=150, blank=True, default="")
     class_level = models.CharField(max_length=50, blank=True, default="")
+    total_points = models.PositiveIntegerField(default=0, blank=True, null=True)
 
     def __str__(self):
         return f"Profile<{self.user}>"
@@ -149,23 +150,6 @@ class UserStreak(models.Model):
     current_streak_days = models.PositiveIntegerField(default=0)
     longest_streak_days = models.PositiveIntegerField(default=0)
     last_active_date = models.DateField(null=True, blank=True)
-
-
-class Badge(models.Model):
-    name = models.CharField(max_length=100)
-    icon = models.CharField(max_length=100, blank=True, default="")
-    description = models.CharField(max_length=255, blank=True, default="")
-
-    def __str__(self):
-        return self.name
-
-
-class UserBadge(models.Model):
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="badges")
-    badge = models.ForeignKey(Badge, on_delete=models.CASCADE, related_name="users")
-    earned_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=["user", "badge"], name="uniq_user_badge"),
-        ]
+    current_login_streak_days = models.PositiveIntegerField(default=0)
+    longest_login_streak_days = models.PositiveIntegerField(default=0)
+    last_login_date = models.DateField(null=True, blank=True)

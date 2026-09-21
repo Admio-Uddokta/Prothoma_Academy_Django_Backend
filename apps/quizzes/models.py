@@ -49,6 +49,7 @@ class MCQAttempt(models.Model):
     mcq = models.ForeignKey(CourseMCQ, on_delete=models.CASCADE, related_name="attempts")
     score = models.PositiveSmallIntegerField(default=0, validators=[MinValueValidator(0), MaxValueValidator(100)])
     submitted_at = models.DateTimeField(auto_now_add=True)
+    is_retake = models.BooleanField(default=False)
 
     class Meta:
         db_table = "content_mcqattempt"
@@ -97,6 +98,7 @@ class CQAttempt(models.Model):
     feedback = models.TextField(blank=True, default="")
     status = models.CharField(max_length=15, choices=StatusChoices.choices, default=StatusChoices.PENDING)
     submitted_at = models.DateTimeField(auto_now_add=True)
+    is_retake = models.BooleanField(default=False)
 
     class Meta:
         db_table = "content_cqattempt"

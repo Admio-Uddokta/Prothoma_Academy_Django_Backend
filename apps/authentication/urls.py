@@ -58,4 +58,6 @@ urlpatterns = [
     path("student/active-session/", StudentActiveSessionView.as_view(), name="student_active_session"),
     path("student/profile/", StudentProfileView.as_view(), name="student_profile"),
     path("student/contact-otp/", StudentContactOTPView.as_view(), name="student_contact_otp"),
+
+    path("teacher-profile/<int:pk>/", TeacherProfileView.as_view(), name="teacher_profile_detail"),
 ]

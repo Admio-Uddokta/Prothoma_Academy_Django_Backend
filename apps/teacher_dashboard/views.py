@@ -1371,6 +1371,12 @@ class GradeCQAttemptView(APIView):
                 except CQAttempt.DoesNotExist:
                     return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
                 
+        if attempt.is_retake:
+            return Response(
+                {'error': 'Retake submissions cannot be graded. The first exam score is retained.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         score = request.data.get('score')
         feedback = request.data.get('feedback', '')
         

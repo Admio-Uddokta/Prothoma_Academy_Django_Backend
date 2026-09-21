@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.conf import settings
-from django.db.models import IntegerField, Sum
+from django.db.models import IntegerField, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status
@@ -40,9 +40,19 @@ from apps.content.services import (
 )
 from apps.student_dashboard.models import (
     CourseProgress,
-    DailyLearningActivity,
     PointTransaction,
     ProgressStatus,
+)
+
+
+BENGALI_WEEKDAYS = (
+    "সোমবার",
+    "মঙ্গলবার",
+    "বুধবার",
+    "বৃহস্পতিবার",
+    "শুক্রবার",
+    "শনিবার",
+    "রবিবার",
 )
 
 
@@ -209,136 +219,233 @@ class StudentDashboardView(APIView):
 
     def get(self, request):
         user = request.user
-        enrollments = CourseEnrollment.objects.filter(user=user).select_related("course")
-        purchased_course_ids = set(enrollments.values_list("course_id", flat=True))
+        profile = getattr(user, "student_profile", None)
+        profile_picture_url = None
+        if profile and profile.profile_picture:
+            profile_picture_url = request.build_absolute_uri(profile.profile_picture.url)
 
-        active_enrollments = enrollments.filter(status=EnrollmentStatus.ACTIVE)
-        pending_enrollments = enrollments.exclude(status=EnrollmentStatus.ACTIVE)
-
-        certificate_map = {
-            certificate.course_id: CertificateSerializer(certificate).data
-            for certificate in CourseCertificate.objects.filter(user=user).select_related(
-                "course"
-            )
-        }
-
-        enrolled_courses = CourseListSerializer(
-            [e.course for e in active_enrollments],
-            many=True,
-            context={"request": request, "enrolled_ids": purchased_course_ids},
-        ).data
-
-        pending_courses = CourseListSerializer(
-            [e.course for e in pending_enrollments],
-            many=True,
-            context={"request": request, "enrolled_ids": purchased_course_ids},
-        ).data
-
-        completed_courses = CourseListSerializer(
-            [e.course for e in active_enrollments if e.course_id in certificate_map],
-            many=True,
-            context={"request": request, "enrolled_ids": purchased_course_ids},
-        ).data
-
-        available_courses = CourseListSerializer(
-            Course.objects.filter(is_published=True)
-            .exclude(id__in=purchased_course_ids)
-            .select_related("subcategory__category")
-            .prefetch_related("modules")[:12],
-            many=True,
-            context={"request": request, "enrolled_ids": purchased_course_ids},
-        ).data
-
-        certificates = list(certificate_map.values())
+        # This endpoint powers the dashboard's first paint.  Keep it deliberately
+        # small: catalog, certificates, payments, rankings, and activity history
+        # have their own endpoints and should not be duplicated here.
+        enrollments = list(
+            CourseEnrollment.objects.filter(
+                user=user,
+                status=EnrollmentStatus.ACTIVE,
+            ).select_related("course")
+        )
+        course_ids = [enrollment.course_id for enrollment in enrollments]
         progress_by_course = {
-            item.course_id: item
-            for item in CourseProgress.objects.filter(user=user).select_related(
-                "course", "last_lesson", "last_video_lecture"
+            progress.course_id: progress
+            for progress in CourseProgress.objects.filter(
+                user=user,
+                course_id__in=course_ids,
+            ).select_related(
+                "last_lesson__module",
+                "last_video_lecture__module",
             )
         }
-        for course_data in enrolled_courses:
-            progress = progress_by_course.get(course_data["id"])
-            course_data["learning_progress"] = {
-                "status": progress.status if progress else ProgressStatus.NOT_STARTED,
+
+        def course_card(course, progress=None):
+            cover_image_url = None
+            if course.cover_image:
+                cover_image_url = request.build_absolute_uri(course.cover_image.url)
+            return {
+                "id": course.id,
+                "name": course.name,
+                "slug": course.slug,
+                "cover_image_url": cover_image_url,
                 "progress_percent": progress.progress_percent if progress else 0,
+                "status": progress.status if progress else ProgressStatus.NOT_STARTED,
                 "last_accessed_at": progress.last_accessed_at if progress else None,
             }
 
-        scores = list(MCQAttempt.objects.filter(user=user).values_list("score", flat=True))
-        scores += list(CQAttempt.objects.filter(user=user, score__isnull=False).values_list("score", flat=True))
+        courses = [
+            course_card(enrollment.course, progress_by_course.get(enrollment.course_id))
+            for enrollment in enrollments
+        ]
+        courses.sort(
+            key=lambda course: course["last_accessed_at"] is not None,
+            reverse=True,
+        )
+
+        # Dashboard score is based on the first attempt only, never a retake.
+        scores = list(
+            MCQAttempt.objects.filter(user=user, is_retake=False).values_list(
+                "score", flat=True
+            )
+        )
+        scores.extend(
+            CQAttempt.objects.filter(
+                user=user, is_retake=False, score__isnull=False
+            ).values_list("score", flat=True)
+        )
         average_score = round(sum(scores) / len(scores), 2) if scores else 0
         total_points = PointTransaction.objects.filter(user=user).aggregate(
             total=Coalesce(Sum("points"), 0, output_field=IntegerField())
         )["total"]
-
-        today = timezone.localdate()
-        daily_activity = {
-            item.activity_date: item
-            for item in DailyLearningActivity.objects.filter(user=user, activity_date__gte=today - timedelta(days=6))
-        }
-        weekly_activity = []
-        for offset in range(6, -1, -1):
-            day = today - timedelta(days=offset)
-            item = daily_activity.get(day)
-            weekly_activity.append({
-                "date": day,
-                "study_seconds": item.study_seconds if item else 0,
-                "lessons_completed": item.lessons_completed if item else 0,
-                "videos_completed": item.videos_completed if item else 0,
-                "quizzes_attempted": item.quizzes_attempted if item else 0,
-                "cqs_submitted": item.cqs_submitted if item else 0,
-                "points_earned": item.points_earned if item else 0,
-                "is_active": bool(item),
-            })
-
+        rank = None
+        if user.role == UserRole.STUDENT:
+            rank = (
+                User.objects.filter(role=UserRole.STUDENT)
+                .annotate(
+                    total_points=Coalesce(
+                        Sum("point_transactions__points"),
+                        0,
+                        output_field=IntegerField(),
+                    )
+                )
+                .filter(
+                    Q(total_points__gt=total_points)
+                    | Q(total_points=total_points, id__lt=user.id)
+                )
+                .count()
+                + 1
+            )
+        top_students = list(
+            User.objects.filter(role=UserRole.STUDENT)
+            .annotate(
+                total_points=Coalesce(
+                    Sum("point_transactions__points"),
+                    0,
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by("-total_points", "id")[:3]
+        )
+        leaderboard_entries = [
+            {
+                "rank": index,
+                "name": student.get_short_name(),
+                "points": student.total_points,
+                "is_current_user": student.id == user.id,
+            }
+            for index, student in enumerate(top_students, start=1)
+        ]
+        if rank and user.id not in {student.id for student in top_students}:
+            leaderboard_entries.append(
+                {
+                    "rank": rank,
+                    "name": user.get_short_name(),
+                    "points": total_points,
+                    "is_current_user": True,
+                }
+            )
+        pending_courses_count = CourseEnrollment.objects.filter(
+            user=user,
+            status=EnrollmentStatus.PENDING,
+        ).count()
         streak, _ = UserStreak.objects.get_or_create(user=user)
-        featured_progress = CourseProgress.objects.filter(
-            user=user, status=ProgressStatus.IN_PROGRESS
-        ).select_related("course", "last_lesson", "last_video_lecture").order_by("-last_accessed_at").first()
-        featured_course = None
-        if featured_progress:
-            resume = featured_progress.last_lesson or featured_progress.last_video_lecture
-            featured_course = {
-                "course": CourseListSerializer(featured_progress.course, context={"request": request, "enrolled_ids": purchased_course_ids}).data,
-                "progress_percent": featured_progress.progress_percent,
-                "resume": {"type": "lesson" if featured_progress.last_lesson else "video_lecture", "id": resume.id, "title": resume.title} if resume else None,
+        today = timezone.localdate()
+        days_count = streak.current_login_streak_days
+        if days_count > 7:
+            days_count = days_count % 7
+        login_dates = set(
+            PointTransaction.objects.filter(
+                user=user,
+                activity_type=PointTransaction.ActivityType.DAILY_LOGIN,
+                created_at__date__gte=today - timedelta(days=6),
+            ).values_list("created_at__date", flat=True)
+        )
+        streak_days = [
+            {
+                "date": today - timedelta(days=offset),
+                "is_active": today - timedelta(days=offset) in login_dates,
+            }
+            for offset in range(6, -1, -1)
+        ]
+        daily_points = {
+            item["created_at__date"]: item["points"]
+            for item in PointTransaction.objects.filter(
+                user=user,
+                created_at__date__gte=today - timedelta(days=6),
+            )
+            .values("created_at__date")
+            .annotate(points=Sum("points"))
+        }
+        weekly_report = {
+            "days": [
+                {
+                    "day_name": BENGALI_WEEKDAYS[
+                        (today - timedelta(days=offset)).weekday()
+                    ],
+                    "points_earned": daily_points.get(
+                        today - timedelta(days=offset), 0
+                    ),
+                }
+                for offset in range(6, -1, -1)
+            ]
+        }
+
+        continue_learning = None
+        in_progress = [
+            progress
+            for progress in progress_by_course.values()
+            if progress.status == ProgressStatus.IN_PROGRESS
+        ]
+        if in_progress:
+            progress = max(
+                in_progress,
+                key=lambda item: item.last_accessed_at or item.updated_at,
+            )
+            course = next(
+                enrollment.course
+                for enrollment in enrollments
+                if enrollment.course_id == progress.course_id
+            )
+            resume = progress.last_lesson or progress.last_video_lecture
+            module = resume.module if resume else None
+            continue_learning = {
+                "course_id": course.id,
+                "course_name": course.name,
+                "module_name": module.title if module else None,
+                "progress_percent": progress.progress_percent,
+                "course": course_card(course, progress),
+                "resume": (
+                    {
+                        "type": (
+                            "lesson"
+                            if progress.last_lesson_id
+                            else "video_lecture"
+                        ),
+                        "id": resume.id,
+                        "title": resume.title,
+                    }
+                    if resume
+                    else None
+                ),
             }
 
-        ranked_users = list(User.objects.filter(role=UserRole.STUDENT).annotate(
-            total_points=Coalesce(Sum("point_transactions__points"), 0, output_field=IntegerField())
-        ).order_by("-total_points", "id").values("id", "full_name", "total_points"))
-        leaderboard = [
-            {"rank": rank, "user_id": item["id"], "name": item["full_name"], "points": item["total_points"]}
-            for rank, item in enumerate(ranked_users[:10], start=1)
-        ]
-        user_rank = next((rank for rank, item in enumerate(ranked_users, start=1) if item["id"] == user.id), None)
+        completed_courses_count = sum(
+            progress.status == ProgressStatus.COMPLETED
+            for progress in progress_by_course.values()
+        )
 
         return Response(
             {
                 "message": "Student dashboard retrieved successfully",
                 "data": {
-                    "enrolled_courses": enrolled_courses,
-                    "pending_courses": pending_courses,
-                    "completed_courses": completed_courses,
-                    "available_courses": available_courses,
-                    "certificates": certificates,
+                    "student": {
+                        "name": user.get_short_name(),
+                        "profile_picture_url": profile_picture_url,
+                    },
                     "summary": {
-                        "enrolled_courses_count": active_enrollments.count(),
-                        "pending_courses_count": pending_enrollments.count(),
-                        "completed_courses_count": CourseProgress.objects.filter(user=user, status=ProgressStatus.COMPLETED).count(),
+                        "enrolled_courses_count": len(enrollments),
+                        "pending_courses_count": pending_courses_count,
+                        "completed_courses_count": completed_courses_count,
                         "average_score": average_score,
                         "total_points": total_points,
-                        "rank": user_rank,
+                        "rank": rank,
                     },
                     "streak": {
-                        "current_days": streak.current_streak_days,
-                        "longest_days": streak.longest_streak_days,
-                        "last_active_date": streak.last_active_date,
-                        "days": [{"date": item["date"], "is_active": item["is_active"]} for item in weekly_activity],
+                        "current_days": streak.current_login_streak_days,
+                        "longest_days": streak.longest_login_streak_days,
+                        "days_count": days_count,
+                        "days": streak_days,
                     },
-                    "featured_course": featured_course,
-                    "weekly_activity": weekly_activity,
-                    "leaderboard": leaderboard,
+                    "weekly_report": weekly_report,
+                    "leaderboard": {"entries": leaderboard_entries},
+                    "continue_learning": continue_learning,
+                    "courses": courses,
                 },
             },
             status=status.HTTP_200_OK,

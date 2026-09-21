@@ -135,7 +135,11 @@ class PointTransaction(models.Model):
         VIDEO_COMPLETED = "video_completed", "Video completed"
         MCQ_ATTEMPTED = "mcq_attempted", "MCQ attempted"
         CQ_SUBMITTED = "cq_submitted", "CQ submitted"
+        RETAKE_ATTEMPTED = "retake_attempted", "Quiz/CQ retake attempted"
         COURSE_COMPLETED = "course_completed", "Course completed"
+        DAILY_LOGIN = "daily_login", "Daily login"
+        LOGIN_STREAK_BONUS = "login_streak_bonus", "Seven-day login streak bonus"
+        LOGIN_STREAK_PENALTY = "login_streak_penalty", "Missed login streak penalty"
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="point_transactions")
     activity_type = models.CharField(max_length=30, choices=ActivityType.choices)

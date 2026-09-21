@@ -137,7 +137,7 @@ class LoginView(APIView):
 
 
 class TeacherProfileView(APIView):
-    permission_classes = [IsAuthenticated]
+    # permission_classes = [IsAuthenticated]
     def get(self, request):
         profile = getattr(request.user, "teacher_profile", None)
         if not profile:

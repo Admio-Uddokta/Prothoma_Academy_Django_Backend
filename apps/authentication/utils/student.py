@@ -13,6 +13,7 @@ from apps.authentication.utils.common import (
 )
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
 from apps.authentication.utils.teacher import forgot_password_email, send_verification_email
+from apps.student_dashboard.services.learning import award_daily_login_points
 
 
 def _student_issue_session_login(request, user, created=False):
@@ -56,6 +57,7 @@ def _student_issue_session_login(request, user, created=False):
         ip_address=request.META.get("REMOTE_ADDR") or None,
         expires_at=timezone.now() + refresh.lifetime,
     )
+    login_rewards = award_daily_login_points(user)
 
     profile = getattr(user, "student_profile", None)
     picture = profile.profile_picture.url if profile and profile.profile_picture else None
@@ -74,6 +76,7 @@ def _student_issue_session_login(request, user, created=False):
                 "profile_picture": picture,
             },
             "created": created,
+            "login_rewards": login_rewards,
         },
         status=status.HTTP_200_OK,
     )

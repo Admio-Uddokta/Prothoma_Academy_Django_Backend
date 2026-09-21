@@ -876,5 +876,5 @@ class CQAttemptSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = CQAttempt
-        fields = ['id', 'user', 'user_email', 'cq', 'cq_title', 'submitted_answer', 'score', 'feedback', 'status', 'submitted_at', 'answers', 'attachments']
+        fields = ['id', 'user', 'user_email', 'cq', 'cq_title', 'submitted_answer', 'score', 'feedback', 'status', 'is_retake', 'submitted_at', 'answers', 'attachments']
         read_only_fields = ['user', 'cq', 'submitted_answer', 'submitted_at', 'answers', 'attachments']

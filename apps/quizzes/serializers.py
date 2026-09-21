@@ -89,12 +89,12 @@ class StudentCQAttemptSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CQAttempt
-        fields = ["id", "cq", "score", "feedback", "status", "submitted_at", "answers", "attachments"]
+        fields = ["id", "cq", "score", "feedback", "status", "is_retake", "submitted_at", "answers", "attachments"]
         read_only_fields = ["score", "feedback", "status", "submitted_at"]
 
 
 class StudentMCQAttemptSerializer(serializers.ModelSerializer):
     class Meta:
         model = MCQAttempt
-        fields = ["id", "mcq", "score", "submitted_at"]
+        fields = ["id", "mcq", "score", "is_retake", "submitted_at"]
         read_only_fields = ["score", "submitted_at"]

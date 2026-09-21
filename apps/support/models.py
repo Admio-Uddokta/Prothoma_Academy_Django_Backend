@@ -14,14 +14,6 @@ class FAQ(models.Model):
         ordering = ["order", "id"]
 
 
-class HelpCenterArticle(models.Model):
-    title = models.CharField(max_length=255)
-    slug = models.SlugField(unique=True)
-    content = models.TextField()
-    is_published = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
 
 class SupportTicket(models.Model):
     class Status(models.TextChoices):
@@ -30,10 +22,12 @@ class SupportTicket(models.Model):
         RESOLVED = "resolved", "Resolved"
         CLOSED = "closed", "Closed"
 
-    requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="support_tickets")
+    requester = models.CharField(max_length=255, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    phone_number = models.CharField(max_length=20, blank=True, default="")
+    problem_type = models.CharField(max_length=255, blank=True, default="")
+    detailed_description = models.TextField(blank=True, default="")
     teacher = models.ForeignKey(TeacherProfile, on_delete=models.SET_NULL, null=True, blank=True, related_name="support_tickets")
-    subject = models.CharField(max_length=255)
-    message = models.TextField()
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -1,6 +1,6 @@
 import json
 
-from django.db import models
+from django.db import models, transaction
 from rest_framework import status, viewsets
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
@@ -112,15 +112,34 @@ class StudentMCQAttemptView(APIView):
             review.append({"id": question.id, "question": question.question, "selected_option": selected, "correct_option": question.correct_option, "is_correct": is_correct, "explanation": question.explanation, "explanation_image": request.build_absolute_uri(question.explanation_image.url) if question.explanation_image else None, "explanation_note": question.explanation_note, "explanation_video_url": question.explanation_video_url, "options": question.get_options()})
         total = len(questions)
         score = round((correct / total) * 100) if total else 0
-        attempt = MCQAttempt.objects.create(user=request.user, mcq=mcq, score=score)
+        with transaction.atomic():
+            first_attempt = (
+                MCQAttempt.objects.select_for_update()
+                .filter(user=request.user, mcq=mcq, is_retake=False)
+                .order_by("submitted_at", "id")
+                .first()
+            )
+            is_retake = first_attempt is not None
+            # The first exam score is the official score. Retake answers are
+            # kept in the response review, but never replace that score.
+            official_score = first_attempt.score if first_attempt else score
+            attempt = MCQAttempt.objects.create(
+                user=request.user,
+                mcq=mcq,
+                score=official_score,
+                is_retake=is_retake,
+            )
         record_learning_activity(
             request.user,
             quizzes_attempted=1,
-            activity_type=PointTransaction.ActivityType.MCQ_ATTEMPTED,
+            activity_type=(
+                PointTransaction.ActivityType.RETAKE_ATTEMPTED
+                if is_retake else PointTransaction.ActivityType.MCQ_ATTEMPTED
+            ),
             source_key=f"mcq_attempt:{attempt.id}",
         )
         recompute_course_progress(request.user, course)
-        return Response({"message": "MCQ submitted successfully", "data": {"score": score, "correct": correct, "total": total, "passed": score >= mcq.pass_score, "pass_score": mcq.pass_score, "review": review}}, status=status.HTTP_200_OK)
+        return Response({"message": "MCQ submitted successfully", "data": {"score": official_score, "calculated_score": score, "is_retake": is_retake, "correct": correct, "total": total, "passed": official_score >= mcq.pass_score, "pass_score": mcq.pass_score, "review": review}}, status=status.HTTP_200_OK)
 
 
 class StudentCourseCQViewSet(viewsets.ReadOnlyModelViewSet):
@@ -148,7 +167,23 @@ class SubmitCQAttemptView(APIView):
             cq = CourseCQ.objects.get(pk=cq_id, is_active=True)
         except CourseCQ.DoesNotExist:
             return Response({"error": "CQ not found"}, status=status.HTTP_404_NOT_FOUND)
-        attempt = CQAttempt.objects.create(user=request.user, cq=cq, submitted_answer=request.data.get("submitted_answer", ""))
+        with transaction.atomic():
+            first_attempt = (
+                CQAttempt.objects.select_for_update()
+                .filter(user=request.user, cq=cq, is_retake=False)
+                .order_by("submitted_at", "id")
+                .first()
+            )
+            is_retake = first_attempt is not None
+            attempt = CQAttempt.objects.create(
+                user=request.user,
+                cq=cq,
+                submitted_answer=request.data.get("submitted_answer", ""),
+                # CQ is graded later; a retake must not overwrite the first
+                # attempt's grade, which stays on the first record.
+                score=first_attempt.score if first_attempt else None,
+                is_retake=is_retake,
+            )
         raw_answers = request.data.get("answers")
         answers_dict = {}
         if raw_answers:
@@ -185,7 +220,10 @@ class SubmitCQAttemptView(APIView):
         record_learning_activity(
             request.user,
             cqs_submitted=1,
-            activity_type=PointTransaction.ActivityType.CQ_SUBMITTED,
+            activity_type=(
+                PointTransaction.ActivityType.RETAKE_ATTEMPTED
+                if is_retake else PointTransaction.ActivityType.CQ_SUBMITTED
+            ),
             source_key=f"cq_attempt:{attempt.id}",
         )
         course = _get_cq_course(cq)

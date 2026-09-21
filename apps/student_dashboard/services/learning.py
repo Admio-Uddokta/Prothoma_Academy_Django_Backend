@@ -1,6 +1,8 @@
 from datetime import timedelta
 
-from django.db.models import F, Q
+from django.db import transaction
+from django.db.models import F, IntegerField, Q, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.authentication.models import UserStreak
@@ -17,11 +19,22 @@ from apps.student_dashboard.models import (
 
 
 POINTS = {
-    PointTransaction.ActivityType.LESSON_COMPLETED: 10,
-    PointTransaction.ActivityType.VIDEO_COMPLETED: 10,
-    PointTransaction.ActivityType.MCQ_ATTEMPTED: 5,
+    PointTransaction.ActivityType.LESSON_COMPLETED: 5,
+    PointTransaction.ActivityType.VIDEO_COMPLETED: 5,
+    PointTransaction.ActivityType.MCQ_ATTEMPTED: 10,
     PointTransaction.ActivityType.CQ_SUBMITTED: 10,
-    PointTransaction.ActivityType.COURSE_COMPLETED: 50,
+    PointTransaction.ActivityType.RETAKE_ATTEMPTED: 5,
+    PointTransaction.ActivityType.DAILY_LOGIN: 2,
+    PointTransaction.ActivityType.LOGIN_STREAK_BONUS: 5,
+    PointTransaction.ActivityType.LOGIN_STREAK_PENALTY: -5,
+}
+
+POINT_MESSAGES = {
+    PointTransaction.ActivityType.LESSON_COMPLETED: "লেসন সম্পন্ন করার জন্য ৫ পয়েন্ট পেয়েছেন।",
+    PointTransaction.ActivityType.VIDEO_COMPLETED: "ভিডিও লেসন সম্পন্ন করার জন্য ৫ পয়েন্ট পেয়েছেন।",
+    PointTransaction.ActivityType.MCQ_ATTEMPTED: "কুইজ জমা দেওয়ার জন্য ১০ পয়েন্ট পেয়েছেন।",
+    PointTransaction.ActivityType.CQ_SUBMITTED: "CQ জমা দেওয়ার জন্য ১০ পয়েন্ট পেয়েছেন।",
+    PointTransaction.ActivityType.RETAKE_ATTEMPTED: "রিটেক জমা দেওয়ার জন্য ৫ পয়েন্ট পেয়েছেন।",
 }
 
 
@@ -68,8 +81,101 @@ def record_learning_activity(user, *, study_seconds=0, lessons_completed=0, vide
         )
         if awarded:
             DailyLearningActivity.objects.filter(pk=activity.pk).update(points_earned=F("points_earned") + transaction.points)
+            _create_point_notification(
+                user,
+                message=POINT_MESSAGES[activity_type],
+            )
     _touch_streak(user, today)
     return activity
+
+
+def _create_point_notification(user, *, message):
+    """Create an in-app message only when its point transaction was awarded."""
+    from apps.notifications.models import Notification
+
+    Notification.objects.create(
+        user=user,
+        notification_type="points",
+        message=message,
+        object_id=None,
+    )
+
+
+def _award_points(user, *, activity_type, source_key, message):
+    transaction, created = PointTransaction.objects.get_or_create(
+        user=user,
+        source_key=source_key,
+        defaults={"activity_type": activity_type, "points": POINTS[activity_type]},
+    )
+    if created:
+        _create_point_notification(
+            user,
+            message=message,
+        )
+    return transaction, created
+
+
+def award_daily_login_points(user):
+    """Award daily login rewards, milestones, and a missed-login penalty once."""
+    today = timezone.localdate()
+    with transaction.atomic():
+        streak, _ = UserStreak.objects.select_for_update().get_or_create(user=user)
+        if streak.last_login_date == today:
+            return {"daily_points": 0, "bonus_points": 0, "penalty_points": 0, "login_streak_days": streak.current_login_streak_days}
+
+        missed_days = (today - streak.last_login_date).days - 1 if streak.last_login_date else 0
+        penalty_points = 0
+        available_points = PointTransaction.objects.filter(user=user).aggregate(
+            total=Coalesce(Sum("points"), 0, output_field=IntegerField())
+        )["total"]
+        # A fixed five-point penalty is only applied when it can be deducted
+        # without putting the student's balance below zero.
+        if missed_days >= 7 and available_points >= abs(POINTS[PointTransaction.ActivityType.LOGIN_STREAK_PENALTY]):
+            penalty, deducted = _award_points(
+                user,
+                activity_type=PointTransaction.ActivityType.LOGIN_STREAK_PENALTY,
+                source_key=f"login-penalty:{streak.last_login_date}:{today}",
+                message="টানা ৭ দিন লগইন না করায় ৫ পয়েন্ট কেটে নেওয়া হয়েছে।",
+            )
+            penalty_points = penalty.points if deducted else 0
+
+        if streak.last_login_date == today - timedelta(days=1):
+            streak.current_login_streak_days += 1
+        else:
+            streak.current_login_streak_days = 1
+        streak.longest_login_streak_days = max(
+            streak.longest_login_streak_days,
+            streak.current_login_streak_days,
+        )
+        streak.last_login_date = today
+        streak.save(update_fields=[
+            "current_login_streak_days",
+            "longest_login_streak_days",
+            "last_login_date",
+        ])
+
+        daily, daily_awarded = _award_points(
+            user,
+            activity_type=PointTransaction.ActivityType.DAILY_LOGIN,
+            source_key=f"daily-login:{today}",
+            message="আজ লগইন করার জন্য ২ পয়েন্ট পেয়েছেন।",
+        )
+        bonus_points = 0
+        if streak.current_login_streak_days % 7 == 0:
+            bonus, bonus_awarded = _award_points(
+                user,
+                activity_type=PointTransaction.ActivityType.LOGIN_STREAK_BONUS,
+                source_key=f"login-streak:{streak.current_login_streak_days}:{today}",
+                message=f"টানা {streak.current_login_streak_days} দিন লগইন করার জন্য অতিরিক্ত ৫ পয়েন্ট পেয়েছেন।",
+            )
+            bonus_points = bonus.points if bonus_awarded else 0
+
+    return {
+        "daily_points": daily.points if daily_awarded else 0,
+        "bonus_points": bonus_points,
+        "penalty_points": penalty_points,
+        "login_streak_days": streak.current_login_streak_days,
+    }
 
 
 def recompute_course_progress(user, course, *, last_lesson=None, last_video_lecture=None):
@@ -100,6 +206,5 @@ def recompute_course_progress(user, course, *, last_lesson=None, last_video_lect
         progress.last_video_lecture = last_video_lecture
     if progress.status == ProgressStatus.COMPLETED and not progress.completed_at:
         progress.completed_at = now
-        record_learning_activity(user, activity_type=PointTransaction.ActivityType.COURSE_COMPLETED, source_key=f"course:{course.id}:completed")
     progress.save()
     return progress
