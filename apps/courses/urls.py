@@ -29,6 +29,9 @@ urlpatterns = [
 
     # Student My Courses
     path("student/my-courses/", StudentMyCoursesView.as_view(), name="student_my_courses"),
+
+    # Course Details for authorizrd students
+    path("student/courses/<str:course_slug>/details/", StudentCourseDetailView.as_view(), name="student_course_details"),
     path("student/courses/<int:course_id>/claim-certificate/", StudentClaimCertificateView.as_view(), name="student_claim_certificate"),
 
     # Student Bundles

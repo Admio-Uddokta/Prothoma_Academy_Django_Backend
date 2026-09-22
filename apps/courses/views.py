@@ -2,6 +2,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from django.db.models import Prefetch
 
 from apps.courses.models import Course, Bundle, CourseCertificate, Category, Subcategory
 from apps.courses.serializers import (
@@ -13,7 +14,8 @@ from apps.courses.serializers import (
     SubCategorySerializer,
 )
 from apps.authentication.serializers import TeacherProfileSerializer
-from apps.lessons.models import Lesson, ModuleVideoLecture
+from apps.lessons.models import Lesson, Module, ModuleVideoLecture
+from apps.mcqs.models import CourseCQ, CourseMCQ
 from apps.student_dashboard.models import CourseProgress, ProgressStatus
 from apps.payments.models import (
     PaymentInstruction,
@@ -77,10 +79,41 @@ class StudentCourseListView(APIView):
 
 
 class StudentCourseDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+    
     def get(self, request, course_slug):
-        course = Course.objects.filter(slug=course_slug).select_related(
-            "subcategory__category"
-        ).first()
+        active_cqs = CourseCQ.objects.filter(is_active=True).order_by("order", "-created_at")
+        active_mcqs = CourseMCQ.objects.filter(is_active=True).order_by("order", "-created_at")
+        published_lessons = Lesson.objects.filter(is_published=True).order_by(
+            "order", "created_at"
+        )
+        published_videos = ModuleVideoLecture.objects.filter(is_published=True).order_by(
+            "order", "created_at"
+        )
+
+        course = (
+            Course.objects.filter(slug=course_slug, is_published=True)
+            .prefetch_related(
+                Prefetch(
+                    "modules",
+                    queryset=Module.objects.filter(is_published=True)
+                    .order_by("order", "title")
+                    .prefetch_related(
+                        Prefetch(
+                            "lessons",
+                            queryset=published_lessons.prefetch_related(
+                                Prefetch("cqs", queryset=active_cqs),
+                                Prefetch("mcqs", queryset=active_mcqs),
+                            ),
+                        ),
+                        Prefetch("video_lectures", queryset=published_videos),
+                        Prefetch("cqs", queryset=active_cqs),
+                        Prefetch("course_mcqs", queryset=active_mcqs),
+                    ),
+                )
+            )
+            .first()
+        )
         if not course:
             return Response(
                 {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
@@ -88,106 +121,121 @@ class StudentCourseDetailView(APIView):
 
         has_access = has_course_access(request.user, course)
 
+        progress = None
+        if request.user.is_authenticated:
+            progress = CourseProgress.objects.filter(
+                user=request.user, course=course
+            ).first()
+
         modules_data = []
+        course_lesson_count = 0
+        course_video_count = 0
+        course_cq_count = 0
+        course_mcq_count = 0
         for module in course.modules.all():
             module_access = get_module_access(request.user, module)
-            lessons = list(
-                Lesson.objects.filter(module=module, is_published=True).order_by(
-                    "order", "created_at"
-                )
-            )
-            lesson_items = []
-            resource_count = 0
-            mcq_count = 0
-            cq_count = 0
+            lessons = list(module.lessons.all())
+            videos = list(module.video_lectures.all())
+            # A lesson assessment can also have its module set.  Keep it in this
+            # module, but include it only once in both the count and item list.
+            cqs_by_id = {cq.id: cq for cq in module.cqs.all()}
+            mcqs_by_id = {mcq.id: mcq for mcq in module.course_mcqs.all()}
             for lesson in lessons:
-                resources = list(lesson.resources.filter(is_published=True))
-                mcqs = list(lesson.mcqs.filter(is_active=True))
-                cqs = list(lesson.cqs.filter(is_active=True))
-                resource_count += len(resources)
-                mcq_count += len(mcqs)
-                cq_count += len(cqs)
-                lesson_items.append(
+                cqs_by_id.update({cq.id: cq for cq in lesson.cqs.all()})
+                mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.all()})
+            cqs = sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id))
+            mcqs = sorted(mcqs_by_id.values(), key=lambda mcq: (mcq.order, -mcq.id))
+
+            items = []
+            for lesson in lessons:
+                items.append(
                     {
-                        "id": lesson.id,
+                        "type": "lesson",
+                        "lesson_id": lesson.id,
                         "title": lesson.title,
                         "slug": lesson.slug,
                         "is_preview": lesson.is_preview,
-                        "resource_count": len(resources),
-                        "mcq_count": len(mcqs),
-                        "cq_count": len(cqs),
                         "is_accessible": module_access["is_accessible"],
                     }
                 )
 
-                for cq in cqs:
-                    lesson_items.append(
-                        {
-                            "cq_id": cq.id,
-                            "title": cq.title,
-                            "is_cq": True,
-                            "is_accessible": module_access["is_accessible"],
-                        }
-                    )
-
-            module_mcqs = list(module.course_mcqs.filter(is_active=True))
-            mcq_count += len(module_mcqs)
-            for mcq in module_mcqs:
-                lesson_items.append(
+            for video in videos:
+                items.append(
                     {
-                        "mcq_id": mcq.id,
-                        "title": mcq.title,
-                        "is_mcq": True,
+                        "type": "video",
+                        "video_id": video.id,
+                        "title": video.title,
+                        "slug": video.slug,
+                        "duration_seconds": video.duration_seconds,
+                        "is_preview": video.is_preview,
                         "is_accessible": module_access["is_accessible"],
                     }
                 )
 
-            module_cqs = list(module.cqs.filter(is_active=True, lesson__isnull=True))
-            cq_count += len(module_cqs)
-            for cq in module_cqs:
-                lesson_items.append(
+            for cq in cqs:
+                items.append(
                     {
+                        "type": "cq",
                         "cq_id": cq.id,
                         "title": cq.title,
-                        "is_cq": True,
+                        "duration_minutes": cq.duration_minutes,
+                        "is_duration_enabled": cq.is_duration_enabled,
                         "is_accessible": module_access["is_accessible"],
                     }
                 )
+
+            for mcq in mcqs:
+                items.append(
+                    {
+                        "type": "mcq",
+                        "mcq_id": mcq.id,
+                        "title": mcq.title,
+                        "duration_minutes": mcq.duration_minutes,
+                        "is_duration_enabled": mcq.is_duration_enabled,
+                        "is_accessible": module_access["is_accessible"],
+                    }
+                )
+
+            lesson_count = len(lessons)
+            video_count = len(videos)
+            cq_count = len(cqs)
+            mcq_count = len(mcqs)
+            course_lesson_count += lesson_count
+            course_video_count += video_count
+            course_cq_count += cq_count
+            course_mcq_count += mcq_count
 
             modules_data.append(
                 {
                     "id": module.id,
                     "title": module.title,
                     "slug": module.slug,
-                    "description": module.description,
                     "order": module.order,
-                    "lesson_count": len(lessons),
-                    "resource_count": resource_count,
-                    "mcq_count": mcq_count,
+                    "lesson_count": lesson_count,
+                    "video_count": video_count,
                     "cq_count": cq_count,
-                    "video_lecture_count": ModuleVideoLecture.objects.filter(
-                        module=module, is_published=True
-                    ).count(),
+                    "mcq_count": mcq_count,
                     "is_accessible": module_access["is_accessible"],
-                    "access_status": module_access["status"],
-                    "requires_login": module_access["requires_login"],
-                    "requires_purchase": module_access["requires_purchase"],
-                    "lessons": lesson_items,
+                    "items": items,
                 }
             )
-
-        course_data = CourseListSerializer(
-            course, context={"request": request, "enrolled_ids": get_owned_course_ids(request.user)}
-        ).data
-
-        teacher_data = TeacherProfileSerializer(course.teacher, context={"request": request}).data
 
         return Response(
             {
                 "message": "Course detail retrieved successfully",
                 "data": {
-                    "course": course_data,
-                    "teacher": teacher_data,
+                    "course": {
+                        "id": course.id,
+                        "name": course.name,
+                        "slug": course.slug,
+                        "progress_percent": progress.progress_percent if progress else 0,
+                        "stats": {
+                            "lesson_count": course_lesson_count,
+                            "video_count": course_video_count,
+                            "cq_count": course_cq_count,
+                            "mcq_count": course_mcq_count,
+                        },
+                    },
                     "has_access": has_access,
                     "modules": modules_data,
                 },
