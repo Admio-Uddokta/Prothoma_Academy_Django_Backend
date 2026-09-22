@@ -16,7 +16,7 @@ from apps.authentication.utils.common import _is_otp_locked, _register_otp_event
 logger = logging.getLogger(__name__)
 
 
-def send_verification_email(user, otp_code):
+def send_verification_email(user, otp_code, recipient=None):
     subject = "Verify your Teacher Account"
     html_message = f"""
             Hello {user.get_full_name() or user.email},
@@ -38,7 +38,7 @@ def send_verification_email(user, otp_code):
         subject=subject,
         message=html_message,
         from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[user.email],
+        recipient_list=[recipient or user.email],
         fail_silently=False,
     )
 

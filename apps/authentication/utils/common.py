@@ -8,11 +8,17 @@ from django.utils import timezone
 from apps.authentication.models import OTP, User
 
 
-def generate_otp(user, channel=OTP.CHANNEL_EMAIL):
+def generate_otp(user, channel=OTP.CHANNEL_EMAIL, pending_contact=""):
     OTP.objects.filter(user=user, is_used=False).delete()
     code = f"{random.randint(100000, 999999)}"
     expires = timezone.now() + timedelta(minutes=15)
-    OTP.objects.create(user=user, code=code, expires_at=expires, channel=channel)
+    OTP.objects.create(
+        user=user,
+        code=code,
+        expires_at=expires,
+        channel=channel,
+        pending_contact=pending_contact,
+    )
     return code
 
 

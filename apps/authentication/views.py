@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.db import IntegrityError
+from django.db.models import Count
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -19,6 +20,8 @@ from apps.authentication.serializers import (
     StudentProfileSerializer,
     StudentRegisterSerializer,
     TeacherLoginSerializer,
+    TeacherCourseSerializer,
+    TeacherDirectoryListSerializer,
     TeacherProfileSerializer,
     TeacherRegisterSerializer,
 )
@@ -154,15 +157,41 @@ class TeacherProfileView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
-class TeacherProfileListView(APIView):
-    """Return all teacher profiles for authenticated and anonymous users."""
+class TeacherDirectoryView(APIView):
+    """Public teacher directory: list profiles or retrieve one profile by ID."""
 
-    def get(self, request):
-        profiles = TeacherProfile.objects.all().order_by("full_name", "id")
-        serializer = TeacherProfileSerializer(
+    def get(self, request, pk=None):
+        profiles = TeacherProfile.objects.select_related("user").order_by("full_name", "id")
+        if pk is not None:
+            profile = profiles.filter(pk=pk).first()
+            if not profile:
+                return Response(
+                    {"message": "Teacher profile not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            data = TeacherProfileSerializer(
+                profile,
+                context={"request": request},
+            ).data
+            courses = profile.teacher_courses.filter(is_published=True).select_related(
+                "subcategory__category"
+            ).annotate(modules_count=Count("modules", distinct=True))
+            data["courses"] = TeacherCourseSerializer(
+                courses,
+                many=True,
+                context={"request": request},
+            ).data
+            return Response(
+                {
+                    "message": "Teacher profile retrieved successfully",
+                    "data": data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        serializer = TeacherDirectoryListSerializer(
             profiles,
             many=True,
-            context={"request": request},
         )
         return Response(
             {
@@ -630,6 +659,20 @@ class StudentProfileView(APIView):
         profile = self._get_profile(request.user)
         if not profile:
             return Response({"message": "Student profile not found."}, status=status.HTTP_404_NOT_FOUND)
+        requested_email = request.data.get("email")
+        requested_phone = request.data.get("phone_number")
+        if requested_email is not None and requested_email.strip().lower() != (request.user.email or "").lower():
+            return Response(
+                {"message": "Email cannot be changed here. Add a missing email through contact OTP verification."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if requested_phone is not None:
+            normalized_phone = requested_phone.replace(" ", "").replace("-", "")
+            if normalized_phone != (request.user.phone_number or ""):
+                return Response(
+                    {"message": "Phone number cannot be changed here. Add a missing phone number through contact OTP verification."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         serializer = StudentProfileSerializer(profile, data=request.data, partial=True, context={"request": request})
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -664,9 +707,6 @@ class StudentContactOTPView(APIView):
         if not _register_otp_event(user, "send"):
             return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
-        old_email = user.email
-        old_phone = user.phone_number
-
         if field == "email":
             value = User.objects.normalize_email(value)
             if User.objects.filter(email=value).exclude(pk=user.pk).exists():
@@ -679,21 +719,18 @@ class StudentContactOTPView(APIView):
                 return Response({"message": "Enter a valid phone number."}, status=status.HTTP_400_BAD_REQUEST)
             if User.objects.filter(phone_number=normalized).exclude(pk=user.pk).exists():
                 return Response({"message": "This phone number is already in use."}, status=status.HTTP_400_BAD_REQUEST)
-            user.phone_number = normalized
+            value = normalized
             channel = OTP.CHANNEL_SMS
 
-        code = generate_otp(user, channel=channel)
+        code = generate_otp(user, channel=channel, pending_contact=value)
         if channel == OTP.CHANNEL_EMAIL:
-            sent = send_verification_email(user, code)
+            sent = send_verification_email(user, code, recipient=value)
         else:
             sent = send_otp_sms(code, value)
 
         if not sent:
-            user.email = old_email
-            user.phone_number = old_phone
             return Response({"message": "Could not send the OTP. Please try again later."}, status=status.HTTP_400_BAD_REQUEST)
 
-        user.save(update_fields=["email", "phone_number"])
         return Response({"message": f"OTP sent to your {field}. Verify to confirm."}, status=status.HTTP_200_OK)
 
     def _verify(self, request):
@@ -705,15 +742,18 @@ class StudentContactOTPView(APIView):
             return Response({"message": "OTP is required."}, status=status.HTTP_400_BAD_REQUEST)
 
         user = request.user
-        if field == "email" and not user.email:
-            return Response({"message": "No pending email verification found."}, status=status.HTTP_400_BAD_REQUEST)
-        if field == "phone_number" and not user.phone_number:
-            return Response({"message": "No pending phone verification found."}, status=status.HTTP_400_BAD_REQUEST)
         if _is_otp_locked(user, "verify"):
             return Response({"message": "Too many invalid OTP attempts. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
         try:
-            otp_record = OTP.objects.get(user=user, code=otp, is_used=False, expires_at__gt=timezone.now())
+            otp_record = OTP.objects.get(
+                user=user,
+                code=otp,
+                channel=(OTP.CHANNEL_EMAIL if field == "email" else OTP.CHANNEL_SMS),
+                pending_contact__gt="",
+                is_used=False,
+                expires_at__gt=timezone.now(),
+            )
         except OTP.DoesNotExist:
             if not _register_otp_event(user, "verify"):
                 return Response({"message": "Too many invalid OTP attempts. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
@@ -721,6 +761,15 @@ class StudentContactOTPView(APIView):
 
         otp_record.is_used = True
         otp_record.save(update_fields=["is_used"])
+        if field == "email":
+            user.email = otp_record.pending_contact
+            user.save(update_fields=["email"])
+        else:
+            user.phone_number = otp_record.pending_contact
+            user.save(update_fields=["phone_number"])
+            StudentProfile.objects.filter(user=user).update(
+                phone_number=otp_record.pending_contact
+            )
         user.is_verified = True
         user.save(update_fields=["is_verified"])
         _clear_otp_limits(user, "send", "verify")

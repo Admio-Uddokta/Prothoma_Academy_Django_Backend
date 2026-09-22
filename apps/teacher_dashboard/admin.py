@@ -21,7 +21,6 @@ class TeacherProfileForm(forms.ModelForm):
         )
         widgets = {
             "teacher_institution": forms.TextInput(attrs={"class": "w-full"}),
-            "teacher_subject": forms.TextInput(attrs={"class": "w-full"}),
         }
 
     def __init__(self, *args, **kwargs):
@@ -39,7 +38,7 @@ class TeacherProfileForm(forms.ModelForm):
 class TeacherProfileAdmin(ModelAdmin):
     form = TeacherProfileForm
     list_display = ("user", "full_name", "category_total", "assigned_category_list")
-    search_fields = ("user__email", "full_name", "teacher_subject", "teacher_institution")
+    search_fields = ("user__email", "full_name", "teacher_institution")
     list_filter = ("assigned_categories",)
     autocomplete_fields = ("user", "assigned_categories")
 

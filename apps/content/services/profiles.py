@@ -18,7 +18,12 @@ def ensure_profile(user, default_role=UserRole.STUDENT):
             profile.phone_number = legacy.phone_number
             profile.profile_picture = legacy.profile_picture
             profile.teacher_institution = legacy.teacher_institution
-            profile.teacher_subject = legacy.teacher_subject
+            legacy_subject = getattr(legacy, "teacher_subject", "")
+            profile.teacher_subject = (
+                legacy_subject
+                if isinstance(legacy_subject, list)
+                else [legacy_subject] if legacy_subject else []
+            )
             profile.teacher_experience_years = legacy.teacher_experience_years
             profile.save()
             if legacy.phone_number and not user.phone_number:

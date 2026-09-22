@@ -18,4 +18,5 @@ urlpatterns = [
         StudentPaymentSubmissionDetailView.as_view(),
         name="student_payment_submission_detail",
     ),
+    path("student/payment-history/", StudentPaymentSubmissionListView.as_view(), name="student_payment_history"),
 ]

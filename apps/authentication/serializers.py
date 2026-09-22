@@ -3,6 +3,7 @@ from django.db import IntegrityError
 from rest_framework import serializers
 
 from apps.authentication.models import OTP, PasswordResetSession, UserRole
+from apps.courses.models import Course
 from apps.student_dashboard.models import StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile
 
@@ -91,10 +92,37 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
         write_only=True,
     )
     assigned_categories_count = serializers.SerializerMethodField()
+    teacher_subject = serializers.ListField(
+        child=serializers.CharField(max_length=120, trim_whitespace=True),
+        required=False,
+    )
+    assigned_categories = serializers.PrimaryKeyRelatedField(
+        many=True,
+        read_only=True,
+    )
 
     class Meta:
         model = TeacherProfile
-        fields = ("id", "full_name", "email", "phone_number", "address", "bio", "profile_picture", "profile_picture_file", "teacher_institution", "teacher_subject", "teacher_experience_years", "assigned_categories_count", "is_admin", "created_at")
+        fields = (
+            "id",
+            "full_name",
+            "email",
+            "phone_number",
+            "address",
+            "bio",
+            "quote",
+            "profile_picture",
+            "profile_picture_file",
+            "teacher_qualification",
+            "teacher_institution",
+            "teacher_subject",
+            "teacher_experience_years",
+            "assigned_categories",
+            "assigned_categories_count",
+            "is_admin",
+            "created_at",
+            "updated_at",
+        )
         read_only_fields = ("email", "is_admin", "profile_picture")
 
     def get_profile_picture(self, obj):
@@ -126,6 +154,51 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
 
         instance.save()
         return instance
+
+
+class TeacherDirectoryListSerializer(serializers.ModelSerializer):
+    """Minimal fields required to render a teacher directory card."""
+
+    class Meta:
+        model = TeacherProfile
+        fields = ("id", "full_name", "teacher_subject", "teacher_experience_years")
+
+
+class TeacherCourseSerializer(serializers.ModelSerializer):
+    cover_image_url = serializers.SerializerMethodField()
+    category = serializers.SerializerMethodField()
+    subcategory = serializers.SerializerMethodField()
+    modules_count = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Course
+        fields = (
+            "id",
+            "name",
+            "slug",
+            "description",
+            "cover_image_url",
+            "category",
+            "subcategory",
+            "modules_count",
+        )
+
+    def get_cover_image_url(self, obj):
+        if not obj.cover_image:
+            return None
+        request = self.context.get("request")
+        return (
+            request.build_absolute_uri(obj.cover_image.url)
+            if request
+            else obj.cover_image.url
+        )
+
+    def get_category(self, obj):
+        category = obj.subcategory.category
+        return {"id": category.id, "name": category.name}
+
+    def get_subcategory(self, obj):
+        return {"id": obj.subcategory.id, "name": obj.subcategory.name}
 
 
 class StudentRegisterSerializer(_PhoneMixin, serializers.Serializer):
@@ -191,13 +264,25 @@ class StudentLoginSerializer(_PhoneMixin, serializers.Serializer):
 class StudentProfileSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source="user.email", read_only=True)
     full_name = serializers.CharField(source="user.full_name")
-    phone_number = serializers.CharField(source="user.phone_number", required=False, allow_blank=True)
+    phone_number = serializers.CharField(source="user.phone_number", read_only=True)
     profile_picture = serializers.ImageField(required=False, allow_null=True)
     profile_picture_url = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = StudentProfile
-        fields = ("id", "email", "full_name", "phone_number", "profile_picture", "profile_picture_url", "created_at", "updated_at")
+        fields = (
+            "id",
+            "email",
+            "full_name",
+            "phone_number",
+            "address",
+            "student_institution",
+            "student_level",
+            "profile_picture",
+            "profile_picture_url",
+            "created_at",
+            "updated_at",
+        )
         read_only_fields = ("id", "email", "profile_picture_url", "created_at", "updated_at")
 
     def get_profile_picture_url(self, obj):
@@ -212,10 +297,8 @@ class StudentProfileSerializer(serializers.ModelSerializer):
         user = instance.user
         if "full_name" in user_data and user_data["full_name"] != user.full_name:
             user.full_name = user_data["full_name"]
-        if "phone_number" in user_data and user_data["phone_number"] != user.phone_number:
-            user.phone_number = user_data["phone_number"]
         if user_data:
-            user.save(update_fields=["full_name", "phone_number"])
+            user.save(update_fields=["full_name"])
 
         for attr, value in validated_data.items():
             setattr(instance, attr, value)

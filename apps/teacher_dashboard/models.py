@@ -21,12 +21,18 @@ class TeacherProfile(models.Model):
     phone_number = models.CharField(max_length=20, blank=True, default="")
     address = models.TextField(blank=True, default="")
     bio = models.TextField(blank=True, default="")
+    quote = models.TextField(blank=True, default="")
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    teacher_qualification = models.CharField(max_length=180, blank=True, default="")
     teacher_institution = models.CharField(max_length=180, blank=True, default="")
-    teacher_subject = models.CharField(max_length=120, blank=True, default="")
+    teacher_subject = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="A list of subjects taught by this teacher.",
+    )
     teacher_experience_years = models.PositiveSmallIntegerField(blank=True, null=True)
     assigned_categories = models.ManyToManyField(
         "courses.Category",
