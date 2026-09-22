@@ -15,8 +15,8 @@ from apps.student_dashboard.serializers import (
     CertificateSerializer,
     LessonResourceSerializer,
 )
-from apps.quizzes.serializers import QuizPublicSerializer, StudentCourseCQSerializer
-from apps.quizzes.models import CQAttempt, MCQAttempt
+from apps.mcqs.serializers import MCQPublicSerializer, StudentCourseCQSerializer
+from apps.mcqs.models import CQAttempt, MCQAttempt
 from apps.content.models import (
     Course,
     CourseCertificate,
@@ -59,8 +59,8 @@ BENGALI_WEEKDAYS = (
 def _nav_href(item_type, item_id):
     if item_type == "lesson":
         return f"/lessons/{item_id}"
-    if item_type == "quiz":
-        return f"/quizzes/{item_id}"
+    if item_type == "mcq":
+        return f"/mcqs/{item_id}"
     if item_type == "cq":
         return f"/cq?cq_id={item_id}"
     return "#"
@@ -118,14 +118,14 @@ class StudentCourseDetailView(APIView):
             )
             lesson_items = []
             resource_count = 0
-            quiz_count = 0
+            mcq_count = 0
             cq_count = 0
             for lesson in lessons:
                 resources = list(lesson.resources.filter(is_published=True))
                 mcqs = list(lesson.mcqs.filter(is_active=True))
                 cqs = list(lesson.cqs.filter(is_active=True))
                 resource_count += len(resources)
-                quiz_count += len(mcqs)
+                mcq_count += len(mcqs)
                 cq_count += len(cqs)
                 lesson_items.append(
                     {
@@ -134,7 +134,7 @@ class StudentCourseDetailView(APIView):
                         "slug": lesson.slug,
                         "is_preview": lesson.is_preview,
                         "resource_count": len(resources),
-                        "quiz_count": len(mcqs),
+                        "mcq_count": len(mcqs),
                         "cq_count": len(cqs),
                         "is_accessible": module_access["is_accessible"],
                     }
@@ -150,14 +150,14 @@ class StudentCourseDetailView(APIView):
                         }
                     )
 
-            module_quizzes = list(module.course_mcqs.filter(is_active=True))
-            quiz_count += len(module_quizzes)
-            for mcq in module_quizzes:
+            module_mcqs = list(module.course_mcqs.filter(is_active=True))
+            mcq_count += len(module_mcqs)
+            for mcq in module_mcqs:
                 lesson_items.append(
                     {
-                        "quiz_id": mcq.id,
+                        "mcq_id": mcq.id,
                         "title": mcq.title,
-                        "is_quiz": True,
+                        "is_mcq": True,
                         "is_accessible": module_access["is_accessible"],
                     }
                 )
@@ -183,7 +183,7 @@ class StudentCourseDetailView(APIView):
                     "order": module.order,
                     "lesson_count": len(lessons),
                     "resource_count": resource_count,
-                    "quiz_count": quiz_count,
+                    "mcq_count": mcq_count,
                     "cq_count": cq_count,
                     "video_lecture_count": ModuleVideoLecture.objects.filter(
                         module=module, is_published=True
@@ -557,12 +557,12 @@ class StudentLessonDetailView(APIView):
             for mcq in sibling_mcqs:
                 navigation.append(
                     {
-                        "key": f"quiz-{mcq.id}",
+                        "key": f"mcq-{mcq.id}",
                         "id": mcq.id,
-                        "kind": "quiz",
+                        "kind": "mcq",
                         "title": mcq.title,
                         "slug": None,
-                        "href": _nav_href("quiz", mcq.id),
+                        "href": _nav_href("mcq", mcq.id),
                         "is_current": False,
                         "is_accessible": _nav_accessible(request, course, sibling),
                     }
@@ -583,18 +583,18 @@ class StudentLessonDetailView(APIView):
                     }
                 )
 
-        module_quizzes = lesson.module.course_mcqs.filter(
+        module_mcqs = lesson.module.course_mcqs.filter(
             is_active=True, lesson__isnull=True
         ).order_by("order", "created_at")
-        for mcq in module_quizzes:
+        for mcq in module_mcqs:
             navigation.append(
                 {
-                    "key": f"quiz-{mcq.id}",
+                    "key": f"mcq-{mcq.id}",
                     "id": mcq.id,
-                    "kind": "quiz",
+                    "kind": "mcq",
                     "title": mcq.title,
                     "slug": None,
-                    "href": _nav_href("quiz", mcq.id),
+                    "href": _nav_href("mcq", mcq.id),
                     "is_current": False,
                     "is_accessible": _nav_accessible(request, course, linked_module=lesson.module),
                 }
@@ -623,7 +623,7 @@ class StudentLessonDetailView(APIView):
             context={"request": request},
         ).data
 
-        mcqs = QuizPublicSerializer(
+        mcqs = MCQPublicSerializer(
             lesson.mcqs.filter(is_active=True).prefetch_related("questions"),
             many=True,
             context={"request": request},

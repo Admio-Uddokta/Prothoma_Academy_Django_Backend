@@ -98,14 +98,14 @@ class StudentCourseDetailView(APIView):
             )
             lesson_items = []
             resource_count = 0
-            quiz_count = 0
+            mcq_count = 0
             cq_count = 0
             for lesson in lessons:
                 resources = list(lesson.resources.filter(is_published=True))
                 mcqs = list(lesson.mcqs.filter(is_active=True))
                 cqs = list(lesson.cqs.filter(is_active=True))
                 resource_count += len(resources)
-                quiz_count += len(mcqs)
+                mcq_count += len(mcqs)
                 cq_count += len(cqs)
                 lesson_items.append(
                     {
@@ -114,7 +114,7 @@ class StudentCourseDetailView(APIView):
                         "slug": lesson.slug,
                         "is_preview": lesson.is_preview,
                         "resource_count": len(resources),
-                        "quiz_count": len(mcqs),
+                        "mcq_count": len(mcqs),
                         "cq_count": len(cqs),
                         "is_accessible": module_access["is_accessible"],
                     }
@@ -130,14 +130,14 @@ class StudentCourseDetailView(APIView):
                         }
                     )
 
-            module_quizzes = list(module.course_mcqs.filter(is_active=True))
-            quiz_count += len(module_quizzes)
-            for mcq in module_quizzes:
+            module_mcqs = list(module.course_mcqs.filter(is_active=True))
+            mcq_count += len(module_mcqs)
+            for mcq in module_mcqs:
                 lesson_items.append(
                     {
-                        "quiz_id": mcq.id,
+                        "mcq_id": mcq.id,
                         "title": mcq.title,
-                        "is_quiz": True,
+                        "is_mcq": True,
                         "is_accessible": module_access["is_accessible"],
                     }
                 )
@@ -163,7 +163,7 @@ class StudentCourseDetailView(APIView):
                     "order": module.order,
                     "lesson_count": len(lessons),
                     "resource_count": resource_count,
-                    "quiz_count": quiz_count,
+                    "mcq_count": mcq_count,
                     "cq_count": cq_count,
                     "video_lecture_count": ModuleVideoLecture.objects.filter(
                         module=module, is_published=True

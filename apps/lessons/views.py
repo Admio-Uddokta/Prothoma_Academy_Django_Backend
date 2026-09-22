@@ -3,9 +3,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.content.services import get_module_access, has_course_access
-from apps.quizzes.models import CourseCQ, CourseMCQ
-from apps.quizzes.serializers import (
-    QuizPublicSerializer,
+from apps.mcqs.models import CourseCQ, CourseMCQ
+from apps.mcqs.serializers import (
+    MCQPublicSerializer,
     StudentCourseCQSerializer,
 )
 
@@ -74,12 +74,12 @@ class ModuleDetailView(APIView):
                     "is_preview": lesson.is_preview,
                     "is_accessible": access["is_accessible"],
                     "resource_count": lesson.resources.filter(is_published=True).count(),
-                    "quiz_count": lesson.mcqs.filter(is_active=True).count(),
+                    "mcq_count": lesson.mcqs.filter(is_active=True).count(),
                     "cq_count": lesson.cqs.filter(is_active=True).count(),
                 }
             )
 
-        module_quizzes = CourseMCQ.objects.filter(
+        module_mcqs = CourseMCQ.objects.filter(
             module=module,
             lesson__isnull=True,
             is_active=True,
@@ -118,8 +118,8 @@ class ModuleDetailView(APIView):
                         context={"request": request},
                     ).data,
                     "mcqs": (
-                        QuizPublicSerializer(
-                            module_quizzes,
+                        MCQPublicSerializer(
+                            module_mcqs,
                             many=True,
                             context={"request": request},
                         ).data

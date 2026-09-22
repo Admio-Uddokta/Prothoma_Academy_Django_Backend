@@ -96,7 +96,7 @@ class LessonResourceType(models.TextChoices):
     TEXT = "text", "Text / Rich HTML"
     VIDEO = "video", "Video"
     PDF = "pdf", "PDF"
-    QUIZ = "quiz", "Quiz"
+    MCQ = "quiz", "MCQ"
     AUDIO = "audio", "Audio"
     ATTACHMENT = "attachment", "Attachment"
     EXTERNAL_LINK = "external_link", "External Link"

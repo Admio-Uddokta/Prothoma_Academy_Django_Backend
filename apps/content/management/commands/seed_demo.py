@@ -297,7 +297,7 @@ class Command(BaseCommand):
         module_count = 0
         lesson_count = 0
         resource_count = 0
-        quiz_count = 0
+        mcq_count = 0
         question_count = 0
 
         for item in SEED_DATA:
@@ -363,7 +363,7 @@ class Command(BaseCommand):
                     )
                     resource_count += 1
 
-                    if resource.content_type == LessonResourceType.QUIZ:
+                    if resource.content_type == LessonResourceType.MCQ:
                         resource.is_preview = False
                         resource.save(update_fields=["is_preview"])
 
@@ -379,19 +379,19 @@ class Command(BaseCommand):
                     #     },
                     # )
 
-                for quiz_data in module_data["mcqs"]:
+                for mcq_data in module_data["mcqs"]:
                     mcq, _ = CourseMCQ.objects.update_or_create(
                         lesson=lesson,
-                        title=quiz_data["title"],
+                        title=mcq_data["title"],
                         defaults={
                             "module": module,
-                            "pass_score": quiz_data["pass_score"],
-                            "is_active": quiz_data["is_active"],
+                            "pass_score": mcq_data["pass_score"],
+                            "is_active": mcq_data["is_active"],
                         },
                     )
-                    quiz_count += 1
+                    mcq_count += 1
 
-                    for question_data in quiz_data["questions"]:
+                    for question_data in mcq_data["questions"]:
                         CourseMCQQuestion.objects.update_or_create(
                             mcq=mcq,
                             order=question_data["order"],
@@ -415,7 +415,7 @@ class Command(BaseCommand):
                 f"Modules processed: {module_count}\n"
                 f"Lessons processed: {lesson_count}\n"
                 f"Lesson resources processed: {resource_count}\n"
-                f"MCQs processed: {quiz_count}\n"
+                f"MCQs processed: {mcq_count}\n"
                 f"MCQ questions processed: {question_count}\n"
             )
         )

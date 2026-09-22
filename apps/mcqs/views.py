@@ -9,11 +9,11 @@ from rest_framework.views import APIView
 
 from apps.content.services import get_module_access, has_course_access
 from apps.lessons.models import Module
-from apps.quizzes.models import (
+from apps.mcqs.models import (
     CQAttempt, CQAttemptAttachment, CQQuestionAnswer, CourseCQ, CourseMCQ, MCQAttempt,
 )
-from apps.quizzes.serializers import (
-    QuizPublicSerializer, StudentCQAttemptSerializer, StudentCourseCQSerializer,
+from apps.mcqs.serializers import (
+    MCQPublicSerializer, StudentCQAttemptSerializer, StudentCourseCQSerializer,
     StudentMCQAttemptSerializer,
 )
 from apps.student_dashboard.models import PointTransaction
@@ -45,33 +45,33 @@ def _get_cq_course(cq):
     return None
 
 
-def _has_quiz_access(user, course, linked_lesson=None, linked_module=None):
+def _has_mcq_access(user, course, linked_lesson=None, linked_module=None):
     module = linked_module or (getattr(linked_lesson, "module", None) if linked_lesson else None)
     return has_course_access(user, course) if module is None else get_module_access(user, module)["is_accessible"]
 
 
-class StudentQuizDetailView(APIView):
-    def get(self, request, quiz_id):
-        mcq = (CourseMCQ.objects.filter(id=quiz_id, is_active=True).select_related("lesson", "module").prefetch_related("questions").first())
+class StudentMCQDetailView(APIView):
+    def get(self, request, mcq_id):
+        mcq = (CourseMCQ.objects.filter(id=mcq_id, is_active=True).select_related("lesson", "module").prefetch_related("questions").first())
         if not mcq:
             return Response({"message": "MCQ not found."}, status=status.HTTP_404_NOT_FOUND)
         course = _get_mcq_course(mcq)
         if not course:
             return Response({"message": "MCQ is not linked to a valid course."}, status=status.HTTP_404_NOT_FOUND)
-        if not _has_quiz_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None):
+        if not _has_mcq_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None):
             return Response({"message": "You do not have access to this mcq."}, status=status.HTTP_403_FORBIDDEN)
-        return Response({"message": "MCQ retrieved successfully", "data": QuizPublicSerializer(mcq, context={"request": request}).data}, status=status.HTTP_200_OK)
+        return Response({"message": "MCQ retrieved successfully", "data": MCQPublicSerializer(mcq, context={"request": request}).data}, status=status.HTTP_200_OK)
 
 
-class StudentQuizListView(APIView):
+class StudentMCQListView(APIView):
     def get(self, request):
         course_slug = request.query_params.get("course_slug")
         queryset = CourseMCQ.objects.filter(is_active=True)
         if course_slug:
             queryset = queryset.filter(models.Q(module__course__slug=course_slug) | models.Q(lesson__module__course__slug=course_slug))
         mcqs = queryset.select_related("lesson", "module").prefetch_related("questions").order_by("module__course__name", "module__order", "lesson__order", "order")
-        accessible = [mcq for mcq in mcqs if (course := _get_mcq_course(mcq)) and _has_quiz_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None)]
-        return Response({"message": "MCQs retrieved successfully", "data": QuizPublicSerializer(accessible, many=True, context={"request": request}).data}, status=status.HTTP_200_OK)
+        accessible = [mcq for mcq in mcqs if (course := _get_mcq_course(mcq)) and _has_mcq_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None)]
+        return Response({"message": "MCQs retrieved successfully", "data": MCQPublicSerializer(accessible, many=True, context={"request": request}).data}, status=status.HTTP_200_OK)
 
 
 class StudentCQListView(APIView):
@@ -83,21 +83,21 @@ class StudentCQListView(APIView):
         if course_slug:
             queryset = queryset.filter(models.Q(module__course__slug=course_slug) | models.Q(lesson__module__course__slug=course_slug))
         cqs = queryset.select_related("lesson", "module").prefetch_related("questions").order_by("module__course__name", "module__order", "lesson__order", "order")
-        accessible = [cq for cq in cqs if (course := _get_cq_course(cq)) and _has_quiz_access(request.user, course, cq.lesson if cq.lesson_id else None, cq.module if cq.module_id else None)]
+        accessible = [cq for cq in cqs if (course := _get_cq_course(cq)) and _has_mcq_access(request.user, course, cq.lesson if cq.lesson_id else None, cq.module if cq.module_id else None)]
         return Response(StudentCourseCQSerializer(accessible, many=True, context={"request": request}).data, status=status.HTTP_200_OK)
 
 
 class StudentMCQAttemptView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def post(self, request, quiz_id):
-        mcq = CourseMCQ.objects.filter(id=quiz_id, is_active=True).prefetch_related("questions").first()
+    def post(self, request, mcq_id):
+        mcq = CourseMCQ.objects.filter(id=mcq_id, is_active=True).prefetch_related("questions").first()
         if not mcq:
             return Response({"message": "MCQ not found."}, status=status.HTTP_404_NOT_FOUND)
         course = _get_mcq_course(mcq)
         if not course:
             return Response({"message": "MCQ is not linked to a valid course."}, status=status.HTTP_404_NOT_FOUND)
-        if not _has_quiz_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None):
+        if not _has_mcq_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None):
             return Response({"message": "You do not have access to this mcq."}, status=status.HTTP_403_FORBIDDEN)
         answers = request.data.get("answers") or {}
         if not isinstance(answers, dict):
@@ -131,7 +131,7 @@ class StudentMCQAttemptView(APIView):
             )
         record_learning_activity(
             request.user,
-            quizzes_attempted=1,
+            mcqs_attempted=1,
             activity_type=(
                 PointTransaction.ActivityType.RETAKE_ATTEMPTED
                 if is_retake else PointTransaction.ActivityType.MCQ_ATTEMPTED

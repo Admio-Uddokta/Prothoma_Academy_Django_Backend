@@ -21,7 +21,7 @@ from apps.payments.models import (
     PaymentSubmission,
     PaymentSubmissionStatus,
 )
-from apps.quizzes.models import (
+from apps.mcqs.models import (
     CQAttempt,
     CQAttemptAttachment,
     CQQuestionAnswer,

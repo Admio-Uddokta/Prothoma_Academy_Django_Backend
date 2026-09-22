@@ -6,7 +6,7 @@ from .views import (
     CategorySubcategoryListView, CategoryCreateView, CategoryUpdateDeleteView, ModuleListView, LessonListView,
     NextResourceIdView,
     ModuleVideoLectureView,
-    QuizListView
+    MCQListView
 )
 from .admin_views import (
     AdminDashboardView,
@@ -73,11 +73,11 @@ urlpatterns = router.urls + [
 
 
     # MCQ URLs
-    path('mcq-list/', QuizListView.as_view(), name='teacher_quiz_list'),
-    path('mcq-detail/', QuizListView.as_view(), name='teacher_quiz_detail'),
-    path('create-mcq/', QuizListView.as_view(), name='teacher_create_quiz'),
-    path('update-mcq/', QuizListView.as_view(), name='teacher_update_quiz'),
-    path('delete-mcq/', QuizListView.as_view(), name='teacher_delete_quiz'),
+    path('mcq-list/', MCQListView.as_view(), name='teacher_mcq_list'),
+    path('mcq-detail/', MCQListView.as_view(), name='teacher_mcq_detail'),
+    path('create-mcq/', MCQListView.as_view(), name='teacher_create_mcq'),
+    path('update-mcq/', MCQListView.as_view(), name='teacher_update_mcq'),
+    path('delete-mcq/', MCQListView.as_view(), name='teacher_delete_mcq'),
 
     # Admin URLs
     path('admin/dashboard/', AdminDashboardView.as_view(), name='admin_dashboard'),

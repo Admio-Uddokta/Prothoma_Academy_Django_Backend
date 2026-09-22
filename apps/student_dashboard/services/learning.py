@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.authentication.models import UserStreak
 from apps.lessons.models import Lesson, ModuleVideoLecture
-from apps.quizzes.models import CQAttempt, CourseCQ, CourseMCQ, MCQAttempt
+from apps.mcqs.models import CQAttempt, CourseCQ, CourseMCQ, MCQAttempt
 from apps.student_dashboard.models import (
     CourseProgress,
     DailyLearningActivity,
@@ -52,14 +52,14 @@ def _touch_streak(user, activity_date):
     return streak
 
 
-def record_learning_activity(user, *, study_seconds=0, lessons_completed=0, videos_completed=0, quizzes_attempted=0, cqs_submitted=0, activity_type=None, source_key=None):
+def record_learning_activity(user, *, study_seconds=0, lessons_completed=0, videos_completed=0, mcqs_attempted=0, cqs_submitted=0, activity_type=None, source_key=None):
     """Record one learning event and award its points only once per source."""
     today = timezone.localdate()
     defaults = {
         "study_seconds": max(0, study_seconds),
         "lessons_completed": lessons_completed,
         "videos_completed": videos_completed,
-        "quizzes_attempted": quizzes_attempted,
+        "mcqs_attempted": mcqs_attempted,
         "cqs_submitted": cqs_submitted,
     }
     activity, created = DailyLearningActivity.objects.get_or_create(user=user, activity_date=today, defaults=defaults)
@@ -68,7 +68,7 @@ def record_learning_activity(user, *, study_seconds=0, lessons_completed=0, vide
             study_seconds=F("study_seconds") + max(0, study_seconds),
             lessons_completed=F("lessons_completed") + lessons_completed,
             videos_completed=F("videos_completed") + videos_completed,
-            quizzes_attempted=F("quizzes_attempted") + quizzes_attempted,
+            mcqs_attempted=F("mcqs_attempted") + mcqs_attempted,
             cqs_submitted=F("cqs_submitted") + cqs_submitted,
         )
         activity.refresh_from_db()

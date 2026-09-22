@@ -1,13 +1,13 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from apps.quizzes.views import (
+from apps.mcqs.views import (
     StudentCQListView, StudentCourseCQViewSet, StudentMCQAttemptView,
-    StudentMyCQAttemptsViewSet, StudentMyMCQAttemptsViewSet, StudentQuizDetailView,
-    StudentQuizListView, SubmitCQAttemptView,
+    StudentMyCQAttemptsViewSet, StudentMyMCQAttemptsViewSet, StudentMCQDetailView,
+    StudentMCQListView, SubmitCQAttemptView,
 )
 
-app_name = "quizzes"
+app_name = "mcqs"
 
 router = DefaultRouter()
 router.register(r"student/cqs", StudentCourseCQViewSet, basename="student-cqs")
@@ -17,7 +17,7 @@ router.register(r"my-mcq-attempts", StudentMyMCQAttemptsViewSet, basename="stude
 urlpatterns = router.urls + [
     path("student/cqs/<int:cq_id>/submit/", SubmitCQAttemptView.as_view(), name="submit-cq"),
     path("student/cqs/", StudentCQListView.as_view(), name="student_cq_list"),
-    path("student/mcqs/", StudentQuizListView.as_view(), name="student_quiz_list"),
-    path("student/mcqs/<int:quiz_id>/", StudentQuizDetailView.as_view(), name="student_quiz_detail"),
-    path("student/mcqs/<int:quiz_id>/attempt/", StudentMCQAttemptView.as_view(), name="student_quiz_attempt"),
+    path("student/mcqs/", StudentMCQListView.as_view(), name="student_mcq_list"),
+    path("student/mcqs/<int:mcq_id>/", StudentMCQDetailView.as_view(), name="student_mcq_detail"),
+    path("student/mcqs/<int:mcq_id>/attempt/", StudentMCQAttemptView.as_view(), name="student_mcq_attempt"),
 ]

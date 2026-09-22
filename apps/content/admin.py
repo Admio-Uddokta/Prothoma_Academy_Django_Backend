@@ -93,8 +93,8 @@ class RelatedCourseCategoryFilter(admin.SimpleListFilter):
             "lessonresource": "lesson__module__course__subcategory__category_id",
             "courseenrollment": "course__subcategory__category_id",
             "paymentsubmission": "course__subcategory__category_id",
-            "coursequiz": "lesson__module__course__subcategory__category_id",
-            "quizattempt": "quiz__lesson__module__course__subcategory__category_id",
+            "coursemcq": "lesson__module__course__subcategory__category_id",
+            "mcqattempt": "mcq__lesson__module__course__subcategory__category_id",
             "modulepurchase": "course__subcategory__category_id",
         }
         lookup = lookup_map.get(model_admin.model._meta.model_name)
@@ -112,23 +112,23 @@ class ModuleCompletenessFilter(admin.SimpleListFilter):
             ("ready", "Has lessons and mcq"),
             ("missing_lessons", "Missing lessons"),
             ("missing_resources", "Lessons without resources"),
-            ("missing_quiz", "Missing mcq"),
+            ("missing_mcq", "Missing mcq"),
         )
 
     def queryset(self, request, queryset):
         queryset = queryset.annotate(
             lesson_total=Count("lessons", distinct=True),
             resource_total=Count("lessons__resources", filter=Q(lessons__resources__is_published=True), distinct=True),
-            quiz_total=Count("lessons__quizzes", distinct=True),
+            mcq_total=Count("lessons__mcqs", distinct=True),
         )
         if self.value() == "ready":
-            return queryset.filter(lesson_total__gt=0, resource_total__gt=0, quiz_total__gt=0)
+            return queryset.filter(lesson_total__gt=0, resource_total__gt=0, mcq_total__gt=0)
         if self.value() == "missing_lessons":
             return queryset.filter(lesson_total=0)
         if self.value() == "missing_resources":
             return queryset.filter(lesson_total__gt=0, resource_total=0)
-        if self.value() == "missing_quiz":
-            return queryset.filter(lesson_total__gt=0, quiz_total=0)
+        if self.value() == "missing_mcq":
+            return queryset.filter(lesson_total__gt=0, mcq_total=0)
         return queryset
 
 
@@ -264,7 +264,7 @@ class ModuleAdmin(ModelAdmin):
         "order",
         "lesson_total",
         "resource_total",
-        "quiz_total",
+        "mcq_total",
         "module_health",
         "frontend_editor_link",
     )
@@ -304,7 +304,7 @@ class ModuleAdmin(ModelAdmin):
             .annotate(
                 lesson_total=Count("lessons", distinct=True),
                 resource_total=Count("lessons__resources", filter=Q(lessons__resources__is_published=True), distinct=True),
-                quiz_total=Count("lessons__quizzes", distinct=True),
+                mcq_total=Count("lessons__mcqs", distinct=True),
             )
         )
 
@@ -316,15 +316,15 @@ class ModuleAdmin(ModelAdmin):
     def resource_total(self, obj):
         return obj.resource_total
 
-    @admin.display(description="MCQs", ordering="quiz_total")
-    def quiz_total(self, obj):
-        return obj.quiz_total
+    @admin.display(description="MCQs", ordering="mcq_total")
+    def mcq_total(self, obj):
+        return obj.mcq_total
 
     @admin.display(description="Readiness")
     def module_health(self, obj):
-        if obj.lesson_total and obj.resource_total and obj.quiz_total:
+        if obj.lesson_total and obj.resource_total and obj.mcq_total:
             return tone_badge("Ready", "emerald")
-        if obj.lesson_total and (obj.resource_total or obj.quiz_total):
+        if obj.lesson_total and (obj.resource_total or obj.mcq_total):
             return tone_badge("In progress", "amber")
         return tone_badge("Draft", "rose")
 
@@ -356,7 +356,7 @@ class LessonAdmin(ModelAdmin):
         "module",
         "order",
         "resource_total",
-        "quiz_total",
+        "mcq_total",
         "frontend_editor_link",
         "is_preview",
         "is_published",
@@ -391,16 +391,16 @@ class LessonAdmin(ModelAdmin):
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("module", "module__course").annotate(
             resource_total=Count("resources", distinct=True),
-            quiz_total=Count("mcqs", distinct=True),
+            mcq_total=Count("mcqs", distinct=True),
         )
 
     @admin.display(description="Resources", ordering="resource_total")
     def resource_total(self, obj):
         return obj.resource_total
 
-    @admin.display(description="MCQs", ordering="quiz_total")
-    def quiz_total(self, obj):
-        return obj.quiz_total
+    @admin.display(description="MCQs", ordering="mcq_total")
+    def mcq_total(self, obj):
+        return obj.mcq_total
 
     @admin.display(description="Frontend editor")
     def frontend_editor_link(self, obj):
@@ -429,7 +429,7 @@ class LessonResourceAdmin(ModelAdmin):
             LessonResourceType.TEXT: "slate",
             LessonResourceType.VIDEO: "emerald",
             LessonResourceType.PDF: "rose",
-            LessonResourceType.QUIZ: "amber",
+            LessonResourceType.MCQ: "amber",
             LessonResourceType.AUDIO: "violet",
             LessonResourceType.ATTACHMENT: "blue",
             LessonResourceType.EXTERNAL_LINK: "blue",
@@ -480,7 +480,7 @@ class CourseMCQQuestionInline(TabularInline):
 
 @admin.register(CourseMCQ)
 class CourseMCQAdmin(ModelAdmin):
-    list_display = ("title", "lesson", "pass_score", "question_total", "quiz_state", "created_at")
+    list_display = ("title", "lesson", "pass_score", "question_total", "mcq_state", "created_at")
     list_filter = ("is_active", "created_at", RelatedCourseCategoryFilter)
     search_fields = ("title", "lesson__title", "lesson__module__title", "lesson__module__course__name")
     autocomplete_fields = ("lesson", "module")
@@ -496,7 +496,7 @@ class CourseMCQAdmin(ModelAdmin):
         return obj.question_total
 
     @admin.display(description="State", ordering="is_active")
-    def quiz_state(self, obj):
+    def mcq_state(self, obj):
         return tone_badge("Active", "emerald") if obj.is_active else tone_badge("Archived", "amber")
 
 
@@ -504,7 +504,7 @@ class CourseMCQAdmin(ModelAdmin):
 class MCQAttemptAdmin(ModelAdmin):
     list_display = ("user", "mcq", "score_badge", "is_retake", "submitted_at")
     list_filter = ("is_retake", "submitted_at", RelatedCourseCategoryFilter)
-    search_fields = ("user__email", "quiz__title")
+    search_fields = ("user__email", "mcq__title")
     autocomplete_fields = ("user", "mcq")
 
     @admin.display(description="Score", ordering="score")

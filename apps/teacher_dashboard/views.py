@@ -7,13 +7,13 @@ from apps.content import models
 from apps.courses.models import Course
 from apps.lessons.models import Lesson, LessonResource, Module, ModuleVideoLecture
 from apps.lessons.serializers import ModuleVideoLectureSerializer
-from apps.quizzes.models import CourseMCQ, CourseMCQQuestion
+from apps.mcqs.models import CourseMCQ, CourseMCQQuestion
 from .models import TeacherProfile
 from apps.courses.models import Category, Subcategory
 from django.db.models import Q, Prefetch
 from apps.authentication.serializers import TeacherProfileSerializer
 from rest_framework import viewsets, status
-from apps.quizzes.models import CourseCQ, CourseCQQuestion, CQAttempt
+from apps.mcqs.models import CourseCQ, CourseCQQuestion, CQAttempt
 from .serializers import CourseCQSerializer, CourseCQQuestionSerializer, CQAttemptSerializer
 from .serializers import (
     CategoryCreateSerializer,
@@ -1079,15 +1079,15 @@ class ModuleVideoLectureView(APIView):
 
 
 # ------------------------------- MCQ Views -------------------------------
-class QuizListView(APIView):
+class MCQListView(APIView):
     """
     Single view backing mcq-list / mcq-detail / create-mcq / update-mcq / delete-mcq.
 
     GET    -> list (optionally filtered by course_id/module_id/lesson_id), or a single
-              mcq when quiz_id is given
+              mcq when mcq_id is given
     POST   -> create a mcq (module_id/lesson_id may come from query params or the body)
-    PATCH  -> quiz_id query param required, partial update
-    DELETE -> quiz_id query param required
+    PATCH  -> mcq_id query param required, partial update
+    DELETE -> mcq_id query param required
     """
 
     permission_classes = [IsAuthenticated]
@@ -1132,13 +1132,13 @@ class QuizListView(APIView):
         course_id = request.query_params.get("course_id")
         module_id = request.query_params.get("module_id")
         lesson_id = request.query_params.get("lesson_id")
-        quiz_id = request.query_params.get("quiz_id")
+        mcq_id = request.query_params.get("mcq_id")
 
         queryset = self._base_queryset(profile, user=user)
 
-        if quiz_id:
+        if mcq_id:
             try:
-                mcq = queryset.get(id=quiz_id)
+                mcq = queryset.get(id=mcq_id)
             except CourseMCQ.DoesNotExist:
                 return Response(
                     {"message": "MCQ not found."},
@@ -1214,15 +1214,15 @@ class QuizListView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        quiz_id = request.query_params.get("quiz_id")
-        if not quiz_id:
+        mcq_id = request.query_params.get("mcq_id")
+        if not mcq_id:
             return Response(
-                {"quiz_id": "This query parameter is required."},
+                {"mcq_id": "This query parameter is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
-            mcq = self._base_queryset(profile, user=user).get(id=quiz_id)
+            mcq = self._base_queryset(profile, user=user).get(id=mcq_id)
         except CourseMCQ.DoesNotExist:
             return Response(
                 {"message": "MCQ not found."},
@@ -1254,15 +1254,15 @@ class QuizListView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        quiz_id = request.query_params.get("quiz_id")
-        if not quiz_id:
+        mcq_id = request.query_params.get("mcq_id")
+        if not mcq_id:
             return Response(
-                {"quiz_id": "This query parameter is required."},
+                {"mcq_id": "This query parameter is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         try:
-            mcq = self._base_queryset(profile, user=user).get(id=quiz_id)
+            mcq = self._base_queryset(profile, user=user).get(id=mcq_id)
         except CourseMCQ.DoesNotExist:
             return Response(
                 {"message": "MCQ not found."},

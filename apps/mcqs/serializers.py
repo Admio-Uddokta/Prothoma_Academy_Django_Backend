@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.quizzes.models import (
+from apps.mcqs.models import (
     CQAttempt,
     CQAttemptAttachment,
     CQQuestionAnswer,
@@ -12,7 +12,7 @@ from apps.quizzes.models import (
 )
 
 
-class QuizQuestionPublicSerializer(serializers.ModelSerializer):
+class MCQQuestionPublicSerializer(serializers.ModelSerializer):
     explanation_image = serializers.SerializerMethodField()
 
     class Meta:
@@ -30,8 +30,8 @@ class QuizQuestionPublicSerializer(serializers.ModelSerializer):
         return None
 
 
-class QuizPublicSerializer(serializers.ModelSerializer):
-    questions = QuizQuestionPublicSerializer(many=True, read_only=True)
+class MCQPublicSerializer(serializers.ModelSerializer):
+    questions = MCQQuestionPublicSerializer(many=True, read_only=True)
     lesson_title = serializers.CharField(source="lesson.title", read_only=True, default=None)
     module_title = serializers.CharField(source="module.title", read_only=True, default=None)
     course_title = serializers.SerializerMethodField()

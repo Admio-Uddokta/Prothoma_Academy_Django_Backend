@@ -119,7 +119,7 @@ class DailyLearningActivity(models.Model):
     study_seconds = models.PositiveIntegerField(default=0)
     lessons_completed = models.PositiveIntegerField(default=0)
     videos_completed = models.PositiveIntegerField(default=0)
-    quizzes_attempted = models.PositiveIntegerField(default=0)
+    mcqs_attempted = models.PositiveIntegerField(default=0)
     cqs_submitted = models.PositiveIntegerField(default=0)
     points_earned = models.IntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
@@ -135,7 +135,7 @@ class PointTransaction(models.Model):
         VIDEO_COMPLETED = "video_completed", "Video completed"
         MCQ_ATTEMPTED = "mcq_attempted", "MCQ attempted"
         CQ_SUBMITTED = "cq_submitted", "CQ submitted"
-        RETAKE_ATTEMPTED = "retake_attempted", "Quiz/CQ retake attempted"
+        RETAKE_ATTEMPTED = "retake_attempted", "MCQ/CQ retake attempted"
         COURSE_COMPLETED = "course_completed", "Course completed"
         DAILY_LOGIN = "daily_login", "Daily login"
         LOGIN_STREAK_BONUS = "login_streak_bonus", "Seven-day login streak bonus"

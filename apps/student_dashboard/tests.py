@@ -82,13 +82,13 @@ class DailyLoginPointTests(TestCase):
     def test_learning_points_create_one_notification(self):
         record_learning_activity(
             self.user,
-            quizzes_attempted=1,
+            mcqs_attempted=1,
             activity_type=PointTransaction.ActivityType.MCQ_ATTEMPTED,
             source_key="test-mcq-attempt",
         )
         record_learning_activity(
             self.user,
-            quizzes_attempted=1,
+            mcqs_attempted=1,
             activity_type=PointTransaction.ActivityType.MCQ_ATTEMPTED,
             source_key="test-mcq-attempt",
         )

@@ -23,7 +23,7 @@ from apps.payments.models import (
     PaymentSubmission,
     PaymentSubmissionStatus,
 )
-from apps.quizzes.models import CourseCQ, CourseMCQ
+from apps.mcqs.models import CourseCQ, CourseMCQ
 from .admin_serializers import (
     AdminBundleSerializer,
     AdminCertificateSerializer,

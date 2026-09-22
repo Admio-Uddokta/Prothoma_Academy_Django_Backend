@@ -26,5 +26,5 @@ def ensure_primary_lesson(module):
 def visible_lessons_qs():
     return Lesson.objects.filter(is_published=True).order_by("order", "created_at").prefetch_related(
         Prefetch("resources", queryset=VISIBLE_LESSON_RESOURCES),
-        "quizzes",
+        "mcqs",
     )

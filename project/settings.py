@@ -61,7 +61,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt.token_blacklist',
     'apps.courses',
     'apps.lessons',
-    'apps.quizzes',
+    'apps.mcqs',
     'apps.payments',
     'apps.notifications',
     'apps.support',
