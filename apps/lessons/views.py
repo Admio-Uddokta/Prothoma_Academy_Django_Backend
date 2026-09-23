@@ -16,7 +16,7 @@ from .serializers import ModuleVideoLectureSerializer
 
 
 class ModuleDetailView(APIView):
-    """Return the compact, ordered list used by the module learning screen."""
+    """Return all modules and their items; only the first module is accessible."""
 
     def get(self, request, module_id):
         module = (
@@ -30,115 +30,106 @@ class ModuleDetailView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        access = get_module_access(request.user, module)
-        if not access["is_accessible"]:
-            response_status = (
-                status.HTTP_401_UNAUTHORIZED
-                if access["requires_login"]
-                else status.HTTP_403_FORBIDDEN
-            )
-            return Response(
-                {
-                    "message": (
-                        "Please log in to access this module."
-                        if access["requires_login"]
-                        else "Purchase this course to unlock this module."
-                    ),
-                    "data": {
-                        "module_id": module.id,
-                        "course_id": module.course_id,
-                        "is_accessible": False,
-                        **access,
-                    },
-                },
-                status=response_status,
-            )
-        lessons = list(
-            Lesson.objects.filter(module=module, is_published=True)
-            .prefetch_related("mcqs", "cqs")
-            .order_by("order", "created_at")
+        course = module.course
+        all_modules = (
+            Module.objects.filter(course=course, is_published=True)
+            .order_by("order", "id")
         )
-        video_lectures = list(ModuleVideoLecture.objects.filter(
-            module=module, is_published=True
-        ).order_by("order", "created_at"))
 
-        cqs_by_id = {
-            cq.id: cq
-            for cq in CourseCQ.objects.filter(module=module, is_active=True)
-        }
-        mcqs_by_id = {
-            mcq.id: mcq
-            for mcq in CourseMCQ.objects.filter(module=module, is_active=True)
-        }
-        for lesson in lessons:
-            cqs_by_id.update({cq.id: cq for cq in lesson.cqs.filter(is_active=True)})
-            mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.filter(is_active=True)})
-
-        items = []
-        for lesson in lessons:
-            items.append(
-                {
-                    "type": "lesson",
-                    "id": lesson.id,
-                    "title": lesson.title,
-                    "slug": lesson.slug,
-                    "is_preview": lesson.is_preview,
-                }
+        def _build_items(module_obj):
+            lessons = list(
+                Lesson.objects.filter(module=module_obj, is_published=True)
+                .prefetch_related("mcqs", "cqs")
+                .order_by("order", "created_at")
             )
-        for video in video_lectures:
-            items.append(
-                {
-                    "type": "video",
-                    "id": video.id,
-                    "title": video.title,
-                    "slug": video.slug,
-                    "duration_seconds": video.duration_seconds,
-                    "is_preview": video.is_preview,
-                }
-            )
-        for cq in sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id)):
-            items.append(
-                {
-                    "type": "cq",
-                    "id": cq.id,
-                    "title": cq.title,
-                    "duration_minutes": cq.duration_minutes,
-                    "is_duration_enabled": cq.is_duration_enabled,
-                }
-            )
-        for mcq in sorted(mcqs_by_id.values(), key=lambda mcq: (mcq.order, -mcq.id)):
-            items.append(
-                {
-                    "type": "mcq",
-                    "id": mcq.id,
-                    "title": mcq.title,
-                    "duration_minutes": mcq.duration_minutes,
-                    "is_duration_enabled": mcq.is_duration_enabled,
-                }
+            video_lectures = list(
+                ModuleVideoLecture.objects.filter(
+                    module=module_obj, is_published=True
+                ).order_by("order", "created_at")
             )
 
-        siblings = Module.objects.filter(
-            course=module.course, is_published=True
-        ).order_by("order", "title")
-        sibling_ids = list(siblings.values_list("id", flat=True))
-        position = sibling_ids.index(module.id)
+            cqs_by_id = {
+                cq.id: cq
+                for cq in CourseCQ.objects.filter(module=module_obj, is_active=True)
+            }
+            mcqs_by_id = {
+                mcq.id: mcq
+                for mcq in CourseMCQ.objects.filter(module=module_obj, is_active=True)
+            }
+            for lesson in lessons:
+                cqs_by_id.update({cq.id: cq for cq in lesson.cqs.filter(is_active=True)})
+                mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.filter(is_active=True)})
+
+            items = []
+            for lesson in lessons:
+                items.append(
+                    {
+                        "type": "lesson",
+                        "id": lesson.id,
+                        "title": lesson.title,
+                        "slug": lesson.slug,
+                        "is_preview": lesson.is_preview,
+                    }
+                )
+            for video in video_lectures:
+                items.append(
+                    {
+                        "type": "video",
+                        "id": video.id,
+                        "title": video.title,
+                        "slug": video.slug,
+                        "duration_seconds": video.duration_seconds,
+                        "is_preview": video.is_preview,
+                    }
+                )
+            for cq in sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id)):
+                items.append(
+                    {
+                        "type": "cq",
+                        "id": cq.id,
+                        "title": cq.title,
+                        "duration_minutes": cq.duration_minutes,
+                        "is_duration_enabled": cq.is_duration_enabled,
+                    }
+                )
+            for mcq in sorted(mcqs_by_id.values(), key=lambda mcq: (mcq.order, -mcq.id)):
+                items.append(
+                    {
+                        "type": "mcq",
+                        "id": mcq.id,
+                        "title": mcq.title,
+                        "duration_minutes": mcq.duration_minutes,
+                        "is_duration_enabled": mcq.is_duration_enabled,
+                    }
+                )
+            return items
+
+        modules_data = []
+        for mod in all_modules:
+            access = get_module_access(request.user, mod)
+            modules_data.append(
+                {
+                    "id": mod.id,
+                    "title": mod.title,
+                    "order": mod.order,
+                    "is_accessible": access["is_accessible"],
+                    "items": _build_items(mod),
+                }
+            )
+
+        sibling_ids = list(all_modules.values_list("id", flat=True))
+        position = sibling_ids.index(module_id)
 
         return Response(
             {
                 "message": "Module retrieved successfully",
                 "data": {
-                    "module": {
-                        "id": module.id,
-                        "title": module.title,
-                        "order": module.order,
-                    },
                     "course": {
-                        "id": module.course.id,
-                        "name": module.course.name,
-                        "slug": module.course.slug,
+                        "id": course.id,
+                        "name": course.name,
+                        "slug": course.slug,
                     },
-                    "is_accessible": access["is_accessible"],
-                    "items": items,
+                    "modules": modules_data,
                     "navigation": {
                         "previous_module_id": sibling_ids[position - 1] if position else None,
                         "next_module_id": sibling_ids[position + 1]
@@ -154,7 +145,7 @@ class ModuleDetailView(APIView):
 class ModuleContentDetailView(APIView):
     """Return full content only after a student selects a module list item."""
 
-    permission_classes = [IsAuthenticated]
+    # permission_classes = [IsAuthenticated]
 
     def get(self, request, content_type, content_id):
         content_type = content_type.lower()

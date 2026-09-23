@@ -13,7 +13,6 @@ from apps.courses.serializers import (
     CategorySerializer,
     SubCategorySerializer,
 )
-from apps.authentication.serializers import TeacherProfileSerializer
 from apps.lessons.models import Lesson, Module, ModuleVideoLecture
 from apps.mcqs.models import CourseCQ, CourseMCQ
 from apps.student_dashboard.models import CourseProgress, ProgressStatus
@@ -32,7 +31,7 @@ from apps.content.services import (
     has_course_access,
 )
 
-class StudentCategoryListView(APIView):
+class StudentCategorySubCategoryListView(APIView):
     def get(self, request):
         categories = (
             Category.objects.all()
@@ -44,17 +43,17 @@ class StudentCategoryListView(APIView):
             status=status.HTTP_200_OK,
         )
 
-class StudentSubCategoryListView(APIView):
-    def get(self, request):
-        subcategories = (
-            Subcategory.objects.all()
-            .prefetch_related("courses")
-            .order_by("name")
-        )
-        return Response(
-            {"message": "Subcategories retrieved successfully", "data": SubCategorySerializer(subcategories, many=True).data},
-            status=status.HTTP_200_OK,
-        )
+# class StudentSubCategoryListView(APIView):
+#     def get(self, request):
+#         subcategories = (
+#             Subcategory.objects.all()
+#             .prefetch_related("courses")
+#             .order_by("name")
+#         )
+#         return Response(
+#             {"message": "Subcategories retrieved successfully", "data": SubCategorySerializer(subcategories, many=True).data},
+#             status=status.HTTP_200_OK,
+        # )
 
 class StudentCourseListView(APIView):
     def get(self, request):
@@ -65,6 +64,13 @@ class StudentCourseListView(APIView):
             .order_by("name")
         )
         # for filter gets params
+        category_id = request.query_params.get("category_id")
+        subcategory_id = request.query_params.get("subcategory_id")
+        if category_id:
+            courses = courses.filter(subcategory__category_id=category_id)
+        if subcategory_id:
+            courses = courses.filter(subcategory_id=subcategory_id)
+
 
         enrolled_ids = get_owned_course_ids(request.user)
         serializer = CourseListSerializer(
@@ -77,6 +83,162 @@ class StudentCourseListView(APIView):
             status=status.HTTP_200_OK,
         )
 
+# unauthorized users course detail view
+class UnauthorizedStudentCourseDetailView(APIView):
+    """Public course landing-page data, including its free preview module."""
+
+    def get(self, request, course_slug):
+        active_cqs = CourseCQ.objects.filter(is_active=True).order_by("order", "-id")
+        active_mcqs = CourseMCQ.objects.filter(is_active=True).order_by("order", "-id")
+        published_lessons = Lesson.objects.filter(is_published=True).order_by(
+            "order", "created_at"
+        )
+        published_videos = ModuleVideoLecture.objects.filter(is_published=True).order_by(
+            "order", "created_at"
+        )
+
+        course = (
+            Course.objects.filter(slug=course_slug, is_published=True)
+            .select_related("subcategory__category", "teacher__user")
+            .prefetch_related(
+                "highlights",
+                Prefetch(
+                    "modules",
+                    queryset=Module.objects.filter(is_published=True)
+                    .order_by("order", "id")
+                    .prefetch_related(
+                        Prefetch(
+                            "lessons",
+                            queryset=published_lessons.prefetch_related(
+                                Prefetch("cqs", queryset=active_cqs),
+                                Prefetch("mcqs", queryset=active_mcqs),
+                            ),
+                        ),
+                        Prefetch("video_lectures", queryset=published_videos),
+                        Prefetch("cqs", queryset=active_cqs),
+                        Prefetch("course_mcqs", queryset=active_mcqs),
+                    ),
+                ),
+            )
+            .first()
+        )
+        if not course:
+            return Response(
+                {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        modules_data = []
+        for index, module in enumerate(course.modules.all()):
+            lessons = list(module.lessons.all())
+            videos = list(module.video_lectures.all())
+
+            # Assessments may be attached both to a lesson and to its module.
+            # De-duplicate them so the counts match the curriculum shown to users.
+            cqs_by_id = {cq.id: cq for cq in module.cqs.all()}
+            mcqs_by_id = {mcq.id: mcq for mcq in module.course_mcqs.all()}
+            for lesson in lessons:
+                cqs_by_id.update({cq.id: cq for cq in lesson.cqs.all()})
+                mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.all()})
+
+            cqs = sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id))
+            mcqs = sorted(mcqs_by_id.values(), key=lambda mcq: (mcq.order, -mcq.id))
+            is_free_preview = index == 0
+
+            modules_data.append(
+                {
+                    "id": module.id,
+                    "title": module.title,
+                    "slug": module.slug,
+                    "description": module.description,
+                    "order": module.order,
+                    "is_free_preview": is_free_preview,
+                    "stats": {
+                        "lesson_count": len(lessons),
+                        "video_count": len(videos),
+                        "cq_count": len(cqs),
+                        "mcq_count": len(mcqs),
+                    },
+                    # The landing page needs only safe metadata, never lesson body,
+                    # video URLs, or assessment questions.
+                    "items": [
+                        {
+                            "type": "lesson",
+                            "id": lesson.id,
+                            "title": lesson.title,
+                            "slug": lesson.slug,
+                            "is_preview": lesson.is_preview,
+                        }
+                        for lesson in lessons
+                    ]
+                    + [
+                        {
+                            "type": "video",
+                            "id": video.id,
+                            "title": video.title,
+                            "slug": video.slug,
+                            "duration_seconds": video.duration_seconds,
+                            "is_preview": video.is_preview,
+                        }
+                        for video in videos
+                    ]
+                    + [
+                        {"type": "cq", "id": cq.id, "title": cq.title}
+                        for cq in cqs
+                    ]
+                    + [
+                        {"type": "mcq", "id": mcq.id, "title": mcq.title}
+                        for mcq in mcqs
+                    ],
+                }
+            )
+
+        course_data = CourseListSerializer(
+            course,
+            context={
+                "request": request,
+                "enrolled_ids": get_owned_course_ids(request.user),
+            },
+        ).data
+        totals = {
+            key: sum(module["stats"][key] for module in modules_data)
+            for key in ("lesson_count", "video_count", "cq_count", "mcq_count")
+        }
+
+        return Response(
+            {
+                "message": "Public course detail retrieved successfully",
+                "data": {
+                    "course": course_data,
+                    "teacher": {
+                        "id": course.teacher.id,
+                        "full_name": course.teacher.full_name,
+                        "bio": course.teacher.bio,
+                        "qualification": course.teacher.teacher_qualification,
+                        "institution": course.teacher.teacher_institution,
+                        "subjects": course.teacher.teacher_subject,
+                        "experience_years": course.teacher.teacher_experience_years,
+                        "profile_picture_url": (
+                            request.build_absolute_uri(
+                                course.teacher.profile_picture.url
+                            )
+                            if course.teacher.profile_picture
+                            else None
+                        ),
+                    },
+                    "has_access": has_course_access(request.user, course),
+                    "free_module": next(
+                        (module for module in modules_data if module["is_free_preview"]),
+                        None,
+                    ),
+                    "curriculum": {
+                        "module_count": len(modules_data),
+                        "stats": totals,
+                        "modules": modules_data,
+                    },
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
 
 class StudentCourseDetailView(APIView):
     permission_classes = [IsAuthenticated]

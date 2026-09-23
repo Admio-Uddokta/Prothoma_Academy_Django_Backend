@@ -18,7 +18,7 @@ class Category(models.Model):
 
     def ensure_default_subcategory(self):
         return Subcategory.objects.get_or_create(
-            category=self, slug="all", defaults={"name": "all", "description": ""}
+            category=self, slug="common", defaults={"name": "Common", "description": ""}
         )[0]
 
     def save(self, *args, **kwargs):

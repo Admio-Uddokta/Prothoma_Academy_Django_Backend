@@ -1,7 +1,7 @@
 from django.urls import path
 from apps.courses.views import (
-    StudentCategoryListView,
-    StudentSubCategoryListView,
+    StudentCategorySubCategoryListView,
+    # StudentSubCategoryListView,
     StudentBundleDetailView,
     StudentBundleListView,
     StudentClaimCertificateView,
@@ -11,18 +11,20 @@ from apps.courses.views import (
     StudentMyCoursesView,
     StudentPurchaseInfoView,
     StudentSubmitPaymentView,
+    UnauthorizedStudentCourseDetailView,
 )
 
 app_name = "courses"
 
 urlpatterns = [
     # Student Courses
-    path("student/categories/", StudentCategoryListView.as_view(), name="student_category_list"),
-    path("student/sub-categories/", StudentSubCategoryListView.as_view(), name="student_sub_category_list"),
+    path("student/categories/sub-categories/", StudentCategorySubCategoryListView.as_view(), name="student_category_sub-category_list"),
+    # path("student/sub-categories/", StudentSubCategoryListView.as_view(), name="student_sub_category_list"),
 
     # All Courses
     path("student/courses/", StudentCourseListView.as_view(), name="student_course_list"),  
-    path("student/courses/<str:course_slug>/", StudentCourseDetailView.as_view(), name="student_course_detail"),
+    path("student/courses/<str:course_slug>/", UnauthorizedStudentCourseDetailView.as_view(), name="unauthorized_student_course_detail"),
+    
     path("student/courses/<str:course_slug>/enroll/", StudentEnrollView.as_view(), name="student_enroll"),
     path("student/courses/<str:course_slug>/purchase/", StudentPurchaseInfoView.as_view(), name="student_purchase_info"),
     path("student/courses/<str:course_slug>/submit-payment/", StudentSubmitPaymentView.as_view(), name="student_submit_payment"),
