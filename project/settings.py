@@ -29,20 +29,16 @@ ALLOWED_HOSTS = ["lms.api.lenscafestudio.com", "*"]
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://localhost:3001",
-    "http://127.0.0.1:3000",
-    "http://127.0.0.1:3001",
-    "https://lms.teacher.lenscafestudio.com",
-    "https://lms.student.lenscafestudio.com",
+    "https://prothoma-academy.vercel.app",
+    "https://lms.prothomaacademy.com",
+    "https://lms.teacher.prothomaacademy.com",
 ]
 CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = [
-    "http://localhost:3000",
-    "http://localhost:3001",
-    "http://127.0.0.1:3000",
-    "http://127.0.0.1:3001",
-    "https://lms.teacher.lenscafestudio.com",
-    "https://lms.student.lenscafestudio.com",
+    "http://127.0.0.1:8000",
+    "https://lms.api.prothomaacademy.com",
+    
 ]
 
 
