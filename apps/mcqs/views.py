@@ -249,4 +249,135 @@ class StudentMyMCQAttemptsViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class SubmitMCQView(APIView):
-    pass
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, mcq_id):
+        mcq = (
+            CourseMCQ.objects.filter(id=mcq_id, is_active=True)
+            .select_related("lesson", "module")
+            .prefetch_related("questions")
+            .first()
+        )
+        if not mcq:
+            return Response(
+                {"message": "MCQ not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        # Only duration-enabled MCQs can be submitted through this endpoint
+        if not mcq.is_duration_enabled:
+            return Response(
+                {"message": "This MCQ does not have duration enabled. Use the regular attempt endpoint."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        course = _get_mcq_course(mcq)
+        if not course:
+            return Response(
+                {"message": "MCQ is not linked to a valid course."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if not _has_mcq_access(
+            request.user,
+            course,
+            mcq.lesson if mcq.lesson_id else None,
+            mcq.module if mcq.module_id else None,
+        ):
+            return Response(
+                {"message": "You do not have access to this MCQ."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        answers = request.data.get("answers") or {}
+        if not isinstance(answers, dict):
+            return Response(
+                {"message": "answers must be an object mapping question ids to options."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        questions = list(mcq.questions.all())
+        correct = 0
+        review = []
+        for question in questions:
+            selected = str(
+                answers.get(str(question.id)) or answers.get(question.id) or ""
+            ).upper()
+            is_correct = selected == question.correct_option
+            correct += is_correct
+            review.append(
+                {
+                    "id": question.id,
+                    "question": question.question,
+                    "selected_option": selected,
+                    "correct_option": question.correct_option,
+                    "is_correct": is_correct,
+                    "explanation": question.explanation,
+                    "explanation_image": (
+                        request.build_absolute_uri(question.explanation_image.url)
+                        if question.explanation_image
+                        else None
+                    ),
+                    "explanation_note": question.explanation_note,
+                    "explanation_video_url": question.explanation_video_url,
+                    "options": {
+                        "A": question.option_a,
+                        "B": question.option_b,
+                        "C": question.option_c,
+                        "D": question.option_d,
+                    },
+                }
+            )
+
+        total = len(questions)
+        score = round((correct / total) * 100) if total else 0
+
+        with transaction.atomic():
+            first_attempt = (
+                MCQAttempt.objects.select_for_update()
+                .filter(user=request.user, mcq=mcq, is_retake=False)
+                .order_by("submitted_at", "id")
+                .first()
+            )
+            is_retake = first_attempt is not None
+            official_score = first_attempt.score if first_attempt else score
+
+            attempt = MCQAttempt.objects.create(
+                user=request.user,
+                mcq=mcq,
+                score=official_score,
+                is_retake=is_retake,
+            )
+
+            # Mark the MCQ as submitted
+            if not mcq.is_submitted:
+                mcq.is_submitted = True
+                mcq.save(update_fields=["is_submitted"])
+
+        record_learning_activity(
+            request.user,
+            mcqs_attempted=1,
+            activity_type=(
+                PointTransaction.ActivityType.RETAKE_ATTEMPTED
+                if is_retake
+                else PointTransaction.ActivityType.MCQ_ATTEMPTED
+            ),
+            source_key=f"mcq_attempt:{attempt.id}",
+        )
+        recompute_course_progress(request.user, course)
+
+        return Response(
+            {
+                "message": "MCQ submitted successfully",
+                "data": {
+                    "score": official_score,
+                    "calculated_score": score,
+                    "is_retake": is_retake,
+                    "correct": correct,
+                    "total": total,
+                    "passed": official_score >= mcq.pass_score,
+                    "pass_score": mcq.pass_score,
+                    "is_submitted": mcq.is_submitted,
+                    "review": review,
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
