@@ -13,7 +13,7 @@ class CourseMCQ(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     duration_minutes = models.PositiveIntegerField(default=0)
     is_duration_enabled = models.BooleanField(default=False)
-    # is_exam = models.BooleanField(default=False)
+    is_submitted = models.BooleanField(default=False)
 
     class Meta:
         db_table = "content_coursemcq"
@@ -68,6 +68,7 @@ class CourseCQ(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     duration_minutes = models.PositiveIntegerField(default=0)
     is_duration_enabled = models.BooleanField(default=False)
+    is_submitted = models.BooleanField(default=False)
 
     class Meta:
         db_table = "content_coursecq"

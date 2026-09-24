@@ -411,13 +411,17 @@ class StudentVerifyOTPView(APIView):
 class StudentResendOTPView(APIView):
     def post(self, request):
         contact = request.data.get("email_or_phone") or request.data.get("email")
+        otp_type = request.data.get("otp_type")
+
         if not contact:
             return Response({"message": "Email/phone is required."}, status=status.HTTP_400_BAD_REQUEST)
-
+        if otp_type not in ["register", "forgot_password"]:
+            return Response({"message": "Invalid OTP type."}, status=status.HTTP_400_BAD_REQUEST)
         user = _resolve_contact(contact)
+
         if not user:
             return Response({"message": "User with this contact does not exist."}, status=status.HTTP_404_NOT_FOUND)
-        if user.is_verified:
+        if user.is_verified and otp_type == "register":
             return Response({"message": "User is already verified."}, status=status.HTTP_400_BAD_REQUEST)
         if _is_otp_locked(user, "send"):
             return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)

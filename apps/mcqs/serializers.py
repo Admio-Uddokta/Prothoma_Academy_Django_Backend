@@ -14,13 +14,14 @@ from apps.mcqs.models import (
 
 class MCQQuestionPublicSerializer(serializers.ModelSerializer):
     explanation_image = serializers.SerializerMethodField()
+    correct_option = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseMCQQuestion
         fields = (
             "id", "question", "option_a", "option_b", "option_c", "option_d",
             "order", "explanation", "explanation_image", "explanation_note",
-            "explanation_video_url",
+            "explanation_video_url", "correct_option",
         )
 
     def get_explanation_image(self, obj):
@@ -29,9 +30,15 @@ class MCQQuestionPublicSerializer(serializers.ModelSerializer):
             return request.build_absolute_uri(obj.explanation_image.url)
         return None
 
+    def get_correct_option(self, obj):
+        """Return correct_option only when duration is disabled (no timed exam)."""
+        if self.context.get("include_answers", False):
+            return obj.correct_option
+        return None
+
 
 class MCQPublicSerializer(serializers.ModelSerializer):
-    questions = MCQQuestionPublicSerializer(many=True, read_only=True)
+    questions = serializers.SerializerMethodField()
     lesson_title = serializers.CharField(source="lesson.title", read_only=True, default=None)
     module_title = serializers.CharField(source="module.title", read_only=True, default=None)
     course_title = serializers.SerializerMethodField()
@@ -44,6 +51,14 @@ class MCQPublicSerializer(serializers.ModelSerializer):
             "module_title", "course_title", "question_count", "questions",
             "duration_minutes", "is_duration_enabled",
         )
+
+    def get_questions(self, obj):
+        """Forward include_answers context based on is_duration_enabled."""
+        include_answers = not obj.is_duration_enabled
+        context = {**self.context, "include_answers": include_answers}
+        return MCQQuestionPublicSerializer(
+            obj.questions.all(), many=True, context=context
+        ).data
 
     def get_course_title(self, obj):
         course = None

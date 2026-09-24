@@ -50,28 +50,28 @@ def _has_mcq_access(user, course, linked_lesson=None, linked_module=None):
     return has_course_access(user, course) if module is None else get_module_access(user, module)["is_accessible"]
 
 
-class StudentMCQDetailView(APIView):
-    def get(self, request, mcq_id):
-        mcq = (CourseMCQ.objects.filter(id=mcq_id, is_active=True).select_related("lesson", "module").prefetch_related("questions").first())
-        if not mcq:
-            return Response({"message": "MCQ not found."}, status=status.HTTP_404_NOT_FOUND)
-        course = _get_mcq_course(mcq)
-        if not course:
-            return Response({"message": "MCQ is not linked to a valid course."}, status=status.HTTP_404_NOT_FOUND)
-        if not _has_mcq_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None):
-            return Response({"message": "You do not have access to this mcq."}, status=status.HTTP_403_FORBIDDEN)
-        return Response({"message": "MCQ retrieved successfully", "data": MCQPublicSerializer(mcq, context={"request": request}).data}, status=status.HTTP_200_OK)
+# class StudentMCQDetailView(APIView):
+#     def get(self, request, mcq_id):
+#         mcq = (CourseMCQ.objects.filter(id=mcq_id, is_active=True).select_related("lesson", "module").prefetch_related("questions").first())
+#         if not mcq:
+#             return Response({"message": "MCQ not found."}, status=status.HTTP_404_NOT_FOUND)
+#         course = _get_mcq_course(mcq)
+#         if not course:
+#             return Response({"message": "MCQ is not linked to a valid course."}, status=status.HTTP_404_NOT_FOUND)
+#         if not _has_mcq_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None):
+#             return Response({"message": "You do not have access to this mcq."}, status=status.HTTP_403_FORBIDDEN)
+#         return Response({"message": "MCQ retrieved successfully", "data": MCQPublicSerializer(mcq, context={"request": request}).data}, status=status.HTTP_200_OK)
 
 
-class StudentMCQListView(APIView):
-    def get(self, request):
-        course_slug = request.query_params.get("course_slug")
-        queryset = CourseMCQ.objects.filter(is_active=True)
-        if course_slug:
-            queryset = queryset.filter(models.Q(module__course__slug=course_slug) | models.Q(lesson__module__course__slug=course_slug))
-        mcqs = queryset.select_related("lesson", "module").prefetch_related("questions").order_by("module__course__name", "module__order", "lesson__order", "order")
-        accessible = [mcq for mcq in mcqs if (course := _get_mcq_course(mcq)) and _has_mcq_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None)]
-        return Response({"message": "MCQs retrieved successfully", "data": MCQPublicSerializer(accessible, many=True, context={"request": request}).data}, status=status.HTTP_200_OK)
+# class StudentMCQListView(APIView):
+#     def get(self, request):
+#         course_slug = request.query_params.get("course_slug")
+#         queryset = CourseMCQ.objects.filter(is_active=True)
+#         if course_slug:
+#             queryset = queryset.filter(models.Q(module__course__slug=course_slug) | models.Q(lesson__module__course__slug=course_slug))
+#         mcqs = queryset.select_related("lesson", "module").prefetch_related("questions").order_by("module__course__name", "module__order", "lesson__order", "order")
+#         accessible = [mcq for mcq in mcqs if (course := _get_mcq_course(mcq)) and _has_mcq_access(request.user, course, mcq.lesson if mcq.lesson_id else None, mcq.module if mcq.module_id else None)]
+#         return Response({"message": "MCQs retrieved successfully", "data": MCQPublicSerializer(accessible, many=True, context={"request": request}).data}, status=status.HTTP_200_OK)
 
 
 class StudentCQListView(APIView):
@@ -246,3 +246,7 @@ class StudentMyMCQAttemptsViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         return MCQAttempt.objects.filter(user=self.request.user)
+
+
+class SubmitMCQView(APIView):
+    pass
