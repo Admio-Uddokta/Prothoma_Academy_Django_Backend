@@ -1,5 +1,7 @@
 from rest_framework import serializers
+from django.db.models import Q
 from apps.courses.models import Category, Subcategory, Course, Bundle, BundleCourse, CourseCertificate, CourseHighlight
+from apps.mcqs.models import CourseCQ, CourseMCQ
 
 class CategorySimpleSerializer(serializers.ModelSerializer):
     class Meta:
@@ -38,8 +40,8 @@ class CourseListSerializer(serializers.ModelSerializer):
     cover_image_url = serializers.SerializerMethodField(read_only=True)
     is_free = serializers.BooleanField(read_only=True)
     modules_count = serializers.SerializerMethodField(read_only=True)
-    mcq_count = serializers.IntegerField(read_only=True)
-    cq_count = serializers.IntegerField(read_only=True)
+    mcq_count = serializers.SerializerMethodField()
+    cq_count = serializers.SerializerMethodField()
     is_enrolled = serializers.SerializerMethodField(read_only=True)
     highlights = CourseHighlightSerializer(many=True, read_only=True)
 
@@ -82,16 +84,14 @@ class CourseListSerializer(serializers.ModelSerializer):
             return 0
 
     def get_mcq_count(self, obj):
-        try:
-            return obj.mcqs.count()
-        except Exception:
-            return 0
+        return CourseMCQ.objects.filter(
+            Q(module__course_id=obj.pk) | Q(lesson__module__course_id=obj.pk)
+        ).distinct().count()
 
     def get_cq_count(self, obj):
-        try:
-            return obj.cqs.count()
-        except Exception:
-            return 0
+        return CourseCQ.objects.filter(
+            Q(module__course_id=obj.pk) | Q(lesson__module__course_id=obj.pk)
+        ).distinct().count()
 
     def get_cover_image_url(self, obj):
         if not obj.cover_image:
