@@ -38,6 +38,8 @@ class CourseListSerializer(serializers.ModelSerializer):
     cover_image_url = serializers.SerializerMethodField(read_only=True)
     is_free = serializers.BooleanField(read_only=True)
     modules_count = serializers.SerializerMethodField(read_only=True)
+    mcq_count = serializers.IntegerField(read_only=True)
+    cq_count = serializers.IntegerField(read_only=True)
     is_enrolled = serializers.SerializerMethodField(read_only=True)
     highlights = CourseHighlightSerializer(many=True, read_only=True)
 
@@ -54,6 +56,8 @@ class CourseListSerializer(serializers.ModelSerializer):
             "enrollment_count",
             "is_published",
             "modules_count",
+            "mcq_count",
+            "cq_count",
             "category",
             "subcategory",
             "is_enrolled",
@@ -74,6 +78,18 @@ class CourseListSerializer(serializers.ModelSerializer):
     def get_modules_count(self, obj):
         try:
             return obj.modules.count()
+        except Exception:
+            return 0
+
+    def get_mcq_count(self, obj):
+        try:
+            return obj.mcqs.count()
+        except Exception:
+            return 0
+
+    def get_cq_count(self, obj):
+        try:
+            return obj.cqs.count()
         except Exception:
             return 0
 
