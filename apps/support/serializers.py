@@ -9,7 +9,7 @@ class SupportTicketSerializer(serializers.ModelSerializer):
         model = SupportTicket
         fields = [
             "id",
-            "requester",
+            "requester_name",
             "email",
             "phone_number",
             "problem_type",

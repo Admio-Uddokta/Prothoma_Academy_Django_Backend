@@ -21,8 +21,8 @@ class SupportTicket(models.Model):
         IN_PROGRESS = "in_progress", "In progress"
         RESOLVED = "resolved", "Resolved"
         CLOSED = "closed", "Closed"
-
-    requester = models.CharField(max_length=255, blank=True, default="")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="support_tickets", null=True, blank=True)
+    requester_name = models.CharField(max_length=255, blank=True, default="")
     email = models.EmailField(blank=True, default="")
     phone_number = models.CharField(max_length=20, blank=True, default="")
     problem_type = models.CharField(max_length=255, blank=True, default="")
