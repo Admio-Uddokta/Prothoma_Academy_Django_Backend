@@ -95,6 +95,7 @@ def _create_point_notification(user, *, message):
 
     Notification.objects.create(
         user=user,
+        title="Points update",
         notification_type="points",
         message=message,
         object_id=None,

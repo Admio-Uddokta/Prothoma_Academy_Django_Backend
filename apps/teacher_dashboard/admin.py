@@ -14,9 +14,13 @@ class TeacherProfileForm(forms.ModelForm):
             "full_name",
             "phone_number",
             "profile_picture",
+            "bio",
+            "quote",
             "teacher_institution",
+            "teacher_qualification",
             "teacher_subject",
             "teacher_experience_years",
+            "address",
             "assigned_categories",
         )
         widgets = {
@@ -43,7 +47,7 @@ class TeacherProfileAdmin(ModelAdmin):
     autocomplete_fields = ("user", "assigned_categories")
 
     fieldsets = (
-        ("Teacher", {"fields": ("user", "full_name", "phone_number", "profile_picture")}),
+        ("Teacher", {"fields": ("user", "full_name", "phone_number", "profile_picture", "bio", "quote", "address")}),
         ("Professional Info", {"fields": ("teacher_institution", "teacher_subject", "teacher_experience_years")}),
         ("Access", {"fields": ("assigned_categories",)}),
     )

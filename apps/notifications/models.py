@@ -6,6 +6,7 @@ from django.db import models
 
 class Notification(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
+    title = models.CharField(max_length=255, default="Notification", blank=True, null=True)
     notification_type = models.CharField(max_length=40, default="system")
     message = models.TextField()
     is_read = models.BooleanField(default=False)
@@ -13,6 +14,7 @@ class Notification(models.Model):
     object_id = models.PositiveBigIntegerField(null=True, blank=True)
     related_object = GenericForeignKey("content_type", "object_id")
     created_at = models.DateTimeField(auto_now_add=True)
+
 
     class Meta:
         ordering = ["-created_at"]
