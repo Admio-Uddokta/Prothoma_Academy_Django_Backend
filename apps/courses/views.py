@@ -2,7 +2,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Count
 
 from apps.courses.models import Course, Bundle, CourseCertificate, Category, Subcategory
 from apps.courses.serializers import (
@@ -81,6 +81,13 @@ class StudentCourseListView(APIView):
         bundles = (
             Bundle.objects.filter(is_published=True)
             .prefetch_related("courses")
+            .annotate(
+                total_courses_count=Count("courses", distinct=True),
+                total_module_count=Count("courses__modules", distinct=True),
+                total_lesson_count=Count("courses__modules__lessons", distinct=True),
+                total_cq_count=Count("courses__modules__cqs", distinct=True),
+                total_mcq_count=Count("courses__modules__course_mcqs", distinct=True),
+            )
             .order_by("-created_at")
         )
         bundles_data = StudentBundleSerializer(

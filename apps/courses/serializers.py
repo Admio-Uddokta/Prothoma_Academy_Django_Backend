@@ -137,6 +137,10 @@ class StudentBundleSerializer(serializers.ModelSerializer):
     courses = BundleCourseSimpleSerializer(many=True, read_only=True)
     cover_image_url = serializers.SerializerMethodField(read_only=True)
     total_courses_count = serializers.IntegerField(read_only=True)
+    total_module_count = serializers.IntegerField(read_only=True)
+    total_lesson_count = serializers.IntegerField(read_only=True)
+    total_cq_count = serializers.IntegerField(read_only=True)
+    total_mcq_count = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Bundle
@@ -151,6 +155,10 @@ class StudentBundleSerializer(serializers.ModelSerializer):
             "is_published",
             "courses",
             "total_courses_count",
+            "total_module_count",
+            "total_lesson_count",
+            "total_cq_count",
+            "total_mcq_count",
             "created_at",
             "updated_at",
         )
