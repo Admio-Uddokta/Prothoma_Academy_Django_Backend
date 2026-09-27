@@ -135,6 +135,18 @@ UNFOLD = {
                     },
                 ],
             },
+            {
+                "title": "Reviews",
+                "separator": True,
+                "collapsible": False,
+                "items": [
+                    {
+                        "title": "Reviews",
+                        "icon": "reviews",
+                        "link": reverse_lazy("admin:reviews_review_changelist"),
+                    },
+                ],
+            },
         ],
     },
 }
