@@ -141,6 +141,8 @@ class StudentBundleSerializer(serializers.ModelSerializer):
     total_lesson_count = serializers.IntegerField(read_only=True)
     total_cq_count = serializers.IntegerField(read_only=True)
     total_mcq_count = serializers.IntegerField(read_only=True)
+    category = serializers.SerializerMethodField(read_only=True)
+    subcategory = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Bundle
@@ -159,9 +161,38 @@ class StudentBundleSerializer(serializers.ModelSerializer):
             "total_lesson_count",
             "total_cq_count",
             "total_mcq_count",
+            "category",
+            "subcategory",
             "created_at",
             "updated_at",
         )
+    
+    def get_category(self, obj):
+        first_course = obj.courses.first()
+        if not first_course:
+            return None
+        subcategory = first_course.subcategory
+        category = getattr(subcategory, "category", None) if subcategory else None
+        if not category:
+            return None
+        return {
+            "id": category.id,
+            "name": category.name,
+            "slug": category.slug,
+        }
+
+    def get_subcategory(self, obj):
+        first_course = obj.courses.first()
+        if not first_course:
+            return None
+        subcategory = first_course.subcategory
+        if not subcategory:
+            return None
+        return {
+            "id": subcategory.id,
+            "name": subcategory.name,
+            "slug": subcategory.slug,
+        }
 
     def get_cover_image_url(self, obj):
         if not obj.cover_image:
