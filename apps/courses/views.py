@@ -82,7 +82,6 @@ class StudentCourseListView(APIView):
             Bundle.objects.filter(is_published=True)
             .prefetch_related("courses")
             .annotate(
-                total_courses_count=Count("courses", distinct=True),
                 total_module_count=Count("courses__modules", distinct=True),
                 total_lesson_count=Count("courses__modules__lessons", distinct=True),
                 total_cq_count=Count("courses__modules__cqs", distinct=True),
