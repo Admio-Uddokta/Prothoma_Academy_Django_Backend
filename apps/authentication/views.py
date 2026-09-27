@@ -175,7 +175,11 @@ class TeacherDirectoryView(APIView):
             ).data
             courses = profile.teacher_courses.filter(is_published=True).select_related(
                 "subcategory__category"
-            ).annotate(modules_count=Count("modules", distinct=True))
+            ).annotate(
+                modules_count=Count("modules", distinct=True),
+                cq_count=Count("modules__cqs", distinct=True),
+                mcq_count=Count("modules__course_mcqs", distinct=True),
+            )
             data["courses"] = TeacherCourseSerializer(
                 courses,
                 many=True,

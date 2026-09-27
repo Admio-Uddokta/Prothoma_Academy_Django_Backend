@@ -169,6 +169,8 @@ class TeacherCourseSerializer(serializers.ModelSerializer):
     category = serializers.SerializerMethodField()
     subcategory = serializers.SerializerMethodField()
     modules_count = serializers.IntegerField(read_only=True)
+    cq_count = serializers.IntegerField(read_only=True)
+    mcq_count = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Course
@@ -177,10 +179,13 @@ class TeacherCourseSerializer(serializers.ModelSerializer):
             "name",
             "slug",
             "description",
+            "price",
             "cover_image_url",
             "category",
             "subcategory",
             "modules_count",
+            "cq_count",
+            "mcq_count",
         )
 
     def get_cover_image_url(self, obj):
