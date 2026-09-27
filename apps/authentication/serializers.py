@@ -161,7 +161,7 @@ class TeacherDirectoryListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = TeacherProfile
-        fields = ("id", "full_name", "teacher_subject", "teacher_experience_years")
+        fields = ("id", "full_name", "profile_picture", "teacher_subject", "teacher_experience_years")
 
 
 class TeacherCourseSerializer(serializers.ModelSerializer):

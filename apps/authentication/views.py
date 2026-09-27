@@ -192,6 +192,7 @@ class TeacherDirectoryView(APIView):
         serializer = TeacherDirectoryListSerializer(
             profiles,
             many=True,
+            context={"request": request},
         )
         return Response(
             {

@@ -29,7 +29,6 @@ from apps.authentication.views import (
 app_name = "authentication"
 
 urlpatterns = [
-    path("teacher-profile-list/", TeacherDirectoryView.as_view(), name="teacher_profile_list"),
 
     # Teacher Urls
     path("auth/register/", RegisterView.as_view(), name="teacher_register"),
