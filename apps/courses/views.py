@@ -254,7 +254,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
                     queryset=Course.objects.filter(is_published=True)
                     .select_related("subcategory__category", "teacher__user")
                     .prefetch_related("highlights", module_prefetch)
-                    .order_by("bundlecourse__order", "id"),
+                    .order_by("bundle_courses__order", "id"),
                 )
             )
             .first()
