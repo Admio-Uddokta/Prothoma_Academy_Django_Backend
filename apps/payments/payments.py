@@ -28,7 +28,7 @@ def create_or_update_payment_submission(user, course, payment_method, transactio
     )
 
     # Payment submit হওয়ার সাথে সাথে enrollment তৈরি করো (status=pending)
-    # যদি আগে থেকে active enrollment থাকে, সেটা পরিবর্তন করা হবে না।
+    # যদি আগে থেকে active enrollment থাকে, সেটা পরিবর্তন করা হবে না। 
     enrollment, created = CourseEnrollment.objects.get_or_create(
         user=user,
         course=course,
