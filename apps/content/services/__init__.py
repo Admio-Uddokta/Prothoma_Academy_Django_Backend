@@ -3,5 +3,5 @@ from .learning import (
     ensure_primary_lesson,
     visible_lessons_qs,
 )
-from .payments import approve_payment_submission, create_or_update_payment_submission, ensure_enrollment
+from apps.payments.payments import approve_payment_submission, create_or_update_payment_submission, ensure_enrollment
 from .profiles import ensure_profile
