@@ -673,8 +673,20 @@ class StudentProfileView(APIView):
         profile = self._get_profile(request.user)
         if not profile:
             return Response({"message": "Student profile not found."}, status=status.HTTP_404_NOT_FOUND)
+        
+        from django.db.models import Sum, IntegerField
+        from django.db.models.functions import Coalesce
+        from apps.student_dashboard.models import PointTransaction
+        
+        point = PointTransaction.objects.filter(user=request.user).aggregate(
+            total=Coalesce(Sum("points"), 0, output_field=IntegerField())
+        )["total"]
+
         serializer = StudentProfileSerializer(profile, context={"request": request})
-        return Response({"message": "Student profile retrieved successfully", "data": serializer.data}, status=status.HTTP_200_OK)
+        data = serializer.data
+        data["point"] = point
+
+        return Response({"message": "Student profile retrieved successfully", "data": data}, status=status.HTTP_200_OK)
 
     def put(self, request):
         profile = self._get_profile(request.user)
