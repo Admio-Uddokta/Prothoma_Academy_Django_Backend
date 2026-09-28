@@ -10,7 +10,6 @@ from apps.courses.views import (
     # StudentEnrollView,
     StudentMyCoursesView,
     StudentPurchaseInfoView,
-    StudentSubmitPaymentView,
     UnauthorizedStudentCourseDetailView,
 )
 
