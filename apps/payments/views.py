@@ -121,7 +121,13 @@ class StudentSubmitPaymentFormView(APIView):
 
     def post(self, request, course_id):
         
-        course_id=request.data.get('course_id')
+        # Check that is already submitted or not
+        payment_submissions = PaymentSubmission.objects.filter(user=request.user, course_id=course_id, status=PaymentSubmissionStatus.PENDING)
+        if payment_submissions.exists():
+            return Response(
+                {"message": "Payment already submitted."}, status=status.HTTP_400_BAD_REQUEST
+            )
+
         course = Course.objects.filter(id=course_id, is_published=True).first()
         if not course:
             return Response(
