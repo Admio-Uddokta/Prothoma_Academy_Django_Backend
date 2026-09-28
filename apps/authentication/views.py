@@ -9,6 +9,10 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.views import APIView
 
+from django.db.models import Sum, IntegerField
+from django.db.models.functions import Coalesce
+from apps.student_dashboard.models import PointTransaction
+
 from apps.authentication.models import OTP, PasswordResetSession, User
 from apps.authentication.models import AuthProvider, UserRole
 from apps.authentication.google import (
@@ -628,6 +632,8 @@ class StudentChangePasswordView(APIView):
             return Response({"message": "Current password is incorrect."}, status=status.HTTP_400_BAD_REQUEST)
 
         user.set_password(new_password)
+        if is_google_login:
+            user.auth_provider = AuthProvider.LOCAL
         user.save()
         return Response({"message": "Password changed successfully."}, status=status.HTTP_200_OK)
 
@@ -674,9 +680,7 @@ class StudentProfileView(APIView):
         if not profile:
             return Response({"message": "Student profile not found."}, status=status.HTTP_404_NOT_FOUND)
         
-        from django.db.models import Sum, IntegerField
-        from django.db.models.functions import Coalesce
-        from apps.student_dashboard.models import PointTransaction
+        
         
         point = PointTransaction.objects.filter(user=request.user).aggregate(
             total=Coalesce(Sum("points"), 0, output_field=IntegerField())
