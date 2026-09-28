@@ -735,54 +735,6 @@ class StudentPurchaseInfoView(APIView):
         )
 
 
-class StudentSubmitPaymentView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, course_slug):
-        course = Course.objects.filter(slug=course_slug, is_published=True).first()
-        if not course:
-            return Response(
-                {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
-            )
-
-        if course.is_free:
-            ensure_enrollment(request.user, course)
-            return Response(
-                {"message": f'"{course.name}" is free and has been added to your account.'},
-                status=status.HTTP_200_OK,
-            )
-
-        transaction_id = (request.data.get("transaction_id") or "").strip()
-        bkash_phone_number = (request.data.get("bkash_phone_number") or "").strip()
-        note = (request.data.get("note") or "").strip()
-        payment_method = (request.data.get("payment_method") or "").strip()
-
-        if not transaction_id:
-            return Response(
-                {"message": "Please provide a transaction ID."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if not bkash_phone_number:
-            return Response(
-                {"message": "Please provide your Bkash number."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        submission = create_or_update_payment_submission(
-            user=request.user,
-            course=course,
-            payment_method=payment_method or "other",
-            transaction_id=transaction_id,
-            bkash_phone_number=bkash_phone_number,
-            note=note,
-        )
-        return Response(
-            {
-                "message": "Payment details submitted. Access will be granted after admin approval.",
-                "data": {"submission_id": submission.id, "status": submission.status},
-            },
-            status=status.HTTP_200_OK,
-        )
 
 
 class StudentClaimCertificateView(APIView):

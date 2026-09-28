@@ -602,17 +602,29 @@ class StudentResetPasswordView(APIView):
 class StudentChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
 
+    def get(self, request):
+        user = request.user
+        is_google_login = user.auth_provider == 'google' or not user.has_usable_password()
+        return Response({"is_google_login": is_google_login}, status=status.HTTP_200_OK)
+
     def post(self, request):
         user = request.user
+        is_google_login = user.auth_provider == 'google' or not user.has_usable_password()
+        
         current_password = request.data.get("current_password")
         new_password = request.data.get("new_password")
         confirm_password = request.data.get("confirm_password")
 
-        if not current_password or not new_password or not confirm_password:
-            return Response({"message": "All password fields are required."}, status=status.HTTP_400_BAD_REQUEST)
+        if not new_password or not confirm_password:
+            return Response({"message": "New password and confirm password are required."}, status=status.HTTP_400_BAD_REQUEST)
+        
+        if not is_google_login and not current_password:
+            return Response({"message": "Current password is required."}, status=status.HTTP_400_BAD_REQUEST)
+
         if new_password != confirm_password:
             return Response({"message": "New passwords do not match."}, status=status.HTTP_400_BAD_REQUEST)
-        if not user.check_password(current_password):
+            
+        if not is_google_login and not user.check_password(current_password):
             return Response({"message": "Current password is incorrect."}, status=status.HTTP_400_BAD_REQUEST)
 
         user.set_password(new_password)

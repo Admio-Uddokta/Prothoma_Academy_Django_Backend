@@ -56,6 +56,7 @@ class PaymentSubmission(models.Model):
     transaction_id = models.CharField(max_length=255)
     bkash_phone_number = models.CharField(max_length=20, blank=True, default="")
     note = models.TextField(blank=True, default="")
+    amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
     status = models.CharField(max_length=20, choices=PaymentSubmissionStatus.choices, default=PaymentSubmissionStatus.PENDING)
     reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, blank=True, null=True, related_name="reviewed_payment_submissions")
     reviewed_at = models.DateTimeField(blank=True, null=True)

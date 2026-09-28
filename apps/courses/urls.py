@@ -27,7 +27,7 @@ urlpatterns = [
     
     # path("student/courses/<str:course_slug>/enroll/", StudentEnrollView.as_view(), name="student_enroll"),
     path("student/courses/<str:course_slug>/purchase/", StudentPurchaseInfoView.as_view(), name="student_purchase_info"),
-    path("student/courses/<str:course_slug>/submit-payment/", StudentSubmitPaymentView.as_view(), name="student_submit_payment"),
+    
 
     # Student My Courses
     path("student/my-courses/", StudentMyCoursesView.as_view(), name="student_my_courses"),

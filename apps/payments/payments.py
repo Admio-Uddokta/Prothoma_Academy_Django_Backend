@@ -1,6 +1,6 @@
 from django.utils import timezone
 
-from apps.content.models import CourseEnrollment, EnrollmentStatus, PaymentSubmission, PaymentSubmissionStatus
+from apps.payments.models import CourseEnrollment, EnrollmentStatus, PaymentSubmission, PaymentSubmissionStatus
 
 
 def ensure_enrollment(user, course, granted_by=None):
@@ -15,12 +15,13 @@ def ensure_enrollment(user, course, granted_by=None):
     return enrollment
 
 
-def create_or_update_payment_submission(user, course, payment_method, transaction_id, bkash_phone_number="", note=""):
+def create_or_update_payment_submission(user, course, payment_method, transaction_id, amount=0, bkash_phone_number="", note=""):
     submission = PaymentSubmission.objects.create(
         user=user,
         course=course,
         payment_method=payment_method or "other",
         transaction_id=transaction_id,
+        amount=amount,
         bkash_phone_number=bkash_phone_number or "",
         note=note or "",
         status=PaymentSubmissionStatus.PENDING,
