@@ -20,6 +20,7 @@ class StudentPaymentSubmissionSerializer(serializers.ModelSerializer):
             "bkash_phone_number",
             "note",
             "status",
+            "amount",
             "rejection_reason",
             "submitted_at",
             "updated_at",

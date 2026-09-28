@@ -612,6 +612,11 @@ class StudentMyCoursesView(APIView):
         enrollment_status_map = {
             enrollment.course_id: enrollment.status for enrollment in enrollments
         }
+        
+        progress_map = {
+            progress.course_id: progress.progress_percent
+            for progress in CourseProgress.objects.filter(user=request.user)
+        }
 
         courses = CourseListSerializer(
             [e.course for e in enrollments],
@@ -629,6 +634,7 @@ class StudentMyCoursesView(APIView):
                     "course": course,
                     "certificate": certificate_map.get(course["id"]),
                     "status": enrollment_status_map[course["id"]],
+                    "progress_percent": progress_map.get(course["id"], 0),
                 }
             )
 
