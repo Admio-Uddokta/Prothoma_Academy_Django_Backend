@@ -4,10 +4,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.courses.models import Course
-from apps.courses.services import ensure_enrollment
+
 
 from apps.payments.models import PaymentSubmission, PaymentSubmissionStatus
-from apps.payments.payments import create_or_update_payment_submission
+from apps.payments.payments import create_or_update_payment_submission, ensure_enrollment
 from apps.payments.serializers import (
     StudentPaymentSubmissionSerializer,
     StudentPaymentSubmissionUpdateSerializer,
