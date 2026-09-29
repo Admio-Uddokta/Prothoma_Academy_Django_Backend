@@ -147,6 +147,18 @@ UNFOLD = {
                     },
                 ],
             },
+            {
+                "title": "Support",
+                "separator": True,
+                "collapsible": False,
+                "items": [
+                    {
+                        "title": "Support Tickets",
+                        "icon": "support_agent",
+                        "link": reverse_lazy("admin:support_supportticket_changelist"),
+                    },
+                ],
+            },
         ],
     },
 }
