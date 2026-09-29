@@ -216,6 +216,19 @@ class LessonResource(models.Model):
     def __str__(self):
         return f"{self.lesson.title} - {self.title}"
 
+    def save(self, *args, **kwargs):
+        # Resource slugs are unique within a lesson. Generate one here so all
+        # creation paths (API, admin, imports) obey the same constraint.
+        base_slug = slugify(self.slug or self.title or "resource", allow_unicode=True) or "resource"
+        candidate = base_slug
+        counter = 2
+        resources = LessonResource.objects.filter(lesson=self.lesson).exclude(pk=self.pk)
+        while resources.filter(slug=candidate).exists():
+            candidate = f"{base_slug}-{counter}"
+            counter += 1
+        self.slug = candidate
+        super().save(*args, **kwargs)
+
     @property
     def module(self):
         return self.lesson.module
