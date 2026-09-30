@@ -158,6 +158,13 @@ class ModuleContentDetailView(APIView):
 
     def get(self, request, content_type, content_id):
         content_type = content_type.lower()
+        
+        # Normalize exam/practice types to base types
+        if content_type in {"cq_exam", "cq_practice"}:
+            content_type = "cq"
+        elif content_type in {"mcq_exam", "mcq_practice"}:
+            content_type = "mcq"
+
         content = None
         module = None
 
