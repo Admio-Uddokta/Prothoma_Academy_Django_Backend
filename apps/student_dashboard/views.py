@@ -353,11 +353,16 @@ class StudentDashboardView(APIView):
             }
             for offset in range(6, -1, -1)
         ]
+        # The reporting week runs Saturday through Friday. Start a fresh
+        # reporting window every Saturday instead of showing a rolling 7 days.
+        week_start = today - timedelta(days=(today.weekday() - 5) % 7)
+        report_dates = [week_start + timedelta(days=offset) for offset in range(7)]
         daily_points = {
             item["created_at__date"]: item["points"]
             for item in PointTransaction.objects.filter(
                 user=user,
-                created_at__date__gte=today - timedelta(days=6),
+                created_at__date__gte=week_start,
+                created_at__date__lte=report_dates[-1],
             )
             .values("created_at__date")
             .annotate(points=Sum("points"))
@@ -366,13 +371,11 @@ class StudentDashboardView(APIView):
             "days": [
                 {
                     "day_name": BENGALI_WEEKDAYS[
-                        (today - timedelta(days=offset)).weekday()
+                        report_date.weekday()
                     ],
-                    "points_earned": daily_points.get(
-                        today - timedelta(days=offset), 0
-                    ),
+                    "points_earned": daily_points.get(report_date, 0),
                 }
-                for offset in range(6, -1, -1)
+                for report_date in report_dates
             ]
         }
 
