@@ -179,6 +179,7 @@ class SubmitCQAttemptView(APIView):
                 user=request.user,
                 cq=cq,
                 submitted_answer=request.data.get("submitted_answer", ""),
+                submitted_file=request.FILES.get("submitted_file", None),
                 # CQ is graded later; a retake must not overwrite the first
                 # attempt's grade, which stays on the first record.
                 score=first_attempt.score if first_attempt else None,

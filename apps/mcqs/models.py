@@ -80,6 +80,7 @@ class CourseCQQuestion(models.Model):
     cq = models.ForeignKey(CourseCQ, on_delete=models.CASCADE, related_name="questions")
     question = models.TextField()
     answer = models.TextField(blank=True, null=True)
+    submitted_answer_file = models.FileField(upload_to="cq_answers/", blank=True, null=True)
     order = models.PositiveIntegerField(default=0)
     image = models.ImageField(upload_to="cq_questions/", blank=True, null=True)
 
@@ -96,6 +97,7 @@ class CQAttempt(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="cq_attempts")
     cq = models.ForeignKey(CourseCQ, on_delete=models.CASCADE, related_name="attempts")
     submitted_answer = models.TextField(blank=True, default="")
+    submitted_file = models.FileField(upload_to="cq_attachments/", blank=True, null=True)
     score = models.PositiveSmallIntegerField(blank=True, null=True, validators=[MinValueValidator(0), MaxValueValidator(100)])
     feedback = models.TextField(blank=True, default="")
     status = models.CharField(max_length=15, choices=StatusChoices.choices, default=StatusChoices.PENDING)
