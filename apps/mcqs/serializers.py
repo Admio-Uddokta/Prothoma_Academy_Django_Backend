@@ -43,13 +43,14 @@ class MCQPublicSerializer(serializers.ModelSerializer):
     module_title = serializers.CharField(source="module.title", read_only=True, default=None)
     course_title = serializers.SerializerMethodField()
     question_count = serializers.IntegerField(source="questions.count", read_only=True, default=0)
+    is_retake = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseMCQ
         fields = (
             "id", "title", "pass_score", "order", "is_active", "lesson_title",
             "module_title", "course_title", "question_count", "questions",
-            "duration_minutes", "is_duration_enabled",
+            "duration_minutes", "is_duration_enabled", "is_retake",
         )
 
     def get_questions(self, obj):
@@ -71,6 +72,12 @@ class MCQPublicSerializer(serializers.ModelSerializer):
             course = getattr(module, "course", None) if module else None
         return getattr(course, "name", None) or getattr(course, "title", None) if course else None
 
+    def get_is_retake(self, obj):
+        request = self.context.get("request")
+        if request and request.user and request.user.is_authenticated:
+            return MCQAttempt.objects.filter(user=request.user, mcq=obj).exists()
+        return False
+
 
 class StudentCQAttemptAttachmentSerializer(serializers.ModelSerializer):
     class Meta:
@@ -86,10 +93,17 @@ class StudentCourseCQQuestionSerializer(serializers.ModelSerializer):
 
 class StudentCourseCQSerializer(serializers.ModelSerializer):
     questions = StudentCourseCQQuestionSerializer(many=True, read_only=True)
+    is_retake = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseCQ
-        fields = ["id", "title", "header_text", "order", "questions", "duration_minutes", "is_duration_enabled"]
+        fields = ["id", "title", "header_text", "order", "questions", "duration_minutes", "is_duration_enabled", "is_retake"]
+
+    def get_is_retake(self, obj):
+        request = self.context.get("request")
+        if request and request.user and request.user.is_authenticated:
+            return CQAttempt.objects.filter(user=request.user, cq=obj).exists()
+        return False
 
 
 class StudentCQQuestionAnswerSerializer(serializers.ModelSerializer):

@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.content.services import get_module_access
-from apps.mcqs.models import CourseCQ, CourseMCQ
+from apps.mcqs.models import CourseCQ, CourseMCQ, CQAttempt, MCQAttempt
 from apps.mcqs.serializers import (
     MCQPublicSerializer,
     StudentCourseCQSerializer,
@@ -35,6 +35,13 @@ class ModuleDetailView(APIView):
             Module.objects.filter(course=course, is_published=True)
             .order_by("order", "id")
         )
+
+        user = request.user
+        mcq_attempts = set()
+        cq_attempts = set()
+        if user.is_authenticated:
+            mcq_attempts = set(MCQAttempt.objects.filter(user=user).values_list('mcq_id', flat=True))
+            cq_attempts = set(CQAttempt.objects.filter(user=user).values_list('cq_id', flat=True))
 
         def _build_items(module_obj):
             lessons = list(
@@ -85,21 +92,23 @@ class ModuleDetailView(APIView):
             for cq in sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id)):
                 items.append(
                     {
-                        "type": "cq",
+                        "type": "cq_exam" if cq.is_duration_enabled else "cq_practice",
                         "id": cq.id,
                         "title": cq.title,
                         "duration_minutes": cq.duration_minutes,
                         "is_duration_enabled": cq.is_duration_enabled,
+                        "is_retake": cq.id in cq_attempts,
                     }
                 )
             for mcq in sorted(mcqs_by_id.values(), key=lambda mcq: (mcq.order, -mcq.id)):
                 items.append(
                     {
-                        "type": "mcq",
+                        "type": "mcq_exam" if mcq.is_duration_enabled else "mcq_practice",
                         "id": mcq.id,
                         "title": mcq.title,
                         "duration_minutes": mcq.duration_minutes,
                         "is_duration_enabled": mcq.is_duration_enabled,
+                        "is_retake": mcq.id in mcq_attempts,
                     }
                 )
             return items
