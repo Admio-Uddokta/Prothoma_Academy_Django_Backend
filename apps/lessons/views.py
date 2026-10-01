@@ -2,6 +2,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from django.utils import timezone
 
 from apps.content.services import get_module_access
 from apps.mcqs.models import CourseCQ, CourseMCQ, CQAttempt, MCQAttempt
@@ -228,8 +229,24 @@ class ModuleContentDetailView(APIView):
             )
 
         # Opening a lesson detail is the student's latest learning activity,
-        # even before they submit lesson progress from the progress endpoint.
+        # and this endpoint treats the opened lesson as completed.
         if content_type == "lesson" and request.user.is_authenticated:
+            now = timezone.now()
+            lesson_progress, _ = LessonProgress.objects.get_or_create(
+                user=request.user,
+                lesson=content,
+            )
+            lesson_progress.progress_percent = 100
+            lesson_progress.status = ProgressStatus.COMPLETED
+            lesson_progress.last_viewed_at = now
+            if not lesson_progress.completed_at:
+                lesson_progress.completed_at = now
+            lesson_progress.save(update_fields=[
+                "progress_percent",
+                "status",
+                "last_viewed_at",
+                "completed_at",
+            ])
             recompute_course_progress(
                 request.user,
                 module.course,
@@ -261,6 +278,9 @@ class ModuleContentDetailView(APIView):
                 "message": "Content retrieved successfully",
                 "data": {
                     "type": content_type,
+                    "is_completed": (
+                        content_type == "lesson" and request.user.is_authenticated
+                    ),
                     "course": {"id": module.course_id, "name": module.course.name, "slug": module.course.slug},
                     "module": {"id": module.id, "title": module.title, "slug": module.slug},
                     "content": detail,
