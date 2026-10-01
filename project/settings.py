@@ -23,21 +23,21 @@ def _cast_debug(value):
 
 SECRET_KEY = config('SECRET_KEY', default='django-insecure-change-me')
 DEBUG = config('DEBUG', default=True, cast=_cast_debug)
-ALLOWED_HOSTS = ["lms.api.lenscafestudio.com", "*"]
+ALLOWED_HOSTS = ["api.prothomaacademy.com", "*"]
 
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://localhost:3001",
     "https://prothoma-academy.vercel.app",
-    "https://lms.prothomaacademy.com",
-    "https://lms.teacher.prothomaacademy.com",
+    "https://prothomaacademy.com",
+    "https://teacher.prothomaacademy.com",
 ]
 CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:8000",
-    "https://lms.api.prothomaacademy.com",
+    "https://api.prothomaacademy.com",
     
 ]
 
@@ -110,11 +110,22 @@ WSGI_APPLICATION = 'project.wsgi.application'
 ASGI_APPLICATION = 'project.asgi.application'
 
 
+# DATABASES = {
+#     'default': dj_database_url.config(
+#         default=f'sqlite:///{BASE_DIR / "db.sqlite3"}',
+#         conn_max_age=600,
+#     )
+# }
+
 DATABASES = {
-    'default': dj_database_url.config(
-        default=f'sqlite:///{BASE_DIR / "db.sqlite3"}',
-        conn_max_age=600,
-    )
+    "default": {
+        "ENGINE": config('ENGINE'),
+        "NAME": config('NAME'),
+        "USER": config('USER'),
+        "PASSWORD": config('PASSWORD'),
+        "HOST": config('HOST'),
+        "PORT": config('PORT'),
+    }
 }
 
 
