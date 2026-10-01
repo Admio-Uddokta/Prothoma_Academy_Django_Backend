@@ -103,8 +103,11 @@ class VerifyOTPView(APIView):
             response_data["reset_token"] = str(session.token)
         else:
             refresh = RefreshToken.for_user(user)
+            access = refresh.access_token
             response_data["refresh_token"] = str(refresh)
-            response_data["access_token"] = str(refresh.access_token)
+            response_data["access_token"] = str(access)
+            response_data["access_token_expires_at"] = timezone.now() + access.lifetime
+            response_data["expires_in"] = int(access.lifetime.total_seconds())
         return Response(response_data)
 
 
@@ -139,7 +142,20 @@ class LoginView(APIView):
             except IntegrityError:
                 pass
             refresh = RefreshToken.for_user(user)
-            return Response({"message": "Teacher login successful", "refresh_token": str(refresh), "access_token": str(refresh.access_token), "user": {"id": user.id, "email": user.email, "name": user.get_full_name(), "profile_picture": user.profile.profile_picture.url if hasattr(user, "profile") and hasattr(user.profile, "profile_picture") and user.profile.profile_picture else None}})
+            access = refresh.access_token
+            return Response({
+                "message": "Teacher login successful",
+                "refresh_token": str(refresh),
+                "access_token": str(access),
+                "access_token_expires_at": timezone.now() + access.lifetime,
+                "expires_in": int(access.lifetime.total_seconds()),
+                "user": {
+                    "id": user.id,
+                    "email": user.email,
+                    "name": user.get_full_name(),
+                    "profile_picture": user.profile.profile_picture.url if hasattr(user, "profile") and hasattr(user.profile, "profile_picture") and user.profile.profile_picture else None,
+                },
+            })
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -339,7 +355,20 @@ class FirebaseGoogleLoginView(APIView):
             pass
 
         refresh = RefreshToken.for_user(user)
-        return Response({"message": "Google login successful", "refresh_token": str(refresh), "access_token": str(refresh.access_token), "user": {"id": user.id, "email": user.email, "name": user.get_full_name(), "profile_picture": getattr(getattr(user, "profile", None), "profile_picture", None).url if getattr(getattr(user, "profile", None), "profile_picture", None) else None}})
+        access = refresh.access_token
+        return Response({
+            "message": "Google login successful",
+            "refresh_token": str(refresh),
+            "access_token": str(access),
+            "access_token_expires_at": timezone.now() + access.lifetime,
+            "expires_in": int(access.lifetime.total_seconds()),
+            "user": {
+                "id": user.id,
+                "email": user.email,
+                "name": user.get_full_name(),
+                "profile_picture": getattr(getattr(user, "profile", None), "profile_picture", None).url if getattr(getattr(user, "profile", None), "profile_picture", None) else None,
+            },
+        })
 
 
 class StudentRegisterView(APIView):
@@ -407,11 +436,14 @@ class StudentVerifyOTPView(APIView):
             return Response({"message": "OTP verified successfully.", "reset_token": str(session.token)})
 
         refresh = RefreshToken.for_user(user)
+        access = refresh.access_token
         return Response(
             {
                 "message": "OTP verified successfully.",
                 "refresh_token": str(refresh),
-                "access_token": str(refresh.access_token),
+                "access_token": str(access),
+                "access_token_expires_at": timezone.now() + access.lifetime,
+                "expires_in": int(access.lifetime.total_seconds()),
             },
             status=status.HTTP_200_OK,
         )

@@ -69,6 +69,8 @@ def _student_issue_session_login(request, user, created=False):
             "message": "Student login successful",
             "refresh_token": str(refresh),
             "access_token": str(refresh.access_token),
+            "access_token_expires_at": timezone.now() + refresh.access_token.lifetime,
+            "expires_in": int(refresh.access_token.lifetime.total_seconds()),
             "user": {
                 "id": user.id,
                 "email": user.email,
