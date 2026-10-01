@@ -29,6 +29,7 @@ from apps.content.models import (
     ModuleVideoLecture,
     PaymentInstruction,
     PaymentSubmission,
+    PaymentSubmissionStatus,
 )
 from apps.content.services import (
     create_or_update_payment_submission,
