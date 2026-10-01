@@ -273,11 +273,17 @@ class ModuleContentDetailView(APIView):
         else:
             detail = MCQPublicSerializer(content, context={"request": request}).data
 
+        response_type = content_type
+        if content_type == "cq":
+            response_type = "cq_exam" if content.is_duration_enabled else "cq_practice"
+        elif content_type == "mcq":
+            response_type = "mcq_exam" if content.is_duration_enabled else "mcq_practice"
+
         return Response(
             {
                 "message": "Content retrieved successfully",
                 "data": {
-                    "type": content_type,
+                    "type": response_type,
                     "is_completed": (
                         content_type == "lesson" and request.user.is_authenticated
                     ),

@@ -150,8 +150,8 @@ class UnauthorizedStudentCourseDetailView(APIView):
                             "type": "lesson",
                             "id": lesson.id,
                             "title": lesson.title,
-                            "slug": lesson.slug,
-                            "is_preview": lesson.is_preview,
+                            # "slug": lesson.slug,
+                            # "is_preview": lesson.is_preview,
                         }
                         for lesson in lessons
                     ]
@@ -160,14 +160,28 @@ class UnauthorizedStudentCourseDetailView(APIView):
                             "type": "video",
                             "id": video.id,
                             "title": video.title,
-                            "slug": video.slug,
+                            # "slug": video.slug,
                             "duration_seconds": video.duration_seconds,
-                            "is_preview": video.is_preview,
+                            # "is_preview": video.is_preview,
                         }
                         for video in videos
                     ]
-                    + [{"type": "cq", "id": cq.id, "title": cq.title} for cq in cqs]
-                    + [{"type": "mcq", "id": mcq.id, "title": mcq.title} for mcq in mcqs],
+                    + [
+                        {
+                            "type": "cq_exam" if cq.is_duration_enabled else "cq_practice",
+                            "id": cq.id,
+                            "title": cq.title,
+                        }
+                        for cq in cqs
+                    ]
+                    + [
+                        {
+                            "type": "mcq_exam" if mcq.is_duration_enabled else "mcq_practice",
+                            "id": mcq.id,
+                            "title": mcq.title,
+                        }
+                        for mcq in mcqs
+                    ],
                 }
             )
         return modules_data
