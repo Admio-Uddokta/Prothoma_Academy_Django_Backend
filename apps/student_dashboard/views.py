@@ -339,20 +339,6 @@ class StudentDashboardView(APIView):
         days_count = streak.current_login_streak_days
         if days_count > 7:
             days_count = days_count % 7
-        login_dates = set(
-            PointTransaction.objects.filter(
-                user=user,
-                activity_type=PointTransaction.ActivityType.DAILY_LOGIN,
-                created_at__date__gte=today - timedelta(days=6),
-            ).values_list("created_at__date", flat=True)
-        )
-        streak_days = [
-            {
-                "date": today - timedelta(days=offset),
-                "is_active": today - timedelta(days=offset) in login_dates,
-            }
-            for offset in range(6, -1, -1)
-        ]
         # The reporting week runs Saturday through Friday. Start a fresh
         # reporting window every Saturday instead of showing a rolling 7 days.
         week_start = today - timedelta(days=(today.weekday() - 5) % 7)
@@ -397,10 +383,18 @@ class StudentDashboardView(APIView):
             )
             resume = progress.last_lesson or progress.last_video_lecture
             module = resume.module if resume else None
+            lesson = (
+                progress.last_lesson
+                if progress.last_lesson and progress.last_lesson.module_id == getattr(module, "id", None)
+                else None
+            )
             continue_learning = {
                 "course_id": course.id,
                 "course_name": course.name,
                 "module_name": module.title if module else None,
+                "module_id": module.id if module else None,
+                "lesson_name": lesson.title if lesson else None,
+                "lesson_id": lesson.id if lesson else None,
                 "progress_percent": progress.progress_percent,
                 "course": course_card(course, progress),
                 "resume": (
@@ -443,7 +437,6 @@ class StudentDashboardView(APIView):
                         "current_days": streak.current_login_streak_days,
                         "longest_days": streak.longest_login_streak_days,
                         "days_count": days_count,
-                        "days": streak_days,
                     },
                     "weekly_report": weekly_report,
                     "leaderboard": {"entries": leaderboard_entries},

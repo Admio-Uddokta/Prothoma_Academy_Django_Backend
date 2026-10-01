@@ -474,7 +474,7 @@ class StudentCourseDetailView(APIView):
             for cq in cqs:
                 items.append(
                     {
-                        "type": "cq",
+                        "type": "cq_exam" if cq.is_duration_enabled else "cq_practice",
                         "cq_id": cq.id,
                         "title": cq.title,
                         "duration_minutes": cq.duration_minutes,
@@ -487,7 +487,7 @@ class StudentCourseDetailView(APIView):
             for mcq in mcqs:
                 items.append(
                     {
-                        "type": "mcq",
+                        "type": "mcq_exam" if mcq.is_duration_enabled else "mcq_practice",
                         "mcq_id": mcq.id,
                         "title": mcq.title,
                         "duration_minutes": mcq.duration_minutes,
@@ -539,7 +539,7 @@ class StudentCourseDetailView(APIView):
             if cqs:
                 cq_items = [
                     {
-                        "type": "cq",
+                        "type": "cq_exam" if cq.is_duration_enabled else "cq_practice",
                         "cq_id": cq.id,
                         "title": cq.title,
                         "duration_minutes": cq.duration_minutes,
@@ -562,7 +562,7 @@ class StudentCourseDetailView(APIView):
             if mcqs:
                 mcq_items = [
                     {
-                        "type": "mcq",
+                        "type": "mcq_exam" if mcq.is_duration_enabled else "mcq_practice",
                         "mcq_id": mcq.id,
                         "title": mcq.title,
                         "duration_minutes": mcq.duration_minutes,
