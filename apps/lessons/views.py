@@ -11,6 +11,7 @@ from apps.mcqs.serializers import (
 )
 from apps.student_dashboard.serializers import LessonResourceSerializer
 from apps.student_dashboard.models import LessonProgress, ModuleVideoProgress, ProgressStatus
+from apps.student_dashboard.services.learning import recompute_course_progress
 
 from .models import Lesson, Module, ModuleVideoLecture
 from .serializers import ModuleVideoLectureSerializer
@@ -224,6 +225,15 @@ class ModuleContentDetailView(APIView):
             return Response(
                 {"message": "Purchase this course to unlock this content."},
                 status=status.HTTP_403_FORBIDDEN,
+            )
+
+        # Opening a lesson detail is the student's latest learning activity,
+        # even before they submit lesson progress from the progress endpoint.
+        if content_type == "lesson" and request.user.is_authenticated:
+            recompute_course_progress(
+                request.user,
+                module.course,
+                last_lesson=content,
             )
 
         if content_type == "lesson":
