@@ -2,7 +2,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from django.db.models import Prefetch, Count
+from django.db.models import Prefetch, Count, Q
 
 from apps.courses.models import Course, Bundle, CourseCertificate, Category, Subcategory
 from apps.courses.serializers import (
@@ -15,7 +15,10 @@ from apps.courses.serializers import (
 )
 from apps.lessons.models import Lesson, Module, ModuleVideoLecture
 from apps.mcqs.models import CourseCQ, CourseMCQ
-from apps.student_dashboard.models import CourseProgress, ProgressStatus
+from apps.student_dashboard.models import (
+    CourseProgress, LessonProgress, ModuleVideoProgress, ProgressStatus,
+)
+from apps.mcqs.models import CQAttempt, MCQAttempt
 from apps.payments.models import (
     PaymentInstruction,
     PaymentSubmission,
@@ -394,6 +397,30 @@ class StudentCourseDetailView(APIView):
                 user=request.user, course=course
             ).first()
 
+        completed_lessons = set()
+        completed_videos = set()
+        completed_cqs = set()
+        completed_mcqs = set()
+        if request.user.is_authenticated:
+            completed_lessons = set(LessonProgress.objects.filter(
+                user=request.user, lesson__module__course=course,
+                status=ProgressStatus.COMPLETED,
+            ).values_list("lesson_id", flat=True))
+            completed_videos = set(ModuleVideoProgress.objects.filter(
+                user=request.user, video_lecture__module__course=course,
+                status=ProgressStatus.COMPLETED,
+            ).values_list("video_lecture_id", flat=True))
+            completed_cqs = set(CQAttempt.objects.filter(
+                user=request.user, cq__in=CourseCQ.objects.filter(
+                    is_active=True,
+                ).filter(Q(module__course=course) | Q(lesson__module__course=course)),
+            ).values_list("cq_id", flat=True))
+            completed_mcqs = set(MCQAttempt.objects.filter(
+                user=request.user, mcq__in=CourseMCQ.objects.filter(
+                    is_active=True,
+                ).filter(Q(module__course=course) | Q(lesson__module__course=course)),
+            ).values_list("mcq_id", flat=True))
+
         modules_data = []
         only_video_modules = []
         only_cq_modules = []
@@ -426,6 +453,7 @@ class StudentCourseDetailView(APIView):
                         "slug": lesson.slug,
                         "is_preview": lesson.is_preview,
                         "is_accessible": module_access["is_accessible"],
+                        "is_complete": lesson.id in completed_lessons,
                     }
                 )
 
@@ -439,6 +467,7 @@ class StudentCourseDetailView(APIView):
                         "duration_seconds": video.duration_seconds,
                         "is_preview": video.is_preview,
                         "is_accessible": module_access["is_accessible"],
+                        "is_complete": video.id in completed_videos,
                     }
                 )
 
@@ -451,6 +480,7 @@ class StudentCourseDetailView(APIView):
                         "duration_minutes": cq.duration_minutes,
                         "is_duration_enabled": cq.is_duration_enabled,
                         "is_accessible": module_access["is_accessible"],
+                        "is_complete": cq.id in completed_cqs,
                     }
                 )
 
@@ -463,6 +493,7 @@ class StudentCourseDetailView(APIView):
                         "duration_minutes": mcq.duration_minutes,
                         "is_duration_enabled": mcq.is_duration_enabled,
                         "is_accessible": module_access["is_accessible"],
+                        "is_complete": mcq.id in completed_mcqs,
                     }
                 )
 
@@ -491,6 +522,7 @@ class StudentCourseDetailView(APIView):
                         "duration_seconds": video.duration_seconds,
                         "is_preview": video.is_preview,
                         "is_accessible": module_access["is_accessible"],
+                        "is_complete": video.id in completed_videos,
                     }
                     for video in videos
                 ]
@@ -513,6 +545,7 @@ class StudentCourseDetailView(APIView):
                         "duration_minutes": cq.duration_minutes,
                         "is_duration_enabled": cq.is_duration_enabled,
                         "is_accessible": module_access["is_accessible"],
+                        "is_complete": cq.id in completed_cqs,
                     }
                     for cq in cqs
                 ]
@@ -535,6 +568,7 @@ class StudentCourseDetailView(APIView):
                         "duration_minutes": mcq.duration_minutes,
                         "is_duration_enabled": mcq.is_duration_enabled,
                         "is_accessible": module_access["is_accessible"],
+                        "is_complete": mcq.id in completed_mcqs,
                     }
                     for mcq in mcqs
                 ]

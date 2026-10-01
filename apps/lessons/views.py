@@ -10,6 +10,7 @@ from apps.mcqs.serializers import (
     StudentCourseCQSerializer,
 )
 from apps.student_dashboard.serializers import LessonResourceSerializer
+from apps.student_dashboard.models import LessonProgress, ModuleVideoProgress, ProgressStatus
 
 from .models import Lesson, Module, ModuleVideoLecture
 from .serializers import ModuleVideoLectureSerializer
@@ -39,9 +40,19 @@ class ModuleDetailView(APIView):
         user = request.user
         mcq_attempts = set()
         cq_attempts = set()
+        completed_lessons = set()
+        completed_videos = set()
         if user.is_authenticated:
             mcq_attempts = set(MCQAttempt.objects.filter(user=user).values_list('mcq_id', flat=True))
             cq_attempts = set(CQAttempt.objects.filter(user=user).values_list('cq_id', flat=True))
+            completed_lessons = set(LessonProgress.objects.filter(
+                user=user, status=ProgressStatus.COMPLETED,
+                lesson__module__course=course,
+            ).values_list("lesson_id", flat=True))
+            completed_videos = set(ModuleVideoProgress.objects.filter(
+                user=user, status=ProgressStatus.COMPLETED,
+                video_lecture__module__course=course,
+            ).values_list("video_lecture_id", flat=True))
 
         def _build_items(module_obj):
             lessons = list(
@@ -76,6 +87,7 @@ class ModuleDetailView(APIView):
                         "title": lesson.title,
                         "slug": lesson.slug,
                         "is_preview": lesson.is_preview,
+                        "is_complete": lesson.id in completed_lessons,
                     }
                 )
             for video in video_lectures:
@@ -87,6 +99,7 @@ class ModuleDetailView(APIView):
                         "slug": video.slug,
                         "duration_seconds": video.duration_seconds,
                         "is_preview": video.is_preview,
+                        "is_complete": video.id in completed_videos,
                     }
                 )
             for cq in sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id)):
@@ -98,6 +111,7 @@ class ModuleDetailView(APIView):
                         "duration_minutes": cq.duration_minutes,
                         "is_duration_enabled": cq.is_duration_enabled,
                         "is_retake": cq.id in cq_attempts,
+                        "is_complete": cq.id in cq_attempts,
                     }
                 )
             for mcq in sorted(mcqs_by_id.values(), key=lambda mcq: (mcq.order, -mcq.id)):
@@ -109,6 +123,7 @@ class ModuleDetailView(APIView):
                         "duration_minutes": mcq.duration_minutes,
                         "is_duration_enabled": mcq.is_duration_enabled,
                         "is_retake": mcq.id in mcq_attempts,
+                        "is_complete": mcq.id in mcq_attempts,
                     }
                 )
             return items
