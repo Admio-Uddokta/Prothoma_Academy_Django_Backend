@@ -26,7 +26,7 @@ from .models import (
     MCQAttempt,
     Subcategory,
 )
-from .services import approve_payment_submission
+from .services import approve_payment_submission, reject_payment_submission
 
 
 def tone_badge(label, tone="slate"):
@@ -539,13 +539,11 @@ def approve_submissions(modeladmin, request, queryset):
 
 @admin.action(description="Mark selected payment submissions as rejected")
 def reject_submissions(modeladmin, request, queryset):
-    updated = queryset.update(
-        status=PaymentSubmissionStatus.REJECTED,
-        reviewed_by=request.user,
-        reviewed_at=timezone.now(),
-        rejection_reason="Rejected from bulk admin action.",
-    )
-    modeladmin.message_user(request, f"{updated} payment submission(s) rejected.", level=messages.WARNING)
+    rejected = 0
+    for submission in queryset:
+        reject_payment_submission(submission, reviewed_by=request.user, rejection_reason="Rejected from bulk admin action.")
+        rejected += 1
+    modeladmin.message_user(request, f"{rejected} payment submission(s) rejected.", level=messages.WARNING)
 
 
 @admin.register(PaymentSubmission)
@@ -585,6 +583,8 @@ class PaymentSubmissionAdmin(ModelAdmin):
 
         if obj.status == PaymentSubmissionStatus.APPROVED and old_status != PaymentSubmissionStatus.APPROVED:
             approve_payment_submission(obj, reviewed_by=request.user)
+        elif obj.status == PaymentSubmissionStatus.REJECTED and old_status != PaymentSubmissionStatus.REJECTED:
+            reject_payment_submission(obj, reviewed_by=request.user, rejection_reason=obj.rejection_reason)
 
 
 @admin.register(CourseCertificate)

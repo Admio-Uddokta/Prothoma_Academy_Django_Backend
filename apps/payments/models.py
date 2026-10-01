@@ -1,5 +1,4 @@
 from decimal import Decimal
-
 from django.conf import settings
 from django.db import models
 
@@ -72,43 +71,3 @@ class PaymentSubmission(models.Model):
             models.Index(fields=["user", "status", "submitted_at"]),
             models.Index(fields=["transaction_id"]),
         ]
-
-
-class Coupon(models.Model):
-    code = models.CharField(max_length=50, unique=True)
-    discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
-    discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
-    is_active = models.BooleanField(default=True)
-    starts_at = models.DateTimeField(null=True, blank=True)
-    expires_at = models.DateTimeField(null=True, blank=True)
-    usage_limit = models.PositiveIntegerField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-
-class Order(models.Model):
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="orders")
-    coupon = models.ForeignKey(Coupon, on_delete=models.SET_NULL, null=True, blank=True, related_name="orders")
-    status = models.CharField(max_length=20, default="pending")
-    subtotal = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
-    discount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
-    total = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
-    currency = models.CharField(max_length=3, default="BDT")
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-
-class OrderItem(models.Model):
-    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="items")
-    course = models.ForeignKey("courses.Course", on_delete=models.PROTECT, null=True, blank=True, related_name="order_items")
-    bundle = models.ForeignKey("courses.Bundle", on_delete=models.PROTECT, null=True, blank=True, related_name="order_items")
-    unit_price = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
-    quantity = models.PositiveIntegerField(default=1)
-
-
-class Transaction(models.Model):
-    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="transactions")
-    gateway = models.CharField(max_length=30, default="manual")
-    transaction_id = models.CharField(max_length=255, unique=True)
-    amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
-    status = models.CharField(max_length=20, default="pending")
-    created_at = models.DateTimeField(auto_now_add=True)

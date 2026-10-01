@@ -587,6 +587,18 @@ class AdminPaymentSubmissionListView(APIView):
                 },
             )
             print(f"[DEBUG] Enrollment created/updated successfully")
+        elif new_status == PaymentSubmissionStatus.REJECTED:
+            CourseEnrollment.objects.filter(
+                user=submission.user,
+                course=submission.course,
+                status=EnrollmentStatus.PENDING,
+            ).update(status=EnrollmentStatus.REVOKED)
+        elif new_status == PaymentSubmissionStatus.PENDING:
+            CourseEnrollment.objects.filter(
+                user=submission.user,
+                course=submission.course,
+                status=EnrollmentStatus.REVOKED,
+            ).update(status=EnrollmentStatus.PENDING)
 
         serializer = AdminPaymentSubmissionSerializer(submission)
 

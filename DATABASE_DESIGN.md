@@ -14,7 +14,7 @@ Center, About.
 | `courses` | Category, Teacher, Course, Bundle, Chapter, Enrollment, Review |
 | `lessons` | Lesson (video/mcq/cq/quiz container), LessonProgress |
 | `quizzes` | Question, Choice, QuizAttempt, AttemptAnswer, CQAnswer (uploaded file) |
-| `payments` | Order, Payment, Coupon, Transaction history |
+| `payments` | Order, Payment, Transaction history |
 | `notifications` | Notification, NotificationPreference |
 | `support` | FAQ, HelpCenterArticle, SupportTicket |
 
@@ -36,7 +36,6 @@ Lesson 1───1 VideoContent (optional)
 Lesson 1───* Question (for MCQ/Quiz/CQ) 1───* Choice
 Course 1───* Review *───1 User
 Order 1───* OrderItem *───1 Course/Bundle
-Coupon 1───* Order
 ```
 
 ## 3. Why this shape (mapped to screens)
@@ -62,8 +61,7 @@ Coupon 1───* Order
   `Question` with file upload answer (CQ — Bangladeshi board-exam style
   "creative question"), `VideoContent` (url, duration).
 - **Payment / Payment History** → `Order`, `OrderItem`, `Payment`
-  (gateway, transaction_id — icon set suggests bKash/Nagad/card, BDT currency),
-  `Coupon` for discounts.
+  (gateway, transaction_id — icon set suggests bKash/Nagad/card, BDT currency).
 - **Account: Profile / Password / Payment History / Help Center** →
   `Profile` (avatar, phone, bio), password reset flow reuses `OTP`,
   `Payment` history query, `support.FAQ` / `SupportTicket`.
@@ -163,7 +161,7 @@ The following domain apps are now registered:
   course-highlight models.
 - `apps.lessons` — module, lesson, and lesson-resource models.
 - `apps.quizzes` — MCQ/CQ models and attempt models.
-- `apps.payments` — enrollment, manual payment, payment instruction, coupon,
+- `apps.payments` — enrollment, manual payment, payment instruction,
   order, order-item, and transaction models.
 - `apps.notifications` — notifications and per-user notification settings.
 - `apps.support` — FAQ, help-center articles, and scoped support tickets.

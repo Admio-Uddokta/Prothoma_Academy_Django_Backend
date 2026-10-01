@@ -49,3 +49,18 @@ def approve_payment_submission(submission, reviewed_by=None):
     submission.rejection_reason = ""
     submission.save(update_fields=["status", "reviewed_by", "reviewed_at", "rejection_reason", "updated_at"])
     return ensure_enrollment(submission.user, submission.course, granted_by=reviewed_by)
+
+
+def reject_payment_submission(submission, reviewed_by=None, rejection_reason=""):
+    submission.status = PaymentSubmissionStatus.REJECTED
+    submission.reviewed_by = reviewed_by
+    submission.reviewed_at = timezone.now()
+    submission.rejection_reason = rejection_reason
+    submission.save(update_fields=["status", "reviewed_by", "reviewed_at", "rejection_reason", "updated_at"])
+
+    CourseEnrollment.objects.filter(
+        user=submission.user,
+        course=submission.course,
+        status=EnrollmentStatus.PENDING,
+    ).update(status=EnrollmentStatus.REVOKED)
+    return submission

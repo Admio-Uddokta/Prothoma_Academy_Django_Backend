@@ -645,6 +645,20 @@ class StudentMyCoursesView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        # Auto-sync: if any pending enrollment has its latest payment submission rejected, revoke it
+        pending_records = list(
+            CourseEnrollment.objects.filter(user=request.user, status=EnrollmentStatus.PENDING).select_related("course")
+        )
+        for pe in pending_records:
+            latest_sub = (
+                PaymentSubmission.objects.filter(user=request.user, course=pe.course)
+                .order_by("-submitted_at")
+                .first()
+            )
+            if latest_sub and latest_sub.status == PaymentSubmissionStatus.REJECTED:
+                pe.status = EnrollmentStatus.REVOKED
+                pe.save(update_fields=["status", "updated_at"])
+
         enrollments = CourseEnrollment.objects.filter(
             user=request.user,
             status__in=[EnrollmentStatus.ACTIVE, EnrollmentStatus.PENDING],
@@ -780,6 +794,7 @@ class StudentPurchaseInfoView(APIView):
                     "latest_submission": {
                         "status": latest_submission.status if latest_submission else None,
                         "transaction_id": latest_submission.transaction_id if latest_submission else None,
+                        "rejection_reason": latest_submission.rejection_reason if latest_submission else "",
                     }
                     if latest_submission
                     else None,
