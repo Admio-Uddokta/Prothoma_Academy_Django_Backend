@@ -1342,10 +1342,10 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         user = self.request.user
         if user.is_staff:
-            return CQAttempt.objects.all().prefetch_related('answers', 'attachments').distinct()
+            return CQAttempt.objects.all().prefetch_related('answers__question').distinct()
         return CQAttempt.objects.filter(
             Q(cq__module__course__teacher__user=user) | Q(cq__lesson__module__course__teacher__user=user)
-        ).prefetch_related('answers', 'attachments').distinct()
+        ).prefetch_related('answers__question').distinct()
 
 class GradeCQAttemptView(APIView):
     permission_classes = [IsAuthenticated]
@@ -1381,7 +1381,7 @@ class GradeCQAttemptView(APIView):
         feedback = request.data.get('feedback', '')
         
         if score is not None:
-            attempt.score = score
+            attempt.total_marks = score
             attempt.feedback = feedback
             attempt.status = CQAttempt.StatusChoices.GRADED
             attempt.save()
