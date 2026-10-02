@@ -110,23 +110,23 @@ WSGI_APPLICATION = 'project.wsgi.application'
 ASGI_APPLICATION = 'project.asgi.application'
 
 
-DATABASES = {
-    'default': dj_database_url.config(
-        default=f'sqlite:///{BASE_DIR / "db.sqlite3"}',
-        conn_max_age=600,
-    )
-}
-
 # DATABASES = {
-#     "default": {
-#         "ENGINE": config('ENGINE'),
-#         "NAME": config('NAME'),
-#         "USER": config('USER'),
-#         "PASSWORD": config('PASSWORD'),
-#         "HOST": config('HOST'),
-#         "PORT": config('PORT'),
-#     }
+#     'default': dj_database_url.config(
+#         default=f'sqlite:///{BASE_DIR / "db.sqlite3"}',
+#         conn_max_age=600,
+#     )
 # }
+
+DATABASES = {
+    "default": {
+        "ENGINE": config('ENGINE'),
+        "NAME": config('NAME'),
+        "USER": config('USER'),
+        "PASSWORD": config('PASSWORD'),
+        "HOST": config('HOST'),
+        "PORT": config('PORT'),
+    }
+}
 
 
 # AUTH_PASSWORD_VALIDATORS = [

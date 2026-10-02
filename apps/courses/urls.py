@@ -33,7 +33,7 @@ urlpatterns = [
 
     # Course Details for authorizrd students
     path("student/courses/<str:course_slug>/details/", StudentCourseDetailView.as_view(), name="student_course_details"),
-    path("student/courses/<int:course_id>/claim-certificate/", StudentClaimCertificateView.as_view(), name="student_claim_certificate"),
+    # path("student/courses/<int:course_id>/claim-certificate/", StudentClaimCertificateView.as_view(), name="student_claim_certificate"),
 
     # Student Bundles (merged into student/courses/ and student/courses/<slug>/)
     # path("student/bundles/", StudentBundleListView.as_view(), name="student_bundle_list"),

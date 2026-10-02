@@ -8,10 +8,10 @@ from apps.mcqs.views import (
 
 app_name = "mcqs"
 
-router = DefaultRouter()
-router.register(r"student/cqs", StudentCourseCQViewSet, basename="student-cqs")
-router.register(r"my-cq-attempts", StudentMyCQAttemptsViewSet, basename="student-my-cq-attempts")
-router.register(r"my-mcq-attempts", StudentMyMCQAttemptsViewSet, basename="student-my-mcq-attempts")
+# router = DefaultRouter()
+# router.register(r"student/cqs", StudentCourseCQViewSet, basename="student-cqs")
+# router.register(r"my-cq-attempts", StudentMyCQAttemptsViewSet, basename="student-my-cq-attempts")
+# router.register(r"my-mcq-attempts", StudentMyMCQAttemptsViewSet, basename="student-my-mcq-attempts")
 
 urlpatterns = router.urls + [
     path("student/cqs/<int:cq_id>/submit/", SubmitCQAttemptView.as_view(), name="submit-cq"),
