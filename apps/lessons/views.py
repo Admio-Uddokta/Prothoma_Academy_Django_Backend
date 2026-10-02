@@ -259,6 +259,17 @@ class ModuleContentDetailView(APIView):
         practice_completed = False
         if is_practice and request.user.is_authenticated:
             practice_completed = True
+            # Create a placeholder attempt so module-details also shows is_complete.
+            if original_content_type == "mcq_practice":
+                MCQAttempt.objects.get_or_create(
+                    user=request.user, mcq=content,
+                    defaults={"score": 0, "is_retake": False},
+                )
+            elif original_content_type == "cq_practice":
+                CQAttempt.objects.get_or_create(
+                    user=request.user, cq=content,
+                    defaults={"is_retake": False},
+                )
             recompute_course_progress(request.user, module.course)
 
         if content_type == "lesson":
