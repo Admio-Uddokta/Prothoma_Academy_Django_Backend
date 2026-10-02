@@ -68,25 +68,33 @@ class CourseCQ(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     duration_minutes = models.PositiveIntegerField(default=0)
     is_duration_enabled = models.BooleanField(default=False)
-    is_submitted = models.BooleanField(default=False)
 
     class Meta:
         db_table = "content_coursecq"
         ordering = ["order", "-created_at"]
         indexes = [models.Index(fields=["lesson", "is_active"]), models.Index(fields=["module", "is_active"])]
 
+    def __str__(self):
+        source = self.lesson.title if self.lesson_id else self.module.title if self.module_id else "CQ"
+        return f"{source} - {self.title}"
+
 
 class CourseCQQuestion(models.Model):
     cq = models.ForeignKey(CourseCQ, on_delete=models.CASCADE, related_name="questions")
     question = models.TextField()
-    answer = models.TextField(blank=True, null=True)
-    submitted_answer_file = models.FileField(upload_to="cq_answers/", blank=True, null=True)
     order = models.PositiveIntegerField(default=0)
+    marks = models.PositiveSmallIntegerField(default=1)
     image = models.ImageField(upload_to="cq_questions/", blank=True, null=True)
+    # Teacher's model answer (text + optional attachment)
+    answer_text = models.TextField(blank=True, default="")
+    answer_attachment = models.FileField(upload_to="cq_answers/", blank=True, null=True)
 
     class Meta:
         db_table = "content_coursecqquestion"
         ordering = ["order", "id"]
+
+    def __str__(self):
+        return f"Q{self.order} - {self.cq.title}"
 
 
 class CQAttempt(models.Model):
@@ -96,9 +104,7 @@ class CQAttempt(models.Model):
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="cq_attempts")
     cq = models.ForeignKey(CourseCQ, on_delete=models.CASCADE, related_name="attempts")
-    submitted_answer = models.TextField(blank=True, default="")
-    submitted_file = models.FileField(upload_to="cq_attachments/", blank=True, null=True)
-    score = models.PositiveSmallIntegerField(blank=True, null=True, validators=[MinValueValidator(0), MaxValueValidator(100)])
+    total_marks = models.PositiveSmallIntegerField(default=0)
     feedback = models.TextField(blank=True, default="")
     status = models.CharField(max_length=15, choices=StatusChoices.choices, default=StatusChoices.PENDING)
     submitted_at = models.DateTimeField(auto_now_add=True)
@@ -109,25 +115,30 @@ class CQAttempt(models.Model):
         ordering = ["-submitted_at"]
         indexes = [models.Index(fields=["user", "submitted_at"])]
 
+    def __str__(self):
+        return f"{self.user} - {self.cq.title}"
 
-class CQAttemptAttachment(models.Model):
-    attempt = models.ForeignKey(CQAttempt, on_delete=models.CASCADE, related_name="attachments")
-    question = models.ForeignKey(CourseCQQuestion, on_delete=models.CASCADE, null=True, blank=True, related_name="attachments")
-    file = models.FileField(upload_to="cq_attachments/")
-    uploaded_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        db_table = "content_cqattemptattachment"
-        app_label = "content"
+    def calculate_total_marks(self):
+        """Sum marks from all graded question answers and save."""
+        self.total_marks = self.answers.aggregate(
+            total=models.Sum("marks_obtained")
+        )["total"] or 0
+        self.save(update_fields=["total_marks"])
 
 
 class CQQuestionAnswer(models.Model):
     attempt = models.ForeignKey(CQAttempt, on_delete=models.CASCADE, related_name="answers")
     question = models.ForeignKey(CourseCQQuestion, on_delete=models.CASCADE, related_name="submitted_answers")
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="cq_question_answers")
-    submitted_answer = models.TextField(blank=True, default="")
+    # Student's answer (text + optional attachment)
+    submitted_text = models.TextField(blank=True, default="")
+    submitted_file = models.FileField(upload_to="cq_attachments/", blank=True, null=True)
+    # Teacher grading per question
+    marks_obtained = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         db_table = "content_cqquestionanswer"
-        app_label = "content"
         ordering = ["question__order", "id"]
+        unique_together = [("attempt", "question")]
+
+    def __str__(self):
+        return f"{self.attempt.user} - Q{self.question.order}"

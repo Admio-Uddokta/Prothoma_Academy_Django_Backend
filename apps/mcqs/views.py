@@ -1,5 +1,3 @@
-import json
-
 from django.db import models, transaction
 from rest_framework import status, viewsets
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -10,7 +8,7 @@ from rest_framework.views import APIView
 from apps.content.services import get_module_access, has_course_access
 from apps.lessons.models import Module
 from apps.mcqs.models import (
-    CQAttempt, CQAttemptAttachment, CQQuestionAnswer, CourseCQ, CourseMCQ, MCQAttempt,
+    CQAttempt, CQQuestionAnswer, CourseCQ, CourseMCQ, MCQAttempt,
 )
 from apps.mcqs.serializers import (
     MCQPublicSerializer, StudentCQAttemptSerializer, StudentCourseCQSerializer,
@@ -167,6 +165,11 @@ class SubmitCQAttemptView(APIView):
             cq = CourseCQ.objects.get(pk=cq_id, is_active=True)
         except CourseCQ.DoesNotExist:
             return Response({"error": "CQ not found"}, status=status.HTTP_404_NOT_FOUND)
+
+        valid_questions = {q.id: q for q in cq.questions.all()}
+        if not valid_questions:
+            return Response({"error": "This CQ has no questions"}, status=status.HTTP_400_BAD_REQUEST)
+
         with transaction.atomic():
             first_attempt = (
                 CQAttempt.objects.select_for_update()
@@ -175,49 +178,34 @@ class SubmitCQAttemptView(APIView):
                 .first()
             )
             is_retake = first_attempt is not None
+
             attempt = CQAttempt.objects.create(
                 user=request.user,
                 cq=cq,
-                submitted_answer=request.data.get("submitted_answer", ""),
-                submitted_file=request.FILES.get("submitted_file", None),
-                # CQ is graded later; a retake must not overwrite the first
-                # attempt's grade, which stays on the first record.
-                score=first_attempt.score if first_attempt else None,
                 is_retake=is_retake,
             )
-        raw_answers = request.data.get("answers")
-        answers_dict = {}
-        if raw_answers:
-            if isinstance(raw_answers, str):
-                try:
-                    answers_dict = json.loads(raw_answers)
-                except Exception:
-                    pass
-            elif isinstance(raw_answers, dict):
-                answers_dict = raw_answers
-        for key, value in request.data.items():
-            if key.startswith("answer_"):
-                try:
-                    answers_dict[int(key.split("_", 1)[1])] = value
-                except ValueError:
-                    pass
-        valid_questions = {question.id: question for question in cq.questions.all()}
-        for question_id, answer in answers_dict.items():
-            try:
-                question_id = int(question_id)
-            except ValueError:
-                continue
-            if question_id in valid_questions:
-                CQQuestionAnswer.objects.create(attempt=attempt, question=valid_questions[question_id], user=request.user, submitted_answer=answer)
-        for key in request.FILES:
-            question = None
-            if key.startswith("files_") or key.startswith("file_"):
-                try:
-                    question = valid_questions.get(int(key.split("_", 1)[1]))
-                except ValueError:
-                    pass
-            for file_obj in request.FILES.getlist(key):
-                CQAttemptAttachment.objects.create(attempt=attempt, question=question, file=file_obj)
+
+            # Collect per-question answers (text + file)
+            # Expected form-data keys: answer_text_{question_id}, file_{question_id}
+            answers_to_create = []
+            for qid, question in valid_questions.items():
+                answer_text = request.data.get(f"answer_text_{qid}", "")
+                answer_file = request.FILES.get(f"file_{qid}", None)
+
+                # Only create answer if student provided text or file
+                if answer_text or answer_file:
+                    answers_to_create.append(
+                        CQQuestionAnswer(
+                            attempt=attempt,
+                            question=question,
+                            submitted_text=answer_text,
+                            submitted_file=answer_file,
+                        )
+                    )
+
+            if answers_to_create:
+                CQQuestionAnswer.objects.bulk_create(answers_to_create)
+
         record_learning_activity(
             request.user,
             cqs_submitted=1,
@@ -230,7 +218,11 @@ class SubmitCQAttemptView(APIView):
         course = _get_cq_course(cq)
         if course:
             recompute_course_progress(request.user, course)
-        return Response(StudentCQAttemptSerializer(attempt).data, status=status.HTTP_201_CREATED)
+
+        return Response(
+            StudentCQAttemptSerializer(attempt, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class StudentMyCQAttemptsViewSet(viewsets.ReadOnlyModelViewSet):
@@ -238,7 +230,7 @@ class StudentMyCQAttemptsViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return CQAttempt.objects.filter(user=self.request.user).prefetch_related("answers", "attachments")
+        return CQAttempt.objects.filter(user=self.request.user).prefetch_related("answers")
 
 
 class StudentMyMCQAttemptsViewSet(viewsets.ReadOnlyModelViewSet):

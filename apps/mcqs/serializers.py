@@ -2,7 +2,6 @@ from rest_framework import serializers
 
 from apps.mcqs.models import (
     CQAttempt,
-    CQAttemptAttachment,
     CQQuestionAnswer,
     CourseCQ,
     CourseCQQuestion,
@@ -79,16 +78,10 @@ class MCQPublicSerializer(serializers.ModelSerializer):
         return False
 
 
-class StudentCQAttemptAttachmentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = CQAttemptAttachment
-        fields = ["id", "question", "file", "uploaded_at"]
-
-
 class StudentCourseCQQuestionSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseCQQuestion
-        fields = ["id", "question", "order", "image"]
+        fields = ["id", "question", "order", "marks", "image"]
 
 
 class StudentCourseCQSerializer(serializers.ModelSerializer):
@@ -107,19 +100,26 @@ class StudentCourseCQSerializer(serializers.ModelSerializer):
 
 
 class StudentCQQuestionAnswerSerializer(serializers.ModelSerializer):
+    submitted_file = serializers.SerializerMethodField()
+
     class Meta:
         model = CQQuestionAnswer
-        fields = ["id", "question", "user", "submitted_answer"]
+        fields = ["id", "question", "submitted_text", "submitted_file", "marks_obtained"]
+
+    def get_submitted_file(self, obj):
+        request = self.context.get("request")
+        if obj.submitted_file and request:
+            return request.build_absolute_uri(obj.submitted_file.url)
+        return None
 
 
 class StudentCQAttemptSerializer(serializers.ModelSerializer):
     answers = StudentCQQuestionAnswerSerializer(many=True, read_only=True)
-    attachments = StudentCQAttemptAttachmentSerializer(many=True, read_only=True)
 
     class Meta:
         model = CQAttempt
-        fields = ["id", "cq", "score", "feedback", "status", "is_retake", "submitted_at", "answers", "attachments"]
-        read_only_fields = ["score", "feedback", "status", "submitted_at"]
+        fields = ["id", "cq", "total_marks", "feedback", "status", "is_retake", "submitted_at", "answers"]
+        read_only_fields = ["total_marks", "feedback", "status", "submitted_at"]
 
 
 class StudentMCQAttemptSerializer(serializers.ModelSerializer):
@@ -127,3 +127,4 @@ class StudentMCQAttemptSerializer(serializers.ModelSerializer):
         model = MCQAttempt
         fields = ["id", "mcq", "score", "is_retake", "submitted_at"]
         read_only_fields = ["score", "submitted_at"]
+

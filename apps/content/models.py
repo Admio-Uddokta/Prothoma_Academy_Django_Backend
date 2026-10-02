@@ -23,7 +23,6 @@ from apps.payments.models import (
 )
 from apps.mcqs.models import (
     CQAttempt,
-    CQAttemptAttachment,
     CQQuestionAnswer,
     CourseCQ,
     CourseCQQuestion,

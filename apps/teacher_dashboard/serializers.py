@@ -815,17 +815,12 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
         return instance
 
 
-from apps.mcqs.models import CourseCQ, CourseCQQuestion, CQAttempt, CQAttemptAttachment, CQQuestionAnswer
-
-class CQAttemptAttachmentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = CQAttemptAttachment
-        fields = ['id', 'question', 'file', 'uploaded_at']
+from apps.mcqs.models import CourseCQ, CourseCQQuestion, CQAttempt, CQQuestionAnswer
 
 class CourseCQQuestionSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseCQQuestion
-        fields = ['id', 'cq', 'question', 'order', 'image']
+        fields = ['id', 'cq', 'question', 'order', 'marks', 'image', 'answer_text', 'answer_attachment']
 
 class CourseCQSerializer(serializers.ModelSerializer):
     questions = CourseCQQuestionSerializer(many=True, read_only=True)
@@ -866,15 +861,14 @@ class CQQuestionAnswerSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CQQuestionAnswer
-        fields = ['id', 'question', 'question_text', 'question_order', 'user', 'submitted_answer']
+        fields = ['id', 'question', 'question_text', 'question_order', 'submitted_text', 'submitted_file', 'marks_obtained']
 
 class CQAttemptSerializer(serializers.ModelSerializer):
     answers = CQQuestionAnswerSerializer(many=True, read_only=True)
-    attachments = CQAttemptAttachmentSerializer(many=True, read_only=True)
     user_email = serializers.CharField(source='user.email', read_only=True)
     cq_title = serializers.CharField(source='cq.title', read_only=True)
     
     class Meta:
         model = CQAttempt
-        fields = ['id', 'user', 'user_email', 'cq', 'cq_title', 'submitted_answer', 'score', 'feedback', 'status', 'is_retake', 'submitted_at', 'answers', 'attachments']
-        read_only_fields = ['user', 'cq', 'submitted_answer', 'submitted_at', 'answers', 'attachments']
+        fields = ['id', 'user', 'user_email', 'cq', 'cq_title', 'total_marks', 'feedback', 'status', 'is_retake', 'submitted_at', 'answers']
+        read_only_fields = ['user', 'cq', 'submitted_at', 'answers']
