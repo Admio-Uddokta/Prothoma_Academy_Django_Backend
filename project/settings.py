@@ -110,34 +110,23 @@ WSGI_APPLICATION = 'project.wsgi.application'
 ASGI_APPLICATION = 'project.asgi.application'
 
 
-DATABASE_URL = config('DATABASE_URL', default=None)
+# DATABASES = {
+#     'default': dj_database_url.config(
+#         default=f'sqlite:///{BASE_DIR / "db.sqlite3"}',
+#         conn_max_age=600,
+#     )
+# }
 
-if DATABASE_URL:
-    DATABASES = {
-        'default': dj_database_url.parse(DATABASE_URL, conn_max_age=600)
+DATABASES = {
+    "default": {
+        "ENGINE": config('DB_ENGINE'),
+        "NAME": config('DB_NAME'),
+        "USER": config('DB_USER'),
+        "PASSWORD": config('DB_PASSWORD'),
+        "HOST": config('DB_HOST'),
+        "PORT": config('DB_PORT'),
     }
-else:
-    # Read values from .env file repository to prevent Linux OS environment collisions (e.g. $USER='root')
-    _db_user_env = config('DB_USER', default=None)
-    _repo_data = getattr(getattr(getattr(config, 'config', None), 'repository', None), 'data', {})
-    _env_user = _repo_data.get('DB_USER') or _repo_data.get('USER')
-    _env_host = _repo_data.get('DB_HOST') or _repo_data.get('HOST')
-    _env_name = _repo_data.get('DB_NAME') or _repo_data.get('NAME')
-    _env_engine = _repo_data.get('DB_ENGINE') or _repo_data.get('ENGINE')
-    _env_password = _repo_data.get('DB_PASSWORD') or _repo_data.get('PASSWORD')
-    _env_port = _repo_data.get('DB_PORT') or _repo_data.get('PORT')
-
-    DATABASES = {
-        "default": {
-            "ENGINE": config('DB_ENGINE', default=_env_engine or 'django.db.backends.postgresql'),
-            "NAME": config('DB_NAME', default=_env_name or 'prothoma_db'),
-            "USER": _db_user_env or _env_user or 'prothoma_user',
-            "PASSWORD": config('DB_PASSWORD', default=_env_password or ''),
-            "HOST": config('DB_HOST', default=_env_host or '127.0.0.1'),
-            "PORT": config('DB_PORT', default=_env_port or '5432'),
-        }
-    }
-
+}
 
 
 # AUTH_PASSWORD_VALIDATORS = [
