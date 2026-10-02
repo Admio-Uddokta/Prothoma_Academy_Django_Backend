@@ -13,7 +13,7 @@ app_name = "mcqs"
 # router.register(r"my-cq-attempts", StudentMyCQAttemptsViewSet, basename="student-my-cq-attempts")
 # router.register(r"my-mcq-attempts", StudentMyMCQAttemptsViewSet, basename="student-my-mcq-attempts")
 
-urlpatterns = router.urls + [
+urlpatterns =[
     path("student/cqs/<int:cq_id>/submit/", SubmitCQAttemptView.as_view(), name="submit-cq"),
     # path("student/cqs/", StudentCQListView.as_view(), name="student_cq_list"),
     # path("student/mcqs/", StudentMCQListView.as_view(), name="student_mcq_list"),
