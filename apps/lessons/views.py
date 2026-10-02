@@ -174,9 +174,11 @@ class ModuleContentDetailView(APIView):
     # permission_classes = [IsAuthenticated]
 
     def get(self, request, content_type, content_id):
-        content_type = content_type.lower()
+        original_content_type = content_type.lower()
+        content_type = original_content_type
         
         # Normalize exam/practice types to base types
+        is_practice = original_content_type in {"cq_practice", "mcq_practice"}
         if content_type in {"cq_exam", "cq_practice"}:
             content_type = "cq"
         elif content_type in {"mcq_exam", "mcq_practice"}:
@@ -253,6 +255,12 @@ class ModuleContentDetailView(APIView):
                 last_lesson=content,
             )
 
+        # Practice CQ/MCQ: opening (fetching data) counts as completed.
+        practice_completed = False
+        if is_practice and request.user.is_authenticated:
+            practice_completed = True
+            recompute_course_progress(request.user, module.course)
+
         if content_type == "lesson":
             detail = {
                 "id": content.id,
@@ -285,7 +293,8 @@ class ModuleContentDetailView(APIView):
                 "data": {
                     "type": response_type,
                     "is_completed": (
-                        content_type == "lesson" and request.user.is_authenticated
+                        (content_type == "lesson" and request.user.is_authenticated)
+                        or practice_completed
                     ),
                     "course": {"id": module.course_id, "name": module.course.name, "slug": module.course.slug},
                     "module": {"id": module.id, "title": module.title, "slug": module.slug},
