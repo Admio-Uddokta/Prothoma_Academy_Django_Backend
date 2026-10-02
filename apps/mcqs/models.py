@@ -118,6 +118,14 @@ class CQAttempt(models.Model):
     def __str__(self):
         return f"{self.user} - {self.cq.title}"
 
+    @property
+    def score(self):
+        return self.total_marks
+
+    @score.setter
+    def score(self, value):
+        self.total_marks = value
+
     def calculate_total_marks(self):
         """Sum marks from all graded question answers and save."""
         self.total_marks = self.answers.aggregate(

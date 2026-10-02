@@ -277,8 +277,8 @@ class StudentDashboardView(APIView):
         )
         scores.extend(
             CQAttempt.objects.filter(
-                user=user, is_retake=False, score__isnull=False
-            ).values_list("score", flat=True)
+                user=user, is_retake=False, status=CQAttempt.StatusChoices.GRADED
+            ).values_list("total_marks", flat=True)
         )
         average_score = round(sum(scores) / len(scores), 2) if scores else 0
         total_points = PointTransaction.objects.filter(user=user).aggregate(
