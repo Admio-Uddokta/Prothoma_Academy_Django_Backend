@@ -21,12 +21,6 @@ class CategorySerializer(serializers.ModelSerializer):
         model = Category
         fields = ("id", "name", "slug", "subcategories")
 
-class SubCategorySerializer(serializers.ModelSerializer):
-    category = CategorySimpleSerializer(read_only=True)
-    class Meta:
-        model = Subcategory
-        fields = ("id", "name", "slug", "category")
-
 
 class CourseHighlightSerializer(serializers.ModelSerializer):
     class Meta:

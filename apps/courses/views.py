@@ -11,7 +11,6 @@ from apps.courses.serializers import (
     StudentBundleSerializer,
     CategorySimpleSerializer,
     CategorySerializer,
-    SubCategorySerializer,
 )
 from apps.lessons.models import Lesson, Module, ModuleVideoLecture
 from apps.mcqs.models import CourseCQ, CourseMCQ
@@ -46,17 +45,6 @@ class StudentCategorySubCategoryListView(APIView):
             status=status.HTTP_200_OK,
         )
 
-# class StudentSubCategoryListView(APIView):
-#     def get(self, request):
-#         subcategories = (
-#             Subcategory.objects.all()
-#             .prefetch_related("courses")
-#             .order_by("name")
-#         )
-#         return Response(
-#             {"message": "Subcategories retrieved successfully", "data": SubCategorySerializer(subcategories, many=True).data},
-#             status=status.HTTP_200_OK,
-        # )
 
 class StudentCourseListView(APIView):
     def get(self, request):
@@ -706,49 +694,6 @@ class StudentMyCoursesView(APIView):
         )
 
 
-# class StudentEnrollView(APIView):
-#     permission_classes = [IsAuthenticated]
-
-#     def post(self, request, course_slug):
-#         course = Course.objects.filter(slug=course_slug, is_published=True).first()
-#         if not course:
-#             return Response(
-#                 {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
-#             )
-
-#         if course.is_free:
-#             ensure_enrollment(request.user, course)
-#             return Response(
-#                 {
-#                     "message": f'"{course.name}" is now added to your account (free course).',
-#                     "data": {"status": "active", "has_access": True},
-#                 },
-#                 status=status.HTTP_200_OK,
-#             )
-
-#         if has_course_access(request.user, course):
-#             return Response(
-#                 {"message": f'You already have access to "{course.name}".'},
-#                 status=status.HTTP_200_OK,
-#             )
-
-#         submission = create_or_update_payment_submission(
-#             user=request.user,
-#             course=course,
-#             payment_method=request.data.get("payment_method") or "other",
-#             transaction_id=request.data.get("transaction_id") or "",
-#             bkash_phone_number=request.data.get("bkash_phone_number") or "",
-#             note=request.data.get("note") or "",
-#         )
-#         return Response(
-#             {
-#                 "message": "Payment details submitted. Access will be granted after admin approval.",
-#                 "data": {"status": "pending", "has_access": False, "submission_id": submission.id},
-#             },
-#             status=status.HTTP_200_OK,
-#         )
-
-
 class StudentPurchaseInfoView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -803,84 +748,3 @@ class StudentPurchaseInfoView(APIView):
             status=status.HTTP_200_OK,
         )
 
-
-
-
-class StudentClaimCertificateView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, course_id):
-        course = Course.objects.filter(id=course_id).first()
-        if not course:
-            return Response(
-                {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
-            )
-
-        if not has_course_access(request.user, course):
-            return Response(
-                {"message": "You do not have access to this course."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        if not course.modules.exists():
-            return Response(
-                {"message": "No modules are available for this course yet."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if not CourseProgress.objects.filter(
-            user=request.user,
-            course=course,
-            status=ProgressStatus.COMPLETED,
-        ).exists():
-            return Response(
-                {"message": "Complete all course learning items before claiming the certificate."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        certificate, created = CourseCertificate.objects.get_or_create(
-            user=request.user,
-            course=course,
-            defaults={"certificate_code": _generate_certificate_code()},
-        )
-        message = (
-            f"Certificate issued successfully: {certificate.certificate_code}"
-            if created
-            else f"Certificate already issued: {certificate.certificate_code}"
-        )
-        return Response(
-            {
-                "message": message,
-                "data": CertificateSerializer(certificate).data,
-            },
-            status=status.HTTP_200_OK,
-        )
-
-
-# class StudentBundleListView(APIView):
-#     def get(self, request):
-#         bundles = Bundle.objects.filter(is_published=True).prefetch_related("courses").order_by("-created_at")
-#         serializer = StudentBundleSerializer(bundles, many=True, context={"request": request})
-#         return Response(
-#             {"message": "Bundles retrieved successfully", "data": serializer.data},
-#             status=status.HTTP_200_OK,
-#         )
-
-
-# class StudentBundleDetailView(APIView):
-#     def get(self, request, bundle_slug):
-#         bundle = Bundle.objects.filter(slug=bundle_slug, is_published=True).prefetch_related("courses").first()
-#         if not bundle:
-#             return Response(
-#                 {"message": "Bundle not found."}, status=status.HTTP_404_NOT_FOUND
-#             )
-#         serializer = StudentBundleSerializer(bundle, context={"request": request})
-#         return Response(
-#             {"message": "Bundle detail retrieved successfully", "data": serializer.data},
-#             status=status.HTTP_200_OK,
-#         )
-
-
-# def _generate_certificate_code():
-#     import uuid
-#     return f"CERT-{uuid.uuid4().hex[:12].upper()}"

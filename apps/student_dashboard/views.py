@@ -13,9 +13,7 @@ from apps.authentication.models import User, UserRole, UserStreak
 from apps.student_dashboard.serializers import (
     CourseListSerializer,
     CertificateSerializer,
-    LessonResourceSerializer,
 )
-from apps.mcqs.serializers import MCQPublicSerializer, StudentCourseCQSerializer
 from apps.mcqs.models import CQAttempt, MCQAttempt
 from apps.content.models import (
     Course,
@@ -23,8 +21,6 @@ from apps.content.models import (
     CourseEnrollment,
     EnrollmentStatus,
     Lesson,
-    LessonResource,
-    LessonResourceType,
     Module,
     ModuleVideoLecture,
     PaymentInstruction,
@@ -55,23 +51,6 @@ BENGALI_WEEKDAYS = (
     "শনিবার",
     "রবিবার",
 )
-
-
-def _nav_href(item_type, item_id):
-    if item_type == "lesson":
-        return f"/lessons/{item_id}"
-    if item_type == "mcq":
-        return f"/mcqs/{item_id}"
-    if item_type == "cq":
-        return f"/cq?cq_id={item_id}"
-    return "#"
-
-
-def _nav_accessible(request, course, linked_lesson=None, linked_module=None):
-    module = linked_module or (getattr(linked_lesson, "module", None) if linked_lesson else None)
-    if module is None:
-        return has_course_access(request.user, course)
-    return get_module_access(request.user, module)["is_accessible"]
 
 
 # ---------------------------------------------------------------------------
@@ -495,231 +474,9 @@ class StudentMyCoursesView(APIView):
         )
 
 
-class StudentLessonDetailView(APIView):
-    def get(self, request, lesson_id):
-        lesson = (
-            Lesson.objects.filter(id=lesson_id, is_published=True)
-            .select_related("module__course__subcategory__category")
-            .prefetch_related(
-                "resources",
-                "mcqs",
-                "cqs",
-            )
-            .first()
-        )
-        if not lesson:
-            return Response(
-                {"message": "Lesson not found."}, status=status.HTTP_404_NOT_FOUND
-            )
-
-        course = lesson.module.course
-        module_access = get_module_access(request.user, lesson.module)
-        has_access = module_access["is_accessible"]
-        if not has_access:
-            response_status = (
-                status.HTTP_401_UNAUTHORIZED
-                if module_access["requires_login"]
-                else status.HTTP_403_FORBIDDEN
-            )
-            return Response(
-                {
-                    "message": (
-                        "Please log in to access this lesson."
-                        if module_access["requires_login"]
-                        else "Purchase this course to unlock this lesson."
-                    ),
-                    "data": {
-                        "module_id": lesson.module_id,
-                        "is_accessible": False,
-                        **module_access,
-                    },
-                },
-                status=response_status,
-            )
-
-        module_lessons = list(
-            Lesson.objects.filter(module=lesson.module, is_published=True).order_by(
-                "order", "created_at"
-            )
-        )
-        navigation = [
-            {
-                "key": f"lesson-{sibling.id}",
-                "id": sibling.id,
-                "kind": "lesson",
-                "title": sibling.title,
-                "slug": sibling.slug,
-                "href": _nav_href("lesson", sibling.id),
-                "is_current": sibling.id == lesson.id,
-                "is_accessible": _nav_accessible(request, course, sibling),
-            }
-            for sibling in module_lessons
-        ]
-
-        for sibling in module_lessons:
-            sibling_mcqs = sibling.mcqs.filter(is_active=True).order_by("order", "created_at")
-            for mcq in sibling_mcqs:
-                navigation.append(
-                    {
-                        "key": f"mcq-{mcq.id}",
-                        "id": mcq.id,
-                        "kind": "mcq",
-                        "title": mcq.title,
-                        "slug": None,
-                        "href": _nav_href("mcq", mcq.id),
-                        "is_current": False,
-                        "is_accessible": _nav_accessible(request, course, sibling),
-                    }
-                )
-
-            sibling_cqs = sibling.cqs.filter(is_active=True).order_by("order", "created_at")
-            for cq in sibling_cqs:
-                navigation.append(
-                    {
-                        "key": f"cq-{cq.id}",
-                        "id": cq.id,
-                        "kind": "cq",
-                        "title": cq.title,
-                        "slug": None,
-                        "href": _nav_href("cq", cq.id),
-                        "is_current": False,
-                        "is_accessible": _nav_accessible(request, course, sibling),
-                    }
-                )
-
-        module_mcqs = lesson.module.course_mcqs.filter(
-            is_active=True, lesson__isnull=True
-        ).order_by("order", "created_at")
-        for mcq in module_mcqs:
-            navigation.append(
-                {
-                    "key": f"mcq-{mcq.id}",
-                    "id": mcq.id,
-                    "kind": "mcq",
-                    "title": mcq.title,
-                    "slug": None,
-                    "href": _nav_href("mcq", mcq.id),
-                    "is_current": False,
-                    "is_accessible": _nav_accessible(request, course, linked_module=lesson.module),
-                }
-            )
-
-        module_cqs = lesson.module.cqs.filter(is_active=True, lesson__isnull=True).order_by(
-            "order", "created_at"
-        )
-        for cq in module_cqs:
-            navigation.append(
-                {
-                    "key": f"cq-{cq.id}",
-                    "id": cq.id,
-                    "kind": "cq",
-                    "title": cq.title,
-                    "slug": None,
-                    "href": _nav_href("cq", cq.id),
-                    "is_current": False,
-                    "is_accessible": _nav_accessible(request, course, linked_module=lesson.module),
-                }
-            )
-
-        resources = LessonResourceSerializer(
-            lesson.resources.filter(is_published=True).order_by("order", "created_at"),
-            many=True,
-            context={"request": request},
-        ).data
-
-        mcqs = MCQPublicSerializer(
-            lesson.mcqs.filter(is_active=True).prefetch_related("questions"),
-            many=True,
-            context={"request": request},
-        ).data
-
-        cqs = StudentCourseCQSerializer(
-            lesson.cqs.filter(is_active=True).prefetch_related("questions"),
-            many=True,
-            context={"request": request},
-        ).data
-
-        return Response(
-            {
-                "message": "Lesson retrieved successfully",
-                "data": {
-                    "lesson": {
-                        "id": lesson.id,
-                        "title": lesson.title,
-                        "slug": lesson.slug,
-                        "description": lesson.description,
-                        "body_content": lesson.body_content,
-                        "is_preview": lesson.is_preview,
-                    },
-                    "course": {
-                        "id": course.id,
-                        "name": course.name,
-                        "slug": course.slug,
-                    },
-                    "module": {
-                        "id": lesson.module.id,
-                        "title": lesson.module.title,
-                        "slug": lesson.module.slug,
-                    },
-                    "has_access": has_access,
-                    "resources": resources,
-                    "mcqs": mcqs,
-                    "cqs": cqs,
-                    "navigation": navigation,
-                },
-            },
-            status=status.HTTP_200_OK,
-        )
-
-
-
-
 # ---------------------------------------------------------------------------
 # Enrollment / payment / certificates
 # ---------------------------------------------------------------------------
-class StudentEnrollView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, course_slug):
-        course = Course.objects.filter(slug=course_slug, is_published=True).first()
-        if not course:
-            return Response(
-                {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
-            )
-
-        if course.is_free:
-            ensure_enrollment(request.user, course)
-            return Response(
-                {
-                    "message": f'"{course.name}" is now added to your account (free course).',
-                    "data": {"status": "active", "has_access": True},
-                },
-                status=status.HTTP_200_OK,
-            )
-
-        if has_course_access(request.user, course):
-            return Response(
-                {"message": f'You already have access to "{course.name}".'},
-                status=status.HTTP_200_OK,
-            )
-
-        submission = create_or_update_payment_submission(
-            user=request.user,
-            course=course,
-            payment_method=request.data.get("payment_method") or "other",
-            transaction_id=request.data.get("transaction_id") or "",
-            bkash_phone_number=request.data.get("bkash_phone_number") or "",
-            note=request.data.get("note") or "",
-        )
-        return Response(
-            {
-                "message": "Payment details submitted. Access will be granted after admin approval.",
-                "data": {"status": "pending", "has_access": False, "submission_id": submission.id},
-            },
-            status=status.HTTP_200_OK,
-        )
-
-
 class StudentPurchaseInfoView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -824,49 +581,3 @@ class StudentSubmitPaymentView(APIView):
             status=status.HTTP_200_OK,
         )
 
-
-class StudentClaimCertificateView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request, course_id):
-        course = Course.objects.filter(id=course_id).first()
-        if not course:
-            return Response(
-                {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
-            )
-
-        if not has_course_access(request.user, course):
-            return Response(
-                {"message": "You do not have access to this course."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        if not course.modules.exists():
-            return Response(
-                {"message": "No modules are available for this course yet."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        certificate, created = CourseCertificate.objects.get_or_create(
-            user=request.user,
-            course=course,
-            defaults={"certificate_code": _generate_certificate_code()},
-        )
-        message = (
-            f"Certificate issued successfully: {certificate.certificate_code}"
-            if created
-            else f"Certificate already issued: {certificate.certificate_code}"
-        )
-        return Response(
-            {
-                "message": message,
-                "data": CertificateSerializer(certificate).data,
-            },
-            status=status.HTTP_200_OK,
-        )
-
-
-def _generate_certificate_code():
-    import uuid
-
-    return f"CERT-{uuid.uuid4().hex[:12].upper()}"
