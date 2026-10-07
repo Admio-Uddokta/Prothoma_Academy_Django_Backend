@@ -1,28 +1,9 @@
-from django.db import transaction
-from django.utils.text import slugify
 from rest_framework import serializers
 
 from apps.content.models import (
-    Category,
-    Course,
+    CourseCertificate,
     Lesson,
     LessonResource,
-    LessonResourceType,
-    Module,
-    Subcategory,
-    CourseCertificate,
-    CourseEnrollment,
-)
-
-# ---------------------------------------------------------------------------
-# Course / content serializers - now imported from apps.courses.serializers
-# ---------------------------------------------------------------------------
-from apps.courses.serializers import (
-    CategorySimpleSerializer,
-    SubcategorySimpleSerializer,
-    CourseListSerializer,
-    CertificateSerializer,
-    StudentBundleSerializer,
 )
 
 
@@ -76,8 +57,3 @@ class CertificateSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseCertificate
         fields = ("id", "course", "course_name", "certificate_code", "issued_at")
-
-
-# ---------------------------------------------------------------------------
-# MCQ serializers (student facing — correct answers never exposed)
-# ---------------------------------------------------------------------------

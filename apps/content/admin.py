@@ -266,13 +266,12 @@ class ModuleAdmin(ModelAdmin):
         "resource_total",
         "mcq_total",
         "module_health",
-        "frontend_editor_link",
     )
     search_fields = ("title", "slug", "course__name", "description")
     autocomplete_fields = ("course",)
     list_filter = (ModuleCompletenessFilter, RelatedCourseCategoryFilter, "updated_at")
     inlines = [LessonInline]
-    readonly_fields = ("frontend_editor_link", "module_shortcuts", "created_at", "updated_at", "slug")
+    readonly_fields = ("module_shortcuts", "created_at", "updated_at", "slug")
 
     class ModuleForm(forms.ModelForm):
         class Meta:
@@ -290,7 +289,7 @@ class ModuleAdmin(ModelAdmin):
         css = {"all": ("css/admin_rte.css",)}
 
     fieldsets = (
-        ("Basic Info", {"fields": ("course", "title", "slug", "order", "frontend_editor_link")}),
+        ("Basic Info", {"fields": ("course", "title", "slug", "order")}),
         ("Legacy Module Body", {"fields": ("description", "body_content")}),
         ("Management Shortcuts", {"fields": ("module_shortcuts",)}),
         ("Audit", {"fields": ("created_at", "updated_at")}),
@@ -336,9 +335,6 @@ class ModuleAdmin(ModelAdmin):
         resource_url = f"{reverse('admin:content_lessonresource_changelist')}?lesson__module__id__exact={obj.id}"
         return format_html("{} {}", object_link(lesson_url, "Lessons"), object_link(resource_url, "Resources"))
 
-    @admin.display(description="Frontend editor")
-    def frontend_editor_link(self, obj):
-        return tone_badge("Removed", "slate")
 
 
 class LessonResourceInline(TabularInline):
@@ -357,7 +353,6 @@ class LessonAdmin(ModelAdmin):
         "order",
         "resource_total",
         "mcq_total",
-        "frontend_editor_link",
         "is_preview",
         "is_published",
     )
@@ -365,7 +360,7 @@ class LessonAdmin(ModelAdmin):
     search_fields = ("title", "slug", "module__title", "module__course__name")
     autocomplete_fields = ("module",)
     inlines = [LessonResourceInline]
-    readonly_fields = ("frontend_editor_link", "slug")
+    readonly_fields = ("slug",)
 
     class LessonForm(forms.ModelForm):
         class Meta:
@@ -383,7 +378,7 @@ class LessonAdmin(ModelAdmin):
         css = {"all": ("css/admin_rte.css",)}
 
     fieldsets = (
-        ("Basic Info", {"fields": ("module", "title", "slug", "order", "frontend_editor_link")}),
+        ("Basic Info", {"fields": ("module", "title", "slug", "order")}),
         ("Content", {"fields": ("description", "body_content")}),
         ("Visibility", {"fields": ("is_preview", "is_published", )}),
     )
@@ -401,10 +396,6 @@ class LessonAdmin(ModelAdmin):
     @admin.display(description="MCQs", ordering="mcq_total")
     def mcq_total(self, obj):
         return obj.mcq_total
-
-    @admin.display(description="Frontend editor")
-    def frontend_editor_link(self, obj):
-        return tone_badge("Removed", "slate")
 
 
 @admin.register(LessonResource)
