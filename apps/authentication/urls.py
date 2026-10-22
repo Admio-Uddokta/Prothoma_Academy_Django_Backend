@@ -1,7 +1,7 @@
 from django.urls import path
 
 from apps.authentication.views import (
-    FirebaseGoogleLoginView,
+    TeacherGoogleOAuthLoginView,
     ForgotPasswordView,
     LoginView,
     LogoutView,
@@ -30,21 +30,25 @@ app_name = "authentication"
 
 urlpatterns = [
 
-    # Teacher Urls
-    path("auth/register/", RegisterView.as_view(), name="teacher_register"),
-    path("auth/verify-otp/", VerifyOTPView.as_view(), name="teacher_verify_otp"),
-    path("auth/resend-otp/", ResendOTPView.as_view(), name="teacher_resend_otp"),
-    path("auth/login/", LoginView.as_view(), name="teacher_login"),
-    path("auth/firebase-google-auth/", FirebaseGoogleLoginView.as_view(), name="teacher_firebase_google_auth"),
-    path("auth/forgot-password/", ForgotPasswordView.as_view(), name="teacher_forgot_password"),
-    path("auth/reset-password/", ResetPasswordView.as_view(), name="teacher_reset_password"),
-    path("logout/", LogoutView.as_view(), name="teacher_logout"),
-    path("profile/", TeacherProfileView.as_view(), name="teacher_profile"),
-    path("change-password/", ChangePasswordView.as_view(), name="teacher_change_password"),
-    path("update-profile/", TeacherProfileView.as_view(), name="teacher_update_profile"),
+    #=========================================#
+    #          For Teacher Dashboard          #
+    #=========================================#
+    path("teacher/auth/register/", RegisterView.as_view(), name="teacher_register"),
+    path("teacher/auth/verify-otp/", VerifyOTPView.as_view(), name="teacher_verify_otp"),
+    path("teacher/auth/resend-otp/", ResendOTPView.as_view(), name="teacher_resend_otp"),
+    path("teacher/auth/login/", LoginView.as_view(), name="teacher_login"),
+    path("teacher/auth/google-oauth/", TeacherGoogleOAuthLoginView.as_view(), name="teacher_google_oauth"),
+    path("teacher/auth/forgot-password/", ForgotPasswordView.as_view(), name="teacher_forgot_password"),
+    path("teacher/auth/reset-password/", ResetPasswordView.as_view(), name="teacher_reset_password"),
+    path("teacher/auth/logout/", LogoutView.as_view(), name="teacher_logout"),
+    path("teacher/profile/", TeacherProfileView.as_view(), name="teacher_profile"),
+    path("teacher/change-password/", ChangePasswordView.as_view(), name="teacher_change_password"),
+    path("teacher/update-profile/", TeacherProfileView.as_view(), name="teacher_update_profile"),
 
 
-    # Student Urls
+    #=========================================#
+    #          For Student Dashboard          #
+    #=========================================#
     path("student/auth/register/", StudentRegisterView.as_view(), name="student_register"),
     path("student/auth/verify-otp/", StudentVerifyOTPView.as_view(), name="student_verify_otp"),
     path("student/auth/resend-otp/", StudentResendOTPView.as_view(), name="student_resend_otp"),

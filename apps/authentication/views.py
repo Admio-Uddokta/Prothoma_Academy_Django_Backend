@@ -29,7 +29,6 @@ from apps.authentication.serializers import (
     TeacherProfileSerializer,
     TeacherRegisterSerializer,
 )
-from apps.authentication.firebase import verify_id_token
 from apps.authentication.sms import send_otp_sms
 from apps.authentication.utils.common import (
     _clear_otp_limits,
@@ -77,7 +76,7 @@ class VerifyOTPView(APIView):
     def post(self, request):
         contact = request.data.get("email_or_phone") or request.data.get("email")
         otp = request.data.get("otp")
-        otp_type = request.data.get("type", "register")
+        otp_type = request.data.get("otp_type", "register")
         if not contact or not otp:
             return Response({"message": "Email/phone and OTP are required."}, status=status.HTTP_400_BAD_REQUEST)
         user = _resolve_contact(contact)
@@ -114,17 +113,20 @@ class VerifyOTPView(APIView):
 class ResendOTPView(APIView):
     def post(self, request):
         contact = request.data.get("email_or_phone") or request.data.get("email")
+        otp_type = request.data.get("otp_type", "register")
         if not contact:
             return Response({"message": "Email/phone is required."}, status=status.HTTP_400_BAD_REQUEST)
+        
         user = _resolve_contact(contact)
         if not user:
             return Response({"message": "User with this contact does not exist."}, status=status.HTTP_404_NOT_FOUND)
-        if user.is_verified:
+        if user.is_verified and otp_type == "register":
             return Response({"message": "User is already verified."}, status=status.HTTP_400_BAD_REQUEST)
         if _is_otp_locked(user, "send"):
             return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
         if not _register_otp_event(user, "send"):
             return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        
         code = generate_otp(user, channel=OTP.CHANNEL_SMS if user.phone_number and not user.email else OTP.CHANNEL_EMAIL)
         sent = send_verification_email(user, code) if user.email else send_otp_sms(code, user.phone_number)
         if not sent:
@@ -289,51 +291,104 @@ class ResetPasswordView(APIView):
 
 class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
-    def post(self, request):
-        return Response({"message": "Logged out successfully."})
 
-
-class FirebaseGoogleLoginView(APIView):
     def post(self, request):
-        id_token = request.data.get("id_token")
-        if not id_token:
-            return Response({"message": "id_token is required."}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            payload = verify_id_token(id_token)
-        except Exception as exc:
-            return Response({"message": "Invalid Firebase token", "detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        email = payload.get("email")
-        if not email:
-            return Response({"message": "Email not found in Google token."}, status=status.HTTP_400_BAD_REQUEST)
-        full_name = (payload.get("name") or request.data.get("full_name") or "").strip()
-        address = (request.data.get("address") or payload.get("address") or "").strip()
-        profile_picture_url = (request.data.get("profile_picture_url") or payload.get("picture") or "").strip()
-        user, created = User.objects.get_or_create(
-            email=email.lower(),
-            defaults={
-                "full_name": full_name,
-                "role": UserRole.TEACHER,
-                "is_active": True,
-                "is_verified": True,
-            },
-        )
-        if not created and user.role not in (UserRole.TEACHER,):
-            return Response({"message": "This account is not registered as a teacher."}, status=status.HTTP_400_BAD_REQUEST)
-        updated_fields = []
-        if created:
+            refresh_token = request.data.get("refresh_token")
+            if refresh_token:
+                token = RefreshToken(refresh_token)
+                token.blacklist()
+        except Exception:
+            pass
+        return Response({"message": "Logged out successfully."}, status=status.HTTP_200_OK)
+
+
+class TeacherGoogleOAuthLoginView(APIView):
+    def post(self, request):
+        # Google Identity Services posts its ID token as ``credential``.
+        # ``id_token`` is accepted as a compatibility alias for API clients.
+        id_token = request.data.get("credential") or request.data.get("id_token")
+        if not id_token:
+            return Response(
+                {"message": "Google credential is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            decoded_token = verify_google_id_token(id_token)
+        except GoogleOAuthConfigurationError:
+            return Response(
+                {"message": "Google sign-in is not configured."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except Exception:
+            return Response(
+                {"message": "Invalid Google credential."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email = (decoded_token.get("email") or "").strip()
+        google_id = (decoded_token.get("sub") or "").strip()
+        if not email or not google_id:
+            return Response(
+                {"message": "Google account email or subject is missing."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if decoded_token.get("email_verified") is not True:
+            return Response(
+                {"message": "The Google account email is not verified."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        full_name = (request.data.get("full_name") or decoded_token.get("name") or "").strip()
+        address = (request.data.get("address") or decoded_token.get("address") or "").strip()
+        profile_picture_url = (request.data.get("profile_picture_url") or decoded_token.get("picture") or "").strip()
+
+        normalized_email = email.lower()
+        user = User.objects.filter(google_id=google_id).first()
+        if user is None:
+            user = User.objects.filter(email__iexact=normalized_email).first()
+        created = False
+        if user is None:
+            user = User.objects.create_user(
+                email=normalized_email,
+                phone_number="",
+                full_name=full_name,
+                role=UserRole.TEACHER,
+                is_active=True,
+                is_verified=True,
+                auth_provider=AuthProvider.GOOGLE,
+                google_id=google_id,
+            )
             user.set_unusable_password()
-            updated_fields.append("password")
-        if full_name and user.full_name != full_name:
-            user.full_name = full_name
-            updated_fields.append("full_name")
-        if not user.is_active:
-            user.is_active = True
-            updated_fields.append("is_active")
-        if not user.is_verified:
-            user.is_verified = True
-            updated_fields.append("is_verified")
-        if updated_fields or created:
-            user.save(update_fields=updated_fields or None)
+            user.save()
+            created = True
+        else:
+            if user.role not in (UserRole.TEACHER,):
+                return Response(
+                    {"message": "This account is not registered as a teacher."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if user.google_id and user.google_id != google_id:
+                return Response(
+                    {"message": "This email is already linked to another Google account."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not user.is_active:
+                user.is_active = True
+            if not user.is_verified:
+                user.is_verified = True
+            update_fields = ["is_active", "is_verified"]
+            if full_name and user.full_name != full_name:
+                user.full_name = full_name
+                update_fields.append("full_name")
+            if user.google_id != google_id:
+                user.google_id = google_id
+                update_fields.append("google_id")
+            if user.auth_provider != AuthProvider.GOOGLE:
+                user.auth_provider = AuthProvider.GOOGLE
+                update_fields.append("auth_provider")
+            user.save(update_fields=update_fields)
 
         try:
             profile, _ = TeacherProfile.objects.update_or_create(
@@ -356,6 +411,12 @@ class FirebaseGoogleLoginView(APIView):
 
         refresh = RefreshToken.for_user(user)
         access = refresh.access_token
+
+        profile = getattr(user, "teacher_profile", None) or getattr(user, "profile", None)
+        picture = profile.profile_picture.url if profile and profile.profile_picture else None
+        if picture and request is not None:
+            picture = request.build_absolute_uri(picture)
+
         return Response({
             "message": "Google login successful",
             "refresh_token": str(refresh),
@@ -366,8 +427,10 @@ class FirebaseGoogleLoginView(APIView):
                 "id": user.id,
                 "email": user.email,
                 "name": user.get_full_name(),
-                "profile_picture": getattr(getattr(user, "profile", None), "profile_picture", None).url if getattr(getattr(user, "profile", None), "profile_picture", None) else None,
+                "role": user.role,
+                "profile_picture": picture,
             },
+            "created": created,
         })
 
 

@@ -182,15 +182,6 @@ SITE_URL = config('SITE_URL', default='http://localhost:3000')
 GOOGLE_OAUTH_CLIENT_ID = config('GOOGLE_OAUTH_CLIENT_ID', default='')
 
 
-# Firebase settings
-FIREBASE_SERVICE_ACCOUNT_FILE = config(
-    'FIREBASE_SERVICE_ACCOUNT_FILE',
-    default=str(BASE_DIR / 'firebase-service-account.json'),
-)
-FIREBASE_PROJECT_ID = config('FIREBASE_PROJECT_ID', default='')
-FIREBASE_WEB_API_KEY = config('FIREBASE_WEB_API_KEY', default='')
-FIREBASE_AUTH_DOMAIN = config('FIREBASE_AUTH_DOMAIN', default='')
-FIREBASE_APP_ID = config('FIREBASE_APP_ID', default='')
 
 
 OTP_ATTEMPT_WINDOW = config('OTP_ATTEMPT_WINDOW', default=300, cast=int)

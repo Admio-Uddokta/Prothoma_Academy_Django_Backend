@@ -24,7 +24,7 @@ class TeacherRegisterSerializer(_PhoneMixin, serializers.Serializer):
     password = serializers.CharField(write_only=True)
     confirm_password = serializers.CharField(write_only=True)
     full_name = serializers.CharField()
-    address = serializers.CharField(required=False, allow_blank=True, default="")
+    
 
     def validate_email_or_phone(self, value):
         if self._is_phone(value):
@@ -44,7 +44,6 @@ class TeacherRegisterSerializer(_PhoneMixin, serializers.Serializer):
     def create(self, validated_data):
         validated_data.pop("confirm_password")
         contact = validated_data.pop("email_or_phone")
-        address = (validated_data.pop("address", "") or "").strip()
         if self._is_phone(contact):
             normalized = contact.replace(" ", "").replace("-", "")
             user = User.objects.create_user(phone_number=normalized, password=validated_data["password"], full_name=validated_data["full_name"], role=UserRole.TEACHER)
@@ -56,7 +55,6 @@ class TeacherRegisterSerializer(_PhoneMixin, serializers.Serializer):
                 defaults={
                     "full_name": validated_data["full_name"].strip(),
                     "phone_number": user.phone_number or "",
-                    "address": address,
                 },
             )
         except IntegrityError:
