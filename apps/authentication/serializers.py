@@ -1,5 +1,6 @@
 from django.contrib.auth import authenticate, get_user_model
 from django.db import IntegrityError
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.authentication.models import OTP, PasswordResetSession, UserRole
@@ -81,8 +82,12 @@ class TeacherLoginSerializer(_PhoneMixin, serializers.Serializer):
 
 
 class TeacherProfileSerializer(serializers.ModelSerializer):
-    email = serializers.EmailField(source="user.email", read_only=True)
+    email = serializers.EmailField(required=False, allow_blank=True)
     is_admin = serializers.BooleanField(source="user.is_staff", read_only=True)
+    has_usable_password = serializers.SerializerMethodField()
+    auth_provider = serializers.CharField(source="user.auth_provider", read_only=True)
+    current_password = serializers.CharField(required=False, write_only=True, allow_blank=True)
+    current_email_otp = serializers.CharField(required=False, write_only=True, allow_blank=True)
     profile_picture = serializers.SerializerMethodField()
     profile_picture_file = serializers.ImageField(
         required=False,
@@ -118,10 +123,29 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
             "assigned_categories",
             "assigned_categories_count",
             "is_admin",
+            "has_usable_password",
+            "auth_provider",
+            "current_password",
+            "current_email_otp",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("email", "is_admin", "profile_picture")
+        read_only_fields = (
+            "is_admin",
+            "profile_picture",
+            "assigned_categories",
+            "assigned_categories_count",
+            "created_at",
+            "updated_at",
+        )
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["email"] = getattr(instance.user, "email", "") or ""
+        return data
+
+    def get_has_usable_password(self, obj):
+        return obj.user.has_usable_password()
 
     def get_profile_picture(self, obj):
         request = self.context.get("request")
@@ -131,18 +155,95 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
     def get_assigned_categories_count(self, obj):
         return obj.assigned_categories.count()
 
+    def validate(self, attrs):
+        user = self.instance.user if self.instance else None
+        if not user:
+            return attrs
+
+        new_email = attrs.get("email")
+        new_phone = attrs.get("phone_number")
+        current_password = (attrs.get("current_password") or "").strip()
+        current_email_otp = (attrs.get("current_email_otp") or "").strip()
+
+        email_changed = False
+        if new_email:
+            new_email = User.objects.normalize_email(new_email).lower().strip()
+            attrs["email"] = new_email
+            current_email = (user.email or "").lower().strip()
+            if new_email != current_email:
+                if User.objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
+                    raise serializers.ValidationError({"email": "This email is already in use by another account."})
+                email_changed = True
+
+        phone_changed = False
+        if new_phone is not None:
+            normalized_phone = new_phone.replace(" ", "").replace("-", "").strip()
+            attrs["phone_number"] = normalized_phone
+            current_phone = (user.phone_number or "").replace(" ", "").replace("-", "").strip()
+            if normalized_phone and normalized_phone != current_phone:
+                if not (normalized_phone.startswith("+") or normalized_phone.isdigit()) or not (10 <= len(normalized_phone) <= 15):
+                    raise serializers.ValidationError({"phone_number": "Enter a valid phone number (10 to 15 digits)."})
+                if User.objects.filter(phone_number=normalized_phone).exclude(pk=user.pk).exists():
+                    raise serializers.ValidationError({"phone_number": "This phone number is already in use by another account."})
+                phone_changed = True
+
+        if email_changed or phone_changed:
+            if user.has_usable_password():
+                if not current_password:
+                    raise serializers.ValidationError({
+                        "current_password": "Current password is required to change email or phone number."
+                    })
+                if not user.check_password(current_password):
+                    raise serializers.ValidationError({
+                        "current_password": "The current password you entered is incorrect."
+                    })
+            else:
+                # User has unusable password (e.g. Google OAuth user)
+                if not current_email_otp:
+                    raise serializers.ValidationError({
+                        "current_email_otp": "You logged in with Google. An OTP sent to your current email is required to change email or phone number. Please request a security OTP first."
+                    })
+                otp_record = OTP.objects.filter(
+                    user=user,
+                    code=current_email_otp,
+                    channel=OTP.CHANNEL_EMAIL,
+                    is_used=False,
+                    expires_at__gt=timezone.now(),
+                ).first()
+                if not otp_record:
+                    raise serializers.ValidationError({
+                        "current_email_otp": "Invalid or expired OTP."
+                    })
+                otp_record.is_used = True
+                otp_record.save(update_fields=["is_used"])
+
+        return attrs
+
     def update(self, instance, validated_data):
         profile_picture_file = validated_data.pop("profile_picture_file", None)
+        validated_data.pop("current_password", None)
+        validated_data.pop("current_email_otp", None)
 
-        user_data = validated_data.pop("user", {})
         user = instance.user
+        updated_user_fields = []
 
-        if "full_name" in user_data and user_data["full_name"] != user.full_name:
-            user.full_name = user_data["full_name"]
-        if "phone_number" in user_data and user_data["phone_number"] != user.phone_number:
-            user.phone_number = user_data["phone_number"]
-        if user_data:
-            user.save(update_fields=["full_name", "phone_number"])
+        new_email = validated_data.pop("email", None)
+        if new_email and new_email != user.email:
+            user.email = new_email
+            updated_user_fields.append("email")
+
+        new_phone = validated_data.get("phone_number")
+        if new_phone is not None and new_phone != user.phone_number:
+            user.phone_number = new_phone
+            updated_user_fields.append("phone_number")
+
+        full_name = validated_data.get("full_name")
+        if full_name and full_name != user.full_name:
+            user.full_name = full_name
+            updated_user_fields.append("full_name")
+
+        if updated_user_fields:
+            user.save(update_fields=updated_user_fields)
 
         for attr, value in validated_data.items():
             setattr(instance, attr, value)

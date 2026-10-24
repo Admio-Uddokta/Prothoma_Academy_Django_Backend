@@ -69,6 +69,32 @@ def forgot_password_email(user, otp_code):
     )
 
 
+def send_security_otp_email(user, otp_code, recipient=None):
+    subject = f"Security Verification Code - {settings.SITE_NAME}"
+    html_message = f"""
+            Hello {user.get_full_name() or user.email},
+
+            Your security verification OTP to update your contact information is:
+
+            {otp_code}
+
+            This OTP is valid for 15 minutes.
+
+            If you did not request this change, please ignore this email or secure your account.
+
+            Thanks,
+            {settings.SITE_NAME}
+            """
+    return send_mail(
+        subject=subject,
+        message=html_message,
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[recipient or user.email],
+        html_message=html_message,
+        fail_silently=False,
+    )
+
+
 def _save_remote_image_to_field(field_file, image_url, filename_prefix):
     if not image_url:
         return False

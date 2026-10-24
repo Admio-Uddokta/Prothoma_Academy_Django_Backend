@@ -22,6 +22,7 @@ from apps.authentication.views import (
     ResendOTPView,
     VerifyOTPView,
     TeacherProfileView,
+    TeacherSecurityOTPView,
     ChangePasswordView,
     TeacherDirectoryView,
 )
@@ -44,6 +45,7 @@ urlpatterns = [
     path("teacher/profile/", TeacherProfileView.as_view(), name="teacher_profile"),
     path("teacher/change-password/", ChangePasswordView.as_view(), name="teacher_change_password"),
     path("teacher/update-profile/", TeacherProfileView.as_view(), name="teacher_update_profile"),
+    path("teacher/send-security-otp/", TeacherSecurityOTPView.as_view(), name="teacher_send_security_otp"),
 
 
     #=========================================#

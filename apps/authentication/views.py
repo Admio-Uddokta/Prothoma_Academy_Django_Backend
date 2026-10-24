@@ -43,6 +43,7 @@ from apps.authentication.utils.teacher import (
     _send_otp_for_user,
     forgot_password_email,
     send_verification_email,
+    send_security_otp_email,
 )
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile
@@ -161,13 +162,48 @@ class LoginView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
+class TeacherSecurityOTPView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        user = request.user
+        profile = getattr(user, "teacher_profile", None)
+        if not profile:
+            return Response({"message": "Teacher profile not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        if not user.email:
+            return Response({"message": "No email address found for this teacher account."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if _is_otp_locked(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        if not _register_otp_event(user, "send"):
+            return Response({"message": "Too many OTP requests. Please wait before trying again."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        code = generate_otp(user, channel=OTP.CHANNEL_EMAIL)
+        sent = send_security_otp_email(user, code, recipient=user.email)
+
+        if not sent:
+            return Response({"message": "Could not send security OTP. Please try again later."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        return Response({
+            "message": f"A security verification OTP has been sent to your current email ({user.email}).",
+            "email": user.email,
+        }, status=status.HTTP_200_OK)
+
+
 class TeacherProfileView(APIView):
-    # permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         profile = getattr(request.user, "teacher_profile", None)
         if not profile:
             return Response({"message": "Teacher profile not found."}, status=status.HTTP_404_NOT_FOUND)
-        return Response({"message": "Teacher profile retrieved successfully", "data": TeacherProfileSerializer(profile, context={"request": request}).data})
+        return Response({
+            "message": "Teacher profile retrieved successfully",
+            "data": TeacherProfileSerializer(profile, context={"request": request}).data,
+        })
+
     def put(self, request):
         profile = getattr(request.user, "teacher_profile", None)
         if not profile:
@@ -232,20 +268,44 @@ class TeacherDirectoryView(APIView):
 
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
+
     def post(self, request):
-        current_password = request.data.get("current_password")
+        user = request.user
         new_password = request.data.get("new_password")
         confirm_password = request.data.get("confirm_password")
-        if not current_password or not new_password or not confirm_password:
-            return Response({"message": "All password fields are required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not new_password or not confirm_password:
+            return Response({"message": "New password and confirm password are required."}, status=status.HTTP_400_BAD_REQUEST)
         if new_password != confirm_password:
             return Response({"message": "New passwords do not match."}, status=status.HTTP_400_BAD_REQUEST)
-        user = request.user
-        if not user.check_password(current_password):
-            return Response({"message": "Current password is incorrect."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if user.has_usable_password():
+            current_password = request.data.get("current_password")
+            if not current_password:
+                return Response({"message": "Current password is required."}, status=status.HTTP_400_BAD_REQUEST)
+            if not user.check_password(current_password):
+                return Response({"message": "Current password is incorrect."}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            otp = (request.data.get("otp") or request.data.get("current_email_otp") or "").strip()
+            if not otp:
+                return Response({
+                    "message": "You logged in with Google and do not have a password set. An OTP sent to your current email is required to set a password. Please request a security OTP first."
+                }, status=status.HTTP_400_BAD_REQUEST)
+            otp_record = OTP.objects.filter(
+                user=user,
+                code=otp,
+                channel=OTP.CHANNEL_EMAIL,
+                is_used=False,
+                expires_at__gt=timezone.now(),
+            ).first()
+            if not otp_record:
+                return Response({"message": "Invalid or expired OTP."}, status=status.HTTP_400_BAD_REQUEST)
+            otp_record.is_used = True
+            otp_record.save(update_fields=["is_used"])
+
         user.set_password(new_password)
         user.save()
-        return Response({"message": "Password changed successfully."})
+        return Response({"message": "Password updated successfully."})
 
 
 class ForgotPasswordView(APIView):

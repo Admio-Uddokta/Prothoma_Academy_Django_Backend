@@ -76,4 +76,111 @@ class StudentContactVerificationTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.phone_number, "01800000000")
 
-# Create your tests here.
+from apps.teacher_dashboard.models import TeacherProfile
+
+
+class TeacherContactUpdateSecurityTests(TestCase):
+    def setUp(self):
+        self.teacher_user = User.objects.create_user(
+            email="teacher@example.com",
+            phone_number="01711111111",
+            password="secure-password-123",
+            role=UserRole.TEACHER,
+            is_active=True,
+            is_verified=True,
+        )
+        self.profile = TeacherProfile.objects.create(
+            user=self.teacher_user,
+            full_name="Teacher One",
+            phone_number="01711111111",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.teacher_user)
+
+    def test_update_profile_non_sensitive_fields_without_password(self):
+        response = self.client.put(
+            "/api/teacher/update-profile/",
+            {"bio": "New teacher bio", "quote": "Knowledge is power"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.bio, "New teacher bio")
+        self.assertEqual(self.profile.quote, "Knowledge is power")
+
+    def test_update_email_or_phone_fails_without_password(self):
+        response = self.client.put(
+            "/api/teacher/update-profile/",
+            {"email": "new_teacher@example.com"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("current_password", response.data)
+
+    def test_update_email_or_phone_fails_with_wrong_password(self):
+        response = self.client.put(
+            "/api/teacher/update-profile/",
+            {
+                "phone_number": "01999999999",
+                "current_password": "wrong-password",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("current_password", response.data)
+
+    def test_update_email_and_phone_succeeds_with_correct_password(self):
+        response = self.client.put(
+            "/api/teacher/update-profile/",
+            {
+                "email": "updated_teacher@example.com",
+                "phone_number": "01988888888",
+                "current_password": "secure-password-123",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.teacher_user.refresh_from_db()
+        self.profile.refresh_from_db()
+        self.assertEqual(self.teacher_user.email, "updated_teacher@example.com")
+        self.assertEqual(self.teacher_user.phone_number, "01988888888")
+        self.assertEqual(self.profile.phone_number, "01988888888")
+
+    @patch("apps.authentication.views.send_security_otp_email", return_value=True)
+    def test_google_user_without_password_uses_otp_flow(self, mock_send_email):
+        # Set unusable password (mimicking Google OAuth account)
+        self.teacher_user.set_unusable_password()
+        self.teacher_user.save()
+        self.assertFalse(self.teacher_user.has_usable_password())
+
+        # Attempt to change email without OTP should fail
+        response = self.client.put(
+            "/api/teacher/update-profile/",
+            {"email": "google_new@example.com"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("current_email_otp", response.data)
+
+        # Request security OTP
+        otp_resp = self.client.post("/api/teacher/send-security-otp/", format="json")
+        self.assertEqual(otp_resp.status_code, 200)
+        mock_send_email.assert_called_once()
+
+        otp = OTP.objects.get(user=self.teacher_user, is_used=False)
+
+        # Submit change with the OTP
+        update_resp = self.client.put(
+            "/api/teacher/update-profile/",
+            {
+                "email": "google_new@example.com",
+                "current_email_otp": otp.code,
+            },
+            format="json",
+        )
+        self.assertEqual(update_resp.status_code, 200)
+        self.teacher_user.refresh_from_db()
+        self.assertEqual(self.teacher_user.email, "google_new@example.com")
+        otp.refresh_from_db()
+        self.assertTrue(otp.is_used)
+
