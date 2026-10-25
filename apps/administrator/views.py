@@ -40,6 +40,7 @@ from apps.administrator.permission import (
     is_super_admin,
 )
 from apps.administrator.utils import log_admin_activity
+from apps.administrator.navigation import build_user_navigation
 from apps.administrator.serializers import (
     AdminActivityLogSerializer,
     AdminCreateManualEnrollmentSerializer,
@@ -667,3 +668,35 @@ class AdminManualEnrollmentListView(APIView):
             "message": "Manual enrollment created successfully.",
             "data": AdminManualEnrollmentSerializer(enrollment).data,
         }, status=status.HTTP_201_CREATED)
+
+
+# ==============================================================================
+# 7. DYNAMIC NAVIGATION MENU (Figma: Sidebar Navigation)
+# ==============================================================================
+
+class AdminNavigationMenuView(APIView):
+    """
+    Returns the user's filtered sidebar navigation menu matching NAV_GROUPS structure.
+    Query params:
+        - envelope=true: returns {"nav_groups": [...], "allowed_paths": [...]}
+        - default: returns [...] directly for easy frontend iteration
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        nav_groups = build_user_navigation(request.user)
+        if request.query_params.get("envelope") == "true":
+            allowed_paths = [
+                item["path"]
+                for group in nav_groups
+                for item in group.get("items", [])
+            ]
+            return Response(
+                {
+                    "nav_groups": nav_groups,
+                    "allowed_paths": allowed_paths,
+                },
+                status=status.HTTP_200_OK,
+            )
+        return Response(nav_groups, status=status.HTTP_200_OK)
+

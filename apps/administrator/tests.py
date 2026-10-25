@@ -134,7 +134,60 @@ class CustomPermissionSystemTests(TestCase):
         self.assertTrue(perms["terms_policy"]["edit"])
         self.assertFalse(perms["terms_policy"]["delete"])
 
+        # Check manager resource for admin
+        self.assertTrue(perms["manager"]["view"])
+        self.assertTrue(perms["manager"]["edit"])
+        self.assertTrue(perms["manager"]["delete"])
+
         # Check restricted actions for admin
         self.assertFalse(perms["user"]["delete"])
         self.assertFalse(perms["permission"]["view"])
+
+        # 3. Test teacher role detail
+        teacher_resp = self.client.get("/api/administrator/roles/teacher/")
+        self.assertEqual(teacher_resp.status_code, 200)
+        self.assertEqual(teacher_resp.data["role"], "teacher")
+        teacher_perms = teacher_resp.data["permissions"]
+        self.assertTrue(teacher_perms["manager"]["view"])
+        self.assertTrue(teacher_perms["manager"]["edit"])
+        self.assertTrue(teacher_perms["manager"]["delete"])
+        # Teacher does not have access to manage system permissions
+        self.assertFalse(teacher_perms["permission"]["view"])
+
+    def test_navigation_menu_super_admin(self):
+        self.client.force_authenticate(self.super_admin)
+        response = self.client.get("/api/administrator/navigation/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIsInstance(response.data, list)
+        access_mgmt = next((g for g in response.data if g["groupTitle"] == "Access Management"), None)
+        self.assertIsNotNone(access_mgmt)
+        access_item_names = [it["name"] for it in access_mgmt["items"]]
+        self.assertIn("Managers", access_item_names)
+        group_titles = [g["groupTitle"] for g in response.data]
+        self.assertIn("Overview", group_titles)
+        self.assertIn("Content Management", group_titles)
+        self.assertIn("Access Management", group_titles)
+        self.assertIn("Operations", group_titles)
+        self.assertIn("General", group_titles)
+
+    def test_navigation_menu_envelope_param(self):
+        self.client.force_authenticate(self.super_admin)
+        response = self.client.get("/api/administrator/navigation/?envelope=true")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("nav_groups", response.data)
+        self.assertIn("allowed_paths", response.data)
+        self.assertIn("/", response.data["allowed_paths"])
+        self.assertIn("/users", response.data["allowed_paths"])
+
+    def test_navigation_menu_filtered_for_restricted_user(self):
+        self.client.force_authenticate(self.staff_user)
+        response = self.client.get("/api/administrator/navigation/")
+        self.assertEqual(response.status_code, 200)
+        group_titles = [g["groupTitle"] for g in response.data]
+        # Staff user without permissions should not have Access Management or Operations
+        self.assertNotIn("Access Management", group_titles)
+        self.assertNotIn("Operations", group_titles)
+        # But should have Overview (Dashboard) and General (Help Center)
+        self.assertIn("Overview", group_titles)
+        self.assertIn("General", group_titles)
 

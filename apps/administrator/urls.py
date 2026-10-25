@@ -12,6 +12,7 @@ from apps.administrator.views import (
     SystemPermissionListView,
     RoleDefaultPermissionsView,
     UserPermissionMatrixView,
+    AdminNavigationMenuView,
 )
 
 app_name = "administrator"
@@ -41,4 +42,7 @@ urlpatterns = [
 
     # 6. Manual Enrollments
     path("enrollments/", AdminManualEnrollmentListView.as_view(), name="admin_enrollments"),
+
+    # 7. Sidebar Navigation Menu
+    path("navigation/", AdminNavigationMenuView.as_view(), name="admin_navigation_menu"),
 ]

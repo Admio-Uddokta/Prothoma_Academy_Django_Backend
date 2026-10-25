@@ -89,6 +89,12 @@ FIGMA_RESOURCE_MATRIX = [
         "actions": ["view", "edit", "delete"],
     },
     {
+        "resource_slug": "manager",
+        "resource_name": "Managers",
+        "module": PermissionModule.USER_MGMT,
+        "actions": ["view", "edit", "delete"],
+    },
+    {
         "resource_slug": "permission",
         "resource_name": "Roles & Permissions",
         "module": PermissionModule.SYSTEM,
@@ -236,6 +242,7 @@ ROLE_DEFAULT_PERMISSIONS = {
             "payment_method.view", "payment_method.edit", "payment_method.delete",
             "terms_policy.view", "terms_policy.edit",
             "user.view", "user.edit",
+            "manager.view", "manager.edit", "manager.delete",
             "device_session.view", "device_session.delete",
             "otp.view",
             "activity_log.view",
@@ -257,6 +264,7 @@ ROLE_DEFAULT_PERMISSIONS = {
             "review.view",
             "enrollment.view",
             "user.view",
+            "manager.view", "manager.edit", "manager.delete",
         ],
     },
     "manager": {
