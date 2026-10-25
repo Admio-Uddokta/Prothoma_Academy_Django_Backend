@@ -73,3 +73,67 @@ def _clear_otp_limits(user, *kinds):
     for kind in kinds:
         cache.delete(_rate_limit_key(user, kind, "count"))
         cache.delete(_rate_limit_key(user, kind, "lock"))
+
+
+def can_attempt_otp(user, kind):
+    """
+    Check if user is allowed to perform OTP event ('send' or 'verify').
+    Registers the attempt and returns True if allowed, False if locked or limit reached.
+    """
+    if _is_otp_locked(user, kind):
+        return False
+    return _register_otp_event(user, kind)
+
+
+def get_tokens_for_user(user):
+    """Generate refresh and access tokens with expiration metadata."""
+    from rest_framework_simplejwt.tokens import RefreshToken
+
+    refresh = RefreshToken.for_user(user)
+    access = refresh.access_token
+    return {
+        "refresh_token": str(refresh),
+        "access_token": str(access),
+        "access_token_expires_at": timezone.now() + access.lifetime,
+        "expires_in": int(access.lifetime.total_seconds()),
+    }
+
+
+def api_response(message, status_code=200, success=True, **kwargs):
+    """Standardized API response helper."""
+    from rest_framework.response import Response
+
+    payload = {"status": success, "status_code": status_code, "message": message}
+    payload.update(kwargs)
+    return Response(payload, status=status_code)
+
+
+def api_error(message, status_code=400, errors=None, **kwargs):
+    """Standardized API error response helper."""
+    from rest_framework.response import Response
+
+    payload = {"status": False, "status_code": status_code, "message": message}
+    if errors is not None:
+        if isinstance(errors, dict):
+            payload.update(errors)
+        payload["errors"] = errors
+    elif isinstance(message, dict):
+        payload.update(message)
+        payload["errors"] = message
+    payload.update(kwargs)
+    return Response(payload, status=status_code)
+
+
+#====================================#
+#      Student Message Response      #
+#====================================#
+
+
+def msg_response(message, status_code=200, **kwargs):
+    """Simple message response helper {"message": message, **kwargs}."""
+    from rest_framework.response import Response
+
+    return Response({"message": message, **kwargs}, status=status_code)
+
+
+

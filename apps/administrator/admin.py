@@ -1,0 +1,43 @@
+from django.contrib import admin
+from unfold.admin import ModelAdmin
+
+from apps.administrator.models import AdminActivityLog, SystemPermission, UserSystemPermission
+
+
+@admin.register(SystemPermission)
+class SystemPermissionAdmin(ModelAdmin):
+    list_display = ("name", "codename", "resource_name", "action_type", "module", "is_active")
+    list_filter = ("module", "action_type", "is_active")
+    search_fields = ("name", "codename", "resource_name", "description")
+    ordering = ("module", "resource_name", "action_type")
+
+
+@admin.register(UserSystemPermission)
+class UserSystemPermissionAdmin(ModelAdmin):
+    list_display = ("user", "permission", "granted_by", "granted_at")
+    list_filter = ("permission__module", "granted_at")
+    search_fields = (
+        "user__email",
+        "user__phone_number",
+        "user__full_name",
+        "permission__name",
+        "permission__codename",
+    )
+    autocomplete_fields = ("user", "permission", "granted_by")
+    ordering = ("-granted_at",)
+
+
+@admin.register(AdminActivityLog)
+class AdminActivityLogAdmin(ModelAdmin):
+    list_display = ("created_at", "actor", "action", "resource", "ip_address")
+    list_filter = ("resource", "action", "created_at")
+    search_fields = (
+        "actor__email",
+        "actor__full_name",
+        "action",
+        "resource",
+        "description",
+        "ip_address",
+    )
+    readonly_fields = ("actor", "action", "resource", "description", "details", "ip_address", "created_at")
+    ordering = ("-created_at",)

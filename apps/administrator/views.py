@@ -1,0 +1,669 @@
+from collections import defaultdict
+
+from django.db import transaction
+from django.db.models import Q, Count
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.authentication.models import User, OTP
+from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
+from apps.teacher_dashboard.models import TeacherProfile
+from apps.courses.models import Course, Bundle
+from apps.payments.models import (
+    CourseEnrollment,
+    PaymentSubmission,
+    EnrollmentStatus,
+    PaymentSubmissionStatus,
+)
+from apps.administrator.models import (
+    AdminActivityLog,
+    SystemPermission,
+    UserSystemPermission,
+)
+from apps.administrator.default_permissions import (
+    DEFAULT_PERMISSIONS,
+    FIGMA_RESOURCE_MATRIX,
+    ROLE_DEFAULT_PERMISSIONS,
+    get_role_permission_matrix,
+    get_role_permissions_by_resource,
+)
+from apps.administrator.permission import (
+    HasCustomPermission,
+    IsAdmin,
+    IsSuperAdmin,
+    clear_user_permission_cache,
+    has_custom_permission,
+    is_super_admin,
+)
+from apps.administrator.utils import log_admin_activity
+from apps.administrator.serializers import (
+    AdminActivityLogSerializer,
+    AdminCreateManualEnrollmentSerializer,
+    AdminDeviceSessionSerializer,
+    AdminManualEnrollmentSerializer,
+    AdminOTPLogSerializer,
+    AdminPaymentReviewActionSerializer,
+    AdminPaymentSubmissionSerializer,
+    AdminUserManagementSerializer,
+    SystemPermissionSerializer,
+    UserPermissionMatrixResponseSerializer,
+    UserPermissionMatrixSaveSerializer,
+    UserSummarySerializer,
+)
+
+
+def _paginate(request, queryset, default_limit=20):
+    try:
+        page = max(1, int(request.query_params.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+
+    try:
+        limit = max(1, min(100, int(request.query_params.get("limit", default_limit))))
+    except (TypeError, ValueError):
+        limit = default_limit
+
+    total = queryset.count()
+    start = (page - 1) * limit
+    end = start + limit
+    return queryset[start:end], total, page, limit
+
+
+# ==============================================================================
+# 1. PERMISSION MATRIX VIEWS (Figma: Roles & Permissions)
+# ==============================================================================
+
+class SystemPermissionListView(APIView):
+    """List all registered system permissions."""
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        permissions = SystemPermission.objects.filter(is_active=True).order_by("module", "codename")
+        serializer = SystemPermissionSerializer(permissions, many=True)
+        return Response({
+            "total_permissions": permissions.count(),
+            "permissions": serializer.data,
+        }, status=status.HTTP_200_OK)
+
+
+class RoleDefaultPermissionsView(APIView):
+    """
+    List default preset permissions for each role (Super Admin, Admin, Teacher, Manager, Student).
+    Can also retrieve a single role: GET /api/administrator/roles/?role=teacher or /roles/<role_name>/
+    Permissions are returned as a resource-wise true/false dictionary:
+    {
+        "category": {"view": true, "edit": true, "delete": true},
+        ...
+    }
+    """
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request, role_name=None):
+        target_role = (role_name or request.query_params.get("role") or "").strip().lower()
+
+        if target_role:
+            if target_role not in ROLE_DEFAULT_PERMISSIONS:
+                return Response(
+                    {"message": f"Role '{target_role}' not found. Available roles: {list(ROLE_DEFAULT_PERMISSIONS.keys())}"},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            role_data = ROLE_DEFAULT_PERMISSIONS[target_role]
+            is_super = "*" in role_data["permissions"]
+            total_count = len(DEFAULT_PERMISSIONS) if is_super else len(role_data["permissions"])
+            
+            return Response({
+                "role": target_role,
+                "name": role_data["name"],
+                "description": role_data["description"],
+                "total_permissions": total_count,
+                "permissions": get_role_permissions_by_resource(target_role),
+                "granted_permissions": role_data["permissions"],
+                "matrix": get_role_permission_matrix(target_role),
+            }, status=status.HTTP_200_OK)
+
+        data = {}
+        for r_key, r_val in ROLE_DEFAULT_PERMISSIONS.items():
+            is_super = "*" in r_val["permissions"]
+            total_count = len(DEFAULT_PERMISSIONS) if is_super else len(r_val["permissions"])
+            data[r_key] = {
+                "name": r_val["name"],
+                "description": r_val["description"],
+                "total_permissions": total_count,
+                "permissions": get_role_permissions_by_resource(r_key),
+                "granted_permissions": r_val["permissions"],
+            }
+
+        return Response({
+            "roles": data,
+        }, status=status.HTTP_200_OK)
+
+
+
+class UserPermissionMatrixView(APIView):
+    """
+    GET: Retrieve user's permission matrix matching Figma table (Resource | View | Edit | Delete).
+    POST/PUT: Update user's permissions via matrix checkboxes or flat codenames.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, user_id):
+        # Admin with permission.view or Superadmin
+        if not (is_super_admin(request.user) or has_custom_permission(request.user, "permission.view")):
+            return Response({"message": "Permission denied. 'permission.view' required."}, status=status.HTTP_403_FORBIDDEN)
+
+        target_user = get_object_or_404(User, pk=user_id)
+        assigned_codenames = set(
+            UserSystemPermission.objects.filter(
+                user=target_user,
+                permission__is_active=True,
+            ).values_list("permission__codename", flat=True)
+        )
+
+        matrix = []
+        for item in FIGMA_RESOURCE_MATRIX:
+            r_slug = item["resource_slug"]
+            r_name = item["resource_name"]
+            actions = item["actions"]
+
+            matrix.append({
+                "resource": r_name,
+                "resource_slug": r_slug,
+                "view": f"{r_slug}.view" in assigned_codenames if "view" in actions else False,
+                "edit": f"{r_slug}.edit" in assigned_codenames if "edit" in actions else False,
+                "delete": f"{r_slug}.delete" in assigned_codenames if "delete" in actions else False,
+                "available_actions": actions,
+            })
+
+        data = {
+            "user": UserSummarySerializer(target_user).data,
+            "is_super_admin": bool(target_user.is_superuser or target_user.role == "super_admin"),
+            "matrix": matrix,
+            "assigned_codenames": sorted(list(assigned_codenames)),
+            "total_assigned": len(assigned_codenames),
+        }
+        return Response(data, status=status.HTTP_200_OK)
+
+    def post(self, request, user_id):
+        # Superadmin or Admin with permission.edit
+        if not (is_super_admin(request.user) or has_custom_permission(request.user, "permission.edit")):
+            return Response({"message": "Super Admin access or 'permission.edit' required."}, status=status.HTTP_403_FORBIDDEN)
+
+        target_user = get_object_or_404(User, pk=user_id)
+        serializer = UserPermissionMatrixSaveSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        # Collect target codenames either from flat codenames or matrix checkboxes
+        target_codenames = set()
+        if "permission_codenames" in serializer.validated_data and serializer.validated_data["permission_codenames"] is not None:
+            target_codenames.update(c.strip().lower() for c in serializer.validated_data["permission_codenames"] if c)
+
+        if "matrix" in serializer.validated_data and serializer.validated_data["matrix"]:
+            for row in serializer.validated_data["matrix"]:
+                r_slug = row.get("resource_slug", "").strip().lower()
+                if not r_slug:
+                    continue
+                if row.get("view"):
+                    target_codenames.add(f"{r_slug}.view")
+                if row.get("edit"):
+                    target_codenames.add(f"{r_slug}.edit")
+                if row.get("delete"):
+                    target_codenames.add(f"{r_slug}.delete")
+
+        # Resolve valid SystemPermission objects
+        valid_perms = {
+            p.codename: p
+            for p in SystemPermission.objects.filter(codename__in=target_codenames, is_active=True)
+        }
+
+        with transaction.atomic():
+            UserSystemPermission.objects.filter(user=target_user).delete()
+            new_objs = [
+                UserSystemPermission(
+                    user=target_user,
+                    permission=perm,
+                    granted_by=request.user,
+                )
+                for perm in valid_perms.values()
+            ]
+            UserSystemPermission.objects.bulk_create(new_objs, ignore_conflicts=True)
+            clear_user_permission_cache(target_user.pk)
+
+            # Audit Activity Log
+            log_admin_activity(
+                request=request,
+                action="permission.matrix_updated",
+                resource="Roles & Permissions",
+                description=f"Updated permissions matrix for user '{target_user.get_full_name() or target_user.email}' ({len(new_objs)} granted).",
+                details={
+                    "target_user_id": target_user.pk,
+                    "target_email": target_user.email,
+                    "granted_codenames": sorted(list(valid_perms.keys())),
+                },
+            )
+
+        return self.get(request, user_id)
+
+
+# ==============================================================================
+# 2. ACTIVITY LOG VIEW (Figma: Access Management -> Activity log)
+# ==============================================================================
+
+class AdminActivityLogListView(APIView):
+    """List administrative audit logs with filters."""
+    permission_classes = [IsAuthenticated, HasCustomPermission("activity_log.view")]
+
+    def get(self, request):
+        logs = AdminActivityLog.objects.select_related("actor").order_by("-created_at")
+
+        resource = request.query_params.get("resource")
+        if resource:
+            logs = logs.filter(resource__icontains=resource)
+
+        action = request.query_params.get("action")
+        if action:
+            logs = logs.filter(action__icontains=action)
+
+        actor_id = request.query_params.get("actor_id")
+        if actor_id:
+            logs = logs.filter(actor_id=actor_id)
+
+        search = request.query_params.get("search")
+        if search:
+            logs = logs.filter(
+                Q(description__icontains=search)
+                | Q(action__icontains=search)
+                | Q(resource__icontains=search)
+                | Q(actor__email__icontains=search)
+                | Q(actor__full_name__icontains=search)
+            )
+
+        items, total, page, limit = _paginate(request, logs, default_limit=25)
+        serializer = AdminActivityLogSerializer(items, many=True)
+
+        return Response({
+            "message": "Activity logs retrieved successfully",
+            "data": serializer.data,
+            "pagination": {
+                "total": total,
+                "page": page,
+                "limit": limit,
+                "pages": (total + limit - 1) // limit if limit else 1,
+            },
+        }, status=status.HTTP_200_OK)
+
+
+# ==============================================================================
+# 3. USER MANAGEMENT VIEWS (Figma: User Management & Add Users Modal)
+# ==============================================================================
+
+class AdminUserManagementListView(APIView):
+    """
+    GET: List users with role, status, institution filters.
+    POST: Create user with role-based information (Figma Add Users modal).
+    """
+    permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
+
+    def get(self, request):
+        queryset = User.objects.all().order_by("-date_joined")
+
+        role = request.query_params.get("role")
+        if role:
+            queryset = queryset.filter(role=role)
+
+        is_active = request.query_params.get("status")
+        if is_active is not None:
+            queryset = queryset.filter(is_active=is_active.lower() == "active" or is_active.lower() == "true")
+
+        search = request.query_params.get("search")
+        if search:
+            queryset = queryset.filter(
+                Q(email__icontains=search)
+                | Q(phone_number__icontains=search)
+                | Q(full_name__icontains=search)
+            )
+
+        items, total, page, limit = _paginate(request, queryset, default_limit=20)
+        data = UserSummarySerializer(items, many=True).data
+
+        return Response({
+            "message": "User list retrieved successfully",
+            "data": data,
+            "pagination": {
+                "total": total,
+                "page": page,
+                "limit": limit,
+                "pages": (total + limit - 1) // limit if limit else 1,
+            },
+        }, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        if not has_custom_permission(request.user, "user.edit"):
+            return Response({"message": "Permission denied. 'user.edit' required."}, status=status.HTTP_403_FORBIDDEN)
+
+        serializer = AdminUserManagementSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        validated = serializer.validated_data
+        email = validated.get("email")
+        phone = validated.get("phone_number")
+        password = validated.get("password")
+
+        if not email and not phone:
+            return Response({"message": "Either email or phone number is required."}, status=status.HTTP_400_BAD_REQUEST)
+        if not password:
+            return Response({"message": "Password is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if email and User.objects.filter(email=email.lower()).exists():
+            return Response({"message": "Email is already registered."}, status=status.HTTP_400_BAD_REQUEST)
+        if phone and User.objects.filter(phone_number=phone).exists():
+            return Response({"message": "Phone number is already registered."}, status=status.HTTP_400_BAD_REQUEST)
+
+        role = validated.get("role", "student")
+        admin_access = validated.get("admin_access", False)
+
+        with transaction.atomic():
+            user = User.objects.create_user(
+                email=email,
+                phone_number=phone,
+                password=password,
+                full_name=validated.get("full_name", ""),
+                role=role,
+                is_active=validated.get("is_active", True),
+                is_staff=admin_access or (role in ["admin", "super_admin"]),
+                is_verified=validated.get("is_verified", True),
+            )
+
+            # Create associated profile
+            if role == "teacher":
+                TeacherProfile.objects.update_or_create(
+                    user=user,
+                    defaults={
+                        "full_name": user.full_name,
+                        "phone_number": user.phone_number,
+                        "teacher_institution": validated.get("institution_name", ""),
+                    },
+                )
+            elif role == "student":
+                StudentProfile.objects.update_or_create(
+                    user=user,
+                    defaults={
+                        "full_name": user.full_name,
+                        "student_institution": validated.get("institution_name", ""),
+                        "student_level": validated.get("class_level", ""),
+                    },
+                )
+
+            log_admin_activity(
+                request=request,
+                action="user.created",
+                resource="User Management",
+                description=f"Created new user '{user.get_full_name() or user.email}' with role '{role}'.",
+                details={"user_id": user.pk, "role": role, "email": user.email},
+            )
+
+        return Response({
+            "message": "User created successfully",
+            "data": UserSummarySerializer(user).data,
+        }, status=status.HTTP_201_CREATED)
+
+
+class AdminUserManagementDetailView(APIView):
+    """Retrieve, update, or delete user account."""
+    permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
+
+    def get(self, request, pk):
+        user = get_object_or_404(User, pk=pk)
+        return Response({"data": UserSummarySerializer(user).data}, status=status.HTTP_200_OK)
+
+    def patch(self, request, pk):
+        if not has_custom_permission(request.user, "user.edit"):
+            return Response({"message": "Permission denied. 'user.edit' required."}, status=status.HTTP_403_FORBIDDEN)
+
+        user = get_object_or_404(User, pk=pk)
+        data = request.data
+
+        if "full_name" in data:
+            user.full_name = data["full_name"]
+        if "role" in data:
+            user.role = data["role"]
+        if "is_active" in data:
+            user.is_active = bool(data["is_active"])
+        if "is_staff" in data:
+            user.is_staff = bool(data["is_staff"])
+        if "password" in data and data["password"]:
+            user.set_password(data["password"])
+
+        user.save()
+
+        log_admin_activity(
+            request=request,
+            action="user.updated",
+            resource="User Management",
+            description=f"Updated details for user '{user.get_full_name() or user.email}'.",
+            details={"user_id": user.pk},
+        )
+        return Response({"message": "User updated successfully", "data": UserSummarySerializer(user).data}, status=status.HTTP_200_OK)
+
+    def delete(self, request, pk):
+        if not has_custom_permission(request.user, "user.delete"):
+            return Response({"message": "Permission denied. 'user.delete' required."}, status=status.HTTP_403_FORBIDDEN)
+
+        user = get_object_or_404(User, pk=pk)
+        if user.pk == request.user.pk:
+            return Response({"message": "You cannot delete your own account."}, status=status.HTTP_400_BAD_REQUEST)
+
+        user_info = f"{user.get_full_name() or user.email} (ID: {user.pk})"
+        user.delete()
+
+        log_admin_activity(
+            request=request,
+            action="user.deleted",
+            resource="User Management",
+            description=f"Deleted user '{user_info}'.",
+        )
+        return Response({"message": "User deleted successfully"}, status=status.HTTP_200_OK)
+
+
+# ==============================================================================
+# 4. OPERATIONS VIEWS: Device Sessions & OTPs
+# ==============================================================================
+
+class AdminDeviceSessionListView(APIView):
+    """List student active device sessions."""
+    permission_classes = [IsAuthenticated, HasCustomPermission("device_session.view")]
+
+    def get(self, request):
+        queryset = StudentDeviceSession.objects.select_related("user").order_by("-last_active")
+        user_id = request.query_params.get("user_id")
+        if user_id:
+            queryset = queryset.filter(user_id=user_id)
+
+        items, total, page, limit = _paginate(request, queryset, default_limit=25)
+        return Response({
+            "data": AdminDeviceSessionSerializer(items, many=True).data,
+            "pagination": {"total": total, "page": page, "limit": limit},
+        }, status=status.HTTP_200_OK)
+
+
+class AdminDeviceSessionRevokeView(APIView):
+    """Force terminate/revoke student device session."""
+    permission_classes = [IsAuthenticated, HasCustomPermission("device_session.delete")]
+
+    def delete(self, request, pk):
+        session = get_object_or_404(StudentDeviceSession, pk=pk)
+        user_info = f"{session.user.get_full_name() or session.user.email}"
+        session.delete()
+
+        log_admin_activity(
+            request=request,
+            action="device_session.revoked",
+            resource="Device Sessions",
+            description=f"Revoked active device session for user '{user_info}'.",
+            details={"session_id": pk},
+        )
+        return Response({"message": "Device session revoked successfully."}, status=status.HTTP_200_OK)
+
+
+class AdminOTPListView(APIView):
+    """View OTP requests and verification history."""
+    permission_classes = [IsAuthenticated, HasCustomPermission("otp.view")]
+
+    def get(self, request):
+        queryset = OTP.objects.select_related("user").order_by("-created_at")
+        channel = request.query_params.get("channel")
+        if channel:
+            queryset = queryset.filter(channel=channel)
+
+        items, total, page, limit = _paginate(request, queryset, default_limit=25)
+        return Response({
+            "data": AdminOTPLogSerializer(items, many=True).data,
+            "pagination": {"total": total, "page": page, "limit": limit},
+        }, status=status.HTTP_200_OK)
+
+
+# ==============================================================================
+# 5. OPERATIONS VIEWS: Payments & Approvals
+# ==============================================================================
+
+class AdminPaymentApprovalListView(APIView):
+    """List payment submissions for review (Pending, Approved, Rejected)."""
+    permission_classes = [IsAuthenticated, HasCustomPermission("payment.view")]
+
+    def get(self, request):
+        queryset = PaymentSubmission.objects.select_related("user", "course", "reviewed_by").order_by("-submitted_at")
+        submission_status = request.query_params.get("status")
+        if submission_status:
+            queryset = queryset.filter(status=submission_status)
+
+        items, total, page, limit = _paginate(request, queryset, default_limit=20)
+        return Response({
+            "data": AdminPaymentSubmissionSerializer(items, many=True, context={"request": request}).data,
+            "pagination": {"total": total, "page": page, "limit": limit},
+        }, status=status.HTTP_200_OK)
+
+
+class AdminPaymentApprovalActionView(APIView):
+    """Review and Approve/Reject payment submission (Figma: Payments -> Approvals)."""
+    permission_classes = [IsAuthenticated, HasCustomPermission("payment.edit")]
+
+    def post(self, request, pk):
+        submission = get_object_or_404(PaymentSubmission, pk=pk)
+        serializer = AdminPaymentReviewActionSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        action = serializer.validated_data["action"]
+        rejection_reason = serializer.validated_data.get("rejection_reason", "")
+
+        with transaction.atomic():
+            if action == "approve":
+                submission.status = PaymentSubmissionStatus.APPROVED
+                submission.reviewed_by = request.user
+                submission.reviewed_at = timezone.now()
+                submission.save(update_fields=["status", "reviewed_by", "reviewed_at"])
+
+                # Enroll user in course
+                if submission.course:
+                    CourseEnrollment.objects.update_or_create(
+                        user=submission.user,
+                        course=submission.course,
+                        defaults={
+                            "status": EnrollmentStatus.ACTIVE,
+                            "granted_by": request.user,
+                            "granted_at": timezone.now(),
+                        },
+                    )
+
+                log_admin_activity(
+                    request=request,
+                    action="payment.approved",
+                    resource="Payments",
+                    description=f"Approved payment #{submission.pk} (TrxID: {submission.transaction_id}) for {submission.user}.",
+                    details={"submission_id": submission.pk, "trx_id": submission.transaction_id, "amount": str(submission.amount_paid)},
+                )
+                msg = "Payment submission approved and course enrolled successfully."
+
+            else:
+                submission.status = PaymentSubmissionStatus.REJECTED
+                submission.rejection_reason = rejection_reason
+                submission.reviewed_by = request.user
+                submission.reviewed_at = timezone.now()
+                submission.save(update_fields=["status", "rejection_reason", "reviewed_by", "reviewed_at"])
+
+                log_admin_activity(
+                    request=request,
+                    action="payment.rejected",
+                    resource="Payments",
+                    description=f"Rejected payment #{submission.pk} (TrxID: {submission.transaction_id}). Reason: {rejection_reason}",
+                    details={"submission_id": submission.pk, "reason": rejection_reason},
+                )
+                msg = "Payment submission rejected."
+
+        return Response({
+            "message": msg,
+            "data": AdminPaymentSubmissionSerializer(submission, context={"request": request}).data,
+        }, status=status.HTTP_200_OK)
+
+
+# ==============================================================================
+# 6. OPERATIONS VIEWS: Manual Enrollments (Figma: Add Manual Enrollment Modal)
+# ==============================================================================
+
+class AdminManualEnrollmentListView(APIView):
+    """
+    GET: List active/revoked course enrollments.
+    POST: Create manual enrollment for a student.
+    """
+    permission_classes = [IsAuthenticated, HasCustomPermission("enrollment.view")]
+
+    def get(self, request):
+        queryset = CourseEnrollment.objects.select_related("user", "course").order_by("-granted_at")
+        items, total, page, limit = _paginate(request, queryset, default_limit=25)
+        return Response({
+            "data": AdminManualEnrollmentSerializer(items, many=True).data,
+            "pagination": {"total": total, "page": page, "limit": limit},
+        }, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        if not has_custom_permission(request.user, "enrollment.edit"):
+            return Response({"message": "Permission denied. 'enrollment.edit' required."}, status=status.HTTP_403_FORBIDDEN)
+
+        serializer = AdminCreateManualEnrollmentSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        user = get_object_or_404(User, pk=serializer.validated_data["user_id"])
+        course = get_object_or_404(Course, pk=serializer.validated_data["course_id"])
+
+        enrollment, created = CourseEnrollment.objects.update_or_create(
+            user=user,
+            course=course,
+            defaults={
+                "status": EnrollmentStatus.ACTIVE,
+                "granted_by": request.user,
+                "granted_at": timezone.now(),
+            },
+        )
+
+        log_admin_activity(
+            request=request,
+            action="enrollment.manual_created",
+            resource="Enrollments",
+            description=f"Manually enrolled student '{user.get_full_name() or user.email}' in course '{course.title}'.",
+            details={
+                "student_id": user.pk,
+                "course_id": course.pk,
+                "reason": serializer.validated_data.get("enrollment_reason", ""),
+            },
+        )
+
+        return Response({
+            "message": "Manual enrollment created successfully.",
+            "data": AdminManualEnrollmentSerializer(enrollment).data,
+        }, status=status.HTTP_201_CREATED)

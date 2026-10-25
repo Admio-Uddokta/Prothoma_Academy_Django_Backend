@@ -19,7 +19,8 @@ urlpatterns = [
     path('api/', include(('apps.payments.urls', 'payments'), namespace='payments')),
     path('api/', include(('apps.support.urls', 'support'), namespace='support')),
     path('api/', include(('apps.teacher_dashboard.urls', 'apps.teacher_dashboard'), namespace='teacher_dashboard')),
-    path('api/', include(('apps.student_dashboard.urls', 'apps.student_dashboard'), namespace='student_dashboard'))
+    path('api/', include(('apps.student_dashboard.urls', 'apps.student_dashboard'), namespace='student_dashboard')),
+    path('api/administrator/', include(('apps.administrator.urls', 'administrator'), namespace='administrator')),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
 # In production, static() does not serve media when DEBUG=False.

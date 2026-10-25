@@ -88,6 +88,7 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
     auth_provider = serializers.CharField(source="user.auth_provider", read_only=True)
     current_password = serializers.CharField(required=False, write_only=True, allow_blank=True)
     current_email_otp = serializers.CharField(required=False, write_only=True, allow_blank=True)
+    current_otp = serializers.CharField(required=False, write_only=True, allow_blank=True)
     profile_picture = serializers.SerializerMethodField()
     profile_picture_file = serializers.ImageField(
         required=False,
@@ -127,6 +128,7 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
             "auth_provider",
             "current_password",
             "current_email_otp",
+            "current_otp",
             "created_at",
             "updated_at",
         )
@@ -163,7 +165,7 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
         new_email = attrs.get("email")
         new_phone = attrs.get("phone_number")
         current_password = (attrs.get("current_password") or "").strip()
-        current_email_otp = (attrs.get("current_email_otp") or "").strip()
+        current_email_otp = (attrs.get("current_email_otp") or attrs.get("current_otp") or "").strip()
 
         email_changed = False
         if new_email:
@@ -198,15 +200,15 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
                         "current_password": "The current password you entered is incorrect."
                     })
             else:
-                # User has unusable password (e.g. Google OAuth user)
+                # User has unusable password (e.g. Google OAuth user or phone-registered teacher)
                 if not current_email_otp:
                     raise serializers.ValidationError({
-                        "current_email_otp": "You logged in with Google. An OTP sent to your current email is required to change email or phone number. Please request a security OTP first."
+                        "current_email_otp": "A security OTP sent to your current email or phone is required to change email or phone number. Please request a security OTP first."
                     })
                 otp_record = OTP.objects.filter(
                     user=user,
                     code=current_email_otp,
-                    channel=OTP.CHANNEL_EMAIL,
+                    channel__in=[OTP.CHANNEL_EMAIL, OTP.CHANNEL_SMS],
                     is_used=False,
                     expires_at__gt=timezone.now(),
                 ).first()
@@ -223,6 +225,7 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
         profile_picture_file = validated_data.pop("profile_picture_file", None)
         validated_data.pop("current_password", None)
         validated_data.pop("current_email_otp", None)
+        validated_data.pop("current_otp", None)
 
         user = instance.user
         updated_user_fields = []

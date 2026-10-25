@@ -89,10 +89,12 @@ class TeacherContactUpdateSecurityTests(TestCase):
             is_active=True,
             is_verified=True,
         )
-        self.profile = TeacherProfile.objects.create(
+        self.profile, _ = TeacherProfile.objects.update_or_create(
             user=self.teacher_user,
-            full_name="Teacher One",
-            phone_number="01711111111",
+            defaults={
+                "full_name": "Teacher One",
+                "phone_number": "01711111111",
+            },
         )
         self.client = APIClient()
         self.client.force_authenticate(self.teacher_user)
@@ -183,4 +185,48 @@ class TeacherContactUpdateSecurityTests(TestCase):
         self.assertEqual(self.teacher_user.email, "google_new@example.com")
         otp.refresh_from_db()
         self.assertTrue(otp.is_used)
+
+    @patch("apps.authentication.views.send_otp_sms", return_value=True)
+    def test_teacher_without_email_sends_security_otp_to_phone(self, mock_send_sms):
+        self.teacher_user.email = None
+        self.teacher_user.phone_number = "01711111111"
+        self.teacher_user.set_unusable_password()
+        self.teacher_user.save()
+
+        otp_resp = self.client.post("/api/teacher/send-security-otp/", format="json")
+        self.assertEqual(otp_resp.status_code, 200)
+        self.assertEqual(otp_resp.data.get("channel"), "sms")
+        self.assertEqual(otp_resp.data.get("phone_number"), "01711111111")
+        mock_send_sms.assert_called_once()
+
+        otp = OTP.objects.get(user=self.teacher_user, is_used=False)
+        self.assertEqual(otp.channel, OTP.CHANNEL_SMS)
+
+        # Updating profile with this SMS OTP should succeed
+        update_resp = self.client.put(
+            "/api/teacher/update-profile/",
+            {
+                "email": "added_email@example.com",
+                "current_otp": otp.code,
+            },
+            format="json",
+        )
+        self.assertEqual(update_resp.status_code, 200)
+        self.teacher_user.refresh_from_db()
+        self.assertEqual(self.teacher_user.email, "added_email@example.com")
+        otp.refresh_from_db()
+        self.assertTrue(otp.is_used)
+
+    def test_teacher_without_email_and_without_phone_returns_400(self):
+        self.teacher_user.email = None
+        self.teacher_user.phone_number = ""
+        self.teacher_user.save()
+        self.profile.phone_number = ""
+        self.profile.save()
+        self.teacher_user.refresh_from_db()
+        self.client.force_authenticate(self.teacher_user)
+
+        response = self.client.post("/api/teacher/send-security-otp/", format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("No email address or phone number found", response.data.get("message", ""))
 

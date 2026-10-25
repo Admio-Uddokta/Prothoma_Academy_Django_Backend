@@ -1,6 +1,6 @@
 from datetime import timedelta
 from pathlib import Path
-
+import dj_database_url
 from decouple import config
 
 from .unfold_config import UNFOLD
@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     'apps.teacher_dashboard',
     'apps.student_dashboard',
     'apps.authentication',
+    'apps.administrator',
 ]
 
 
@@ -109,23 +110,23 @@ WSGI_APPLICATION = 'project.wsgi.application'
 ASGI_APPLICATION = 'project.asgi.application'
 
 
-# DATABASES = {
-#     'default': dj_database_url.config(
-#         default=f'sqlite:///{BASE_DIR / "db.sqlite3"}',
-#         conn_max_age=600,
-#     )
-# }
-
 DATABASES = {
-    "default": {
-        "ENGINE": config('DB_ENGINE'),
-        "NAME": config('DB_NAME'),
-        "USER": config('DB_USER'),
-        "PASSWORD": config('DB_PASSWORD'),
-        "HOST": config('DB_HOST'),
-        "PORT": config('DB_PORT'),
-    }
+    'default': dj_database_url.config(
+        default=f'sqlite:///{BASE_DIR / "db.sqlite3"}',
+        conn_max_age=600,
+    )
 }
+
+# DATABASES = {
+#     "default": {
+#         "ENGINE": config('DB_ENGINE'),
+#         "NAME": config('DB_NAME'),
+#         "USER": config('DB_USER'),
+#         "PASSWORD": config('DB_PASSWORD'),
+#         "HOST": config('DB_HOST'),
+#         "PORT": config('DB_PORT'),
+#     }
+# }
 
 
 # AUTH_PASSWORD_VALIDATORS = [

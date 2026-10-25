@@ -1,0 +1,44 @@
+from django.urls import path
+from apps.administrator.views import (
+    AdminActivityLogListView,
+    AdminDeviceSessionListView,
+    AdminDeviceSessionRevokeView,
+    AdminManualEnrollmentListView,
+    AdminOTPListView,
+    AdminPaymentApprovalActionView,
+    AdminPaymentApprovalListView,
+    AdminUserManagementDetailView,
+    AdminUserManagementListView,
+    SystemPermissionListView,
+    RoleDefaultPermissionsView,
+    UserPermissionMatrixView,
+)
+
+app_name = "administrator"
+
+urlpatterns = [
+    # 1. Roles & Permissions (Matrix)
+    path("permissions/", SystemPermissionListView.as_view(), name="system_permissions_list"),
+    path("roles/", RoleDefaultPermissionsView.as_view(), name="role_default_permissions_list"),
+    path("roles/<str:role_name>/", RoleDefaultPermissionsView.as_view(), name="role_default_permissions_detail"),
+    path("users/<int:user_id>/permission-matrix/", UserPermissionMatrixView.as_view(), name="user_permission_matrix"),
+
+    # 2. Activity Logs
+    path("activity-logs/", AdminActivityLogListView.as_view(), name="admin_activity_logs"),
+
+    # 3. User Management
+    path("users/", AdminUserManagementListView.as_view(), name="admin_users_list_create"),
+    path("users/<int:pk>/", AdminUserManagementDetailView.as_view(), name="admin_user_detail_update_delete"),
+
+    # 4. Device Sessions & OTPs
+    path("device-sessions/", AdminDeviceSessionListView.as_view(), name="admin_device_sessions"),
+    path("device-sessions/<int:pk>/", AdminDeviceSessionRevokeView.as_view(), name="admin_device_session_revoke"),
+    path("otps/", AdminOTPListView.as_view(), name="admin_otps"),
+
+    # 5. Payments & Approvals
+    path("payments/", AdminPaymentApprovalListView.as_view(), name="admin_payments_list"),
+    path("payments/<int:pk>/", AdminPaymentApprovalActionView.as_view(), name="admin_payment_action"),
+
+    # 6. Manual Enrollments
+    path("enrollments/", AdminManualEnrollmentListView.as_view(), name="admin_enrollments"),
+]
