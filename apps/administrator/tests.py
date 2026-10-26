@@ -191,3 +191,53 @@ class CustomPermissionSystemTests(TestCase):
         self.assertIn("Overview", group_titles)
         self.assertIn("General", group_titles)
 
+    def test_user_stats_view(self):
+        self.client.force_authenticate(self.super_admin)
+        response = self.client.get("/api/administrator/users/stats/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("cards", response.data)
+        self.assertIn("stats", response.data)
+
+        cards = response.data["cards"]
+        self.assertEqual(len(cards), 6)
+
+        card_keys = [c["key"] for c in cards]
+        self.assertEqual(card_keys, ["total_user", "student", "teacher", "manager", "admin", "super_admin"])
+
+        for card in cards:
+            self.assertIn("title", card)
+            self.assertIn("count", card)
+            self.assertIn("change", card)
+            self.assertIn("change_type", card)
+
+        # Check total_user equals count of all users
+        total_user_card = next(c for c in cards if c["key"] == "total_user")
+        self.assertGreaterEqual(total_user_card["count"], 2)
+
+    def test_user_list_with_include_stats(self):
+        self.client.force_authenticate(self.super_admin)
+        response = self.client.get("/api/administrator/users/?include_stats=true")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("cards", response.data)
+        self.assertIn("stats", response.data)
+        self.assertEqual(len(response.data["cards"]), 6)
+
+    def test_pagination_page_links(self):
+        self.client.force_authenticate(self.super_admin)
+        response = self.client.get("/api/administrator/users/?limit=1&page=1")
+        self.assertEqual(response.status_code, 200)
+        pagination = response.data["pagination"]
+        self.assertEqual(pagination["page"], 1)
+        self.assertEqual(pagination["limit"], 1)
+        self.assertIsNone(pagination["previous_page"])
+        self.assertIsNone(pagination["previous_link"])
+        self.assertIsNone(pagination["previous"])
+        self.assertIn("page=2", pagination["next_page"])
+        self.assertIsNotNone(pagination["next_link"])
+        self.assertIn("page=2", pagination["next_link"])
+        self.assertEqual(pagination["next_page_number"], 2)
+        self.assertIsNone(pagination["previous_page_number"])
+        self.assertIsNotNone(pagination["first_link"])
+        self.assertIsNotNone(pagination["last_link"])
+
+

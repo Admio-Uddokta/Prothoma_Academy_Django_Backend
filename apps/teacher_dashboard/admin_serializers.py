@@ -8,6 +8,8 @@ from apps.payments.models import CourseEnrollment, PaymentInstruction, PaymentSu
 
 
 class UserSerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(read_only=True)
+
     class Meta:
         model = User
         fields = (

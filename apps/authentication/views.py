@@ -364,9 +364,6 @@ class TeacherGoogleOAuthLoginView(APIView):
             if not user.is_verified:
                 user.is_verified = True
                 update_fields.append("is_verified")
-            if full_name and user.full_name != full_name:
-                user.full_name = full_name
-                update_fields.append("full_name")
             if user.google_id != google_id:
                 user.google_id = google_id
                 update_fields.append("google_id")

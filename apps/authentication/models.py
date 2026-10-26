@@ -1,11 +1,13 @@
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin, BaseUserManager
+from django.core.exceptions import ValidationError
 import uuid
 from django.conf import settings
 
 
 class UserManager(BaseUserManager):
     def create_user(self, email=None, password=None, **extra_fields):
+        full_name = extra_fields.pop("full_name", "")
         if not email and not extra_fields.get("phone_number"):
             raise ValueError("Either email or phone_number is required")
         if email:
@@ -13,6 +15,7 @@ class UserManager(BaseUserManager):
         extra_fields.setdefault("is_active", False)
         user = self.model(email=email or None, **extra_fields)
         user.set_password(password)
+        user._initial_full_name = full_name
         user.save(using=self._db)
         return user
 
@@ -42,10 +45,9 @@ class AuthProvider(models.TextChoices):
     LOCAL = "local", "Email/Phone + Password"
     GOOGLE = "google", "Google"
 
+
 class User(AbstractBaseUser, PermissionsMixin):
-    username = models.CharField(max_length=150, unique=True, null=True, blank=True, editable=False)
     email = models.EmailField(unique=True, blank=True, null=True)
-    full_name = models.CharField(max_length=160, blank=True, default="")
     role = models.CharField(max_length=20, choices=UserRole.choices, default=UserRole.STUDENT)
     phone_number = models.CharField(max_length=20, blank=True, default="")
     is_active = models.BooleanField(default=False)
@@ -68,9 +70,38 @@ class User(AbstractBaseUser, PermissionsMixin):
         return self.email or self.phone_number or f"User {self.pk}"
 
     def save(self, *args, **kwargs):
-        if not self.username:
-            self.username = self.email or self.phone_number or None
+        is_new = self._state.adding
         super().save(*args, **kwargs)
+        if not is_new:
+            try:
+                sp = getattr(self, "student_profile", None)
+                if sp and sp.phone_number != self.phone_number:
+                    type(sp).objects.filter(pk=sp.pk).update(phone_number=self.phone_number)
+            except Exception:
+                pass
+
+            try:
+                tp = getattr(self, "teacher_profile", None)
+                if tp and tp.phone_number != self.phone_number:
+                    type(tp).objects.filter(pk=tp.pk).update(phone_number=self.phone_number)
+            except Exception:
+                pass
+
+    @property
+    def full_name(self):
+        profile = self.profile
+        if profile:
+            return getattr(profile, "full_name", "") or ""
+        return getattr(self, "_initial_full_name", "") or ""
+
+    @full_name.setter
+    def full_name(self, value):
+        self._initial_full_name = value
+        profile = self.profile
+        if profile:
+            profile.full_name = value
+            if profile.pk:
+                type(profile).objects.filter(pk=profile.pk).update(full_name=value)
 
     def get_full_name(self):
         return (self.full_name or "").strip() or self.email or self.phone_number or "User"
@@ -79,21 +110,17 @@ class User(AbstractBaseUser, PermissionsMixin):
         return (self.full_name or "").strip() or self.email or self.phone_number or "User"
 
     def clean(self):
+        super().clean()
         if not self.email and not self.phone_number:
-            from django.core.exceptions import ValidationError
             raise ValidationError("Provide at least an email address or a phone number.")
 
     @property
     def profile(self):
-        profile = None
         if self.role == UserRole.TEACHER:
-            profile = getattr(self, "teacher_profile", None)
+            return getattr(self, "teacher_profile", None)
         elif self.role == UserRole.STUDENT:
-            profile = getattr(self, "student_profile", None)
-
-        if profile is None:
-            profile = getattr(self, "legacy_profile", None)
-        return profile
+            return getattr(self, "student_profile", None)
+        return getattr(self, "teacher_profile", None) or getattr(self, "student_profile", None)
 
 
 class OTP(models.Model):
@@ -127,23 +154,6 @@ class PasswordResetSession(models.Model):
     token = models.UUIDField(default=uuid.uuid4, unique=True)
     expires_at = models.DateTimeField()
     is_used = models.BooleanField(default=False)
-
-
-class Profile(models.Model):
-    """Shared account profile for fields not specific to teachers or students."""
-
-    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="legacy_profile")
-    avatar = models.ImageField(upload_to="avatars/", null=True, blank=True)
-    bio = models.TextField(blank=True, default="")
-    date_of_birth = models.DateField(null=True, blank=True)
-    address_line = models.CharField(max_length=255, blank=True, default="")
-    district = models.CharField(max_length=100, blank=True, default="")
-    institution = models.CharField(max_length=150, blank=True, default="")
-    class_level = models.CharField(max_length=50, blank=True, default="")
-    total_points = models.PositiveIntegerField(default=0, blank=True, null=True)
-
-    def __str__(self):
-        return f"Profile<{self.user}>"
 
 
 class UserStreak(models.Model):

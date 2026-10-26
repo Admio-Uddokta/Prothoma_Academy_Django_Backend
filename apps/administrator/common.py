@@ -1,0 +1,167 @@
+"""
+apps/administrator/common.py
+
+Common helper utilities and functions for the Administrator module:
+- Pagination helper with dynamic page link generation (_paginate, _build_page_link)
+- User Management statistics cards calculation (get_user_management_stats, ROLES_STATS_CONFIG)
+"""
+
+from datetime import timedelta
+from django.utils import timezone
+from rest_framework.utils.urls import replace_query_param
+
+from apps.authentication.models import User, UserRole
+
+
+def _build_page_link(request, page_num):
+    """Generate absolute URL with updated page query parameter, preserving existing filters."""
+    if not request or page_num is None:
+        return None
+    try:
+        url = request.build_absolute_uri()
+        return replace_query_param(url, "page", page_num)
+    except Exception:
+        return f"?page={page_num}"
+
+
+def _paginate(request, queryset, default_limit=15):
+    """
+    Standard pagination for admin list views.
+    Returns: (items, pagination_dict)
+    """
+    try:
+        page = max(1, int(request.query_params.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+
+    try:
+        limit = max(1, min(100, int(request.query_params.get("limit", default_limit))))
+    except (TypeError, ValueError):
+        limit = default_limit
+
+    total = queryset.count()
+    pages = (total + limit - 1) // limit if limit else 1
+    if pages == 0:
+        pages = 1
+
+    start = (page - 1) * limit
+    end = start + limit
+    items = queryset[start:end]
+
+    previous_page_num = page - 1 if page > 1 else None
+    next_page_num = page + 1 if page < pages else None
+
+    previous_link = _build_page_link(request, previous_page_num)
+    next_link = _build_page_link(request, next_page_num)
+    first_link = _build_page_link(request, 1)
+    last_link = _build_page_link(request, pages)
+
+    pagination = {
+        "total": total,
+        "page": page,
+        "limit": limit,
+        "pages": pages,
+        "previous_page": previous_link,
+        "next_page": next_link,
+    }
+
+    return items, pagination
+
+
+ROLES_STATS_CONFIG = [
+    {
+        "key": "total_user",
+        "title": "Total User",
+        "role": None,
+    },
+    {
+        "key": "student",
+        "title": "Student",
+        "role": UserRole.STUDENT,
+    },
+    {
+        "key": "teacher",
+        "title": "Teacher",
+        "role": UserRole.TEACHER,
+    },
+    {
+        "key": "manager",
+        "title": "Manager",
+        "role": UserRole.MANAGER,
+    },
+    {
+        "key": "admin",
+        "title": "Admin",
+        "role": UserRole.ADMIN,
+    },
+    {
+        "key": "super_admin",
+        "title": "Super Admin",
+        "role": UserRole.SUPER_ADMIN,
+    },
+]
+
+
+def get_user_management_stats(status_filter=None):
+    """
+    Computes statistics cards matching Figma User Management top metrics:
+    Total User, Student, Teacher, Manager, Admin, Super Admin.
+    Includes count and growth rate relative to previous month (30 days ago).
+    """
+    now = timezone.now()
+    thirty_days_ago = now - timedelta(days=30)
+
+    base_qs = User.objects.all()
+    if status_filter is not None:
+        if str(status_filter).lower() in ("active", "true", "1"):
+            base_qs = base_qs.filter(is_active=True)
+        elif str(status_filter).lower() in ("inactive", "false", "0"):
+            base_qs = base_qs.filter(is_active=False)
+
+    cards = []
+
+    for cfg in ROLES_STATS_CONFIG:
+        role = cfg["role"]
+        if role is None:
+            curr_qs = base_qs
+            prev_qs = base_qs.filter(date_joined__lt=thirty_days_ago)
+        else:
+            curr_qs = base_qs.filter(role=role)
+            prev_qs = base_qs.filter(role=role, date_joined__lt=thirty_days_ago)
+
+        current_count = curr_qs.count()
+        prev_count = prev_qs.count()
+
+        if prev_count == 0:
+            if current_count > 0:
+                change = "+100%"
+                change_type = "increase"
+            else:
+                change = "0.0%"
+                change_type = "neutral"
+        else:
+            diff = current_count - prev_count
+            pct = (diff / prev_count) * 100.0
+            if pct > 0:
+                change = f"+{pct:.1f}%"
+                change_type = "increase"
+            elif pct < 0:
+                change = f"{pct:.1f}%"
+                change_type = "decrease"
+            else:
+                change = "0.0%"
+                change_type = "neutral"
+
+        cards.append({
+            "key": cfg["key"],
+            "title": cfg["title"],
+            "role": role,
+            "count": current_count,
+            "change": change,
+            "change_type": change_type,
+        })
+
+    return {
+        "cards": cards,
+        "stats": {c["key"]: c["count"] for c in cards},
+    }

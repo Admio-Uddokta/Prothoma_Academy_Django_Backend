@@ -1,12 +1,15 @@
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
-from apps.content.models import UserRole
+from apps.authentication.models import UserRole
 
 
 class StudentProfileManager(models.Manager):
     def get_queryset(self):
-        return super().get_queryset().select_related("user").filter(user__role=UserRole.STUDENT)
+        return super().get_queryset().select_related("user")
+
+    def students(self):
+        return self.get_queryset().filter(user__role=UserRole.STUDENT)
 
 
 class StudentProfile(models.Model):
@@ -27,7 +30,7 @@ class StudentProfile(models.Model):
     objects = StudentProfileManager()
 
     class Meta:
-        ordering = ["user__email"]
+        ordering = ["-created_at"]
         verbose_name = "Student profile"
         verbose_name_plural = "Student profiles"
 
@@ -35,10 +38,46 @@ class StudentProfile(models.Model):
     def role(self):
         return UserRole.STUDENT
 
+    @property
+    def avatar(self):
+        return self.profile_picture
+
+    @property
+    def institution(self):
+        return self.student_institution
+
+    @property
+    def class_level(self):
+        return self.student_level
+
     def save(self, *args, **kwargs):
-        if self.user_id and self.user.role != UserRole.STUDENT:
-            self.user.role = UserRole.STUDENT
-            self.user.save(update_fields=["role"])
+        is_new = self._state.adding
+        if self.user_id:
+            user = self.user
+            updated_fields = []
+
+            if is_new:
+                if not self.full_name and getattr(user, "_initial_full_name", ""):
+                    self.full_name = getattr(user, "_initial_full_name", "")
+                if not self.phone_number and user.phone_number:
+                    self.phone_number = user.phone_number
+
+            if self.phone_number != user.phone_number:
+                user.phone_number = self.phone_number
+                updated_fields.append("phone_number")
+
+            if is_new and user.role not in [
+                UserRole.SUPER_ADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+                UserRole.TEACHER,
+            ]:
+                if user.role != UserRole.STUDENT:
+                    user.role = UserRole.STUDENT
+                    updated_fields.append("role")
+
+            if updated_fields:
+                user.save(update_fields=updated_fields)
         super().save(*args, **kwargs)
 
 

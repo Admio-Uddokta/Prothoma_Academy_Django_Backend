@@ -9,10 +9,12 @@ from apps.administrator.views import (
     AdminPaymentApprovalListView,
     AdminUserManagementDetailView,
     AdminUserManagementListView,
+    AdminUserStatsView,
     SystemPermissionListView,
     RoleDefaultPermissionsView,
     UserPermissionMatrixView,
     AdminNavigationMenuView,
+    AdminInstitutionListView,
 )
 
 app_name = "administrator"
@@ -29,6 +31,8 @@ urlpatterns = [
 
     # 3. User Management
     path("users/", AdminUserManagementListView.as_view(), name="admin_users_list_create"),
+    path("users/stats/", AdminUserStatsView.as_view(), name="admin_users_stats"),
+    path("users/institution-list/", AdminInstitutionListView.as_view(), name="admin_institution_list"),
     path("users/<int:pk>/", AdminUserManagementDetailView.as_view(), name="admin_user_detail_update_delete"),
 
     # 4. Device Sessions & OTPs

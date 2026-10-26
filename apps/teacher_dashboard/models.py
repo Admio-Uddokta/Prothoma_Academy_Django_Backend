@@ -7,7 +7,10 @@ from apps.authentication.models import UserRole
 
 class TeacherProfileManager(models.Manager):
     def get_queryset(self):
-        return super().get_queryset().select_related("user").prefetch_related("assigned_categories").filter(user__role=UserRole.TEACHER)
+        return super().get_queryset().select_related("user").prefetch_related("assigned_categories")
+
+    def teachers(self):
+        return self.get_queryset().filter(user__role=UserRole.TEACHER)
 
 
 class TeacherProfile(models.Model):
@@ -44,7 +47,7 @@ class TeacherProfile(models.Model):
     objects = TeacherProfileManager()
 
     class Meta:
-        ordering = ["user__email"]
+        ordering = ["-created_at"]
         verbose_name = "Teacher profile"
         verbose_name_plural = "Teacher profiles"
 
@@ -52,18 +55,49 @@ class TeacherProfile(models.Model):
     def role(self):
         return UserRole.TEACHER
 
+    @property
+    def avatar(self):
+        return self.profile_picture
+
+    @property
+    def institution(self):
+        return self.teacher_institution
+
     def save(self, *args, **kwargs):
-        if self.user_id and self.user.role != UserRole.TEACHER:
-            self.user.role = UserRole.TEACHER
-            self.user.save(update_fields=["role"])
+        is_new = self._state.adding
+        if self.user_id:
+            user = self.user
+            updated_fields = []
+
+            if is_new:
+                if not self.full_name and getattr(user, "_initial_full_name", ""):
+                    self.full_name = getattr(user, "_initial_full_name", "")
+                if not self.phone_number and user.phone_number:
+                    self.phone_number = user.phone_number
+
+            if self.phone_number != user.phone_number:
+                user.phone_number = self.phone_number
+                updated_fields.append("phone_number")
+
+            if is_new and user.role not in [
+                UserRole.SUPER_ADMIN,
+                UserRole.ADMIN,
+                UserRole.MANAGER,
+            ]:
+                if user.role != UserRole.TEACHER:
+                    user.role = UserRole.TEACHER
+                    updated_fields.append("role")
+
+            if updated_fields:
+                user.save(update_fields=updated_fields)
         super().save(*args, **kwargs)
 
     @property
     def assigned_subcategories(self):
-        if not self.pk:
-            from apps.courses.models import Subcategory
-            return Subcategory.objects.none()
         from apps.courses.models import Subcategory
+
+        if not self.pk:
+            return Subcategory.objects.none()
         return Subcategory.objects.filter(category__in=self.assigned_categories.all()).select_related("category")
 
 

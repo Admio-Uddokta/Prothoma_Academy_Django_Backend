@@ -240,11 +240,6 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
             user.phone_number = new_phone
             updated_user_fields.append("phone_number")
 
-        full_name = validated_data.get("full_name")
-        if full_name and full_name != user.full_name:
-            user.full_name = full_name
-            updated_user_fields.append("full_name")
-
         if updated_user_fields:
             user.save(update_fields=updated_user_fields)
 
@@ -370,7 +365,7 @@ class StudentLoginSerializer(_PhoneMixin, serializers.Serializer):
 
 class StudentProfileSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source="user.email", read_only=True)
-    full_name = serializers.CharField(source="user.full_name")
+    full_name = serializers.CharField(required=False, allow_blank=True)
     phone_number = serializers.CharField(source="user.phone_number", read_only=True)
     profile_picture = serializers.ImageField(required=False, allow_null=True)
     profile_picture_url = serializers.SerializerMethodField(read_only=True)
@@ -400,13 +395,7 @@ class StudentProfileSerializer(serializers.ModelSerializer):
         return None
 
     def update(self, instance, validated_data):
-        user_data = validated_data.pop("user", {})
-        user = instance.user
-        if "full_name" in user_data and user_data["full_name"] != user.full_name:
-            user.full_name = user_data["full_name"]
-        if user_data:
-            user.save(update_fields=["full_name"])
-
+        validated_data.pop("user", None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()

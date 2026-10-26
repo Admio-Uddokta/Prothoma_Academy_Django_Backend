@@ -38,7 +38,7 @@ except admin.sites.NotRegistered:
 
 @admin.register(User)
 class UserAdmin(DjangoUserAdmin, ModelAdmin):
-    readonly_fields = ("last_login", "date_joined")
+    readonly_fields = ("last_login", "date_joined", "full_name")
     fieldsets = (
         (None, {"fields": ("email", "password")}),
         ("Personal info", {"fields": ("full_name",)}),
@@ -60,7 +60,7 @@ class UserAdmin(DjangoUserAdmin, ModelAdmin):
             None,
             {
                 "classes": ("wide",),
-                "fields": ("email", "full_name", "password1", "password2"),
+                "fields": ("email", "password1", "password2"),
             },
         ),
     )
@@ -76,7 +76,7 @@ class UserAdmin(DjangoUserAdmin, ModelAdmin):
         "date_joined",
     )
     list_filter = ("is_staff", "is_superuser", "is_active", "date_joined")
-    search_fields = ("email", "phone_number", "full_name")
+    search_fields = ("email", "phone_number", "student_profile__full_name", "teacher_profile__full_name")
     ordering = ("-date_joined",)
     date_hierarchy = "date_joined"
 
@@ -101,7 +101,7 @@ class UserAdmin(DjangoUserAdmin, ModelAdmin):
     def active_enrollments(self, obj):
         return obj.active_enrollment_total
 
-    @admin.display(description="Full name", ordering="full_name")
+    @admin.display(description="Full name")
     def full_name(self, obj):
         return getattr(getattr(obj, "profile", None), "full_name", "") or obj.get_full_name() or "—"
 

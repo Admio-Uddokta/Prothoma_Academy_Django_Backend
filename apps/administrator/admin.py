@@ -19,7 +19,8 @@ class UserSystemPermissionAdmin(ModelAdmin):
     search_fields = (
         "user__email",
         "user__phone_number",
-        "user__full_name",
+        "user__student_profile__full_name",
+        "user__teacher_profile__full_name",
         "permission__name",
         "permission__codename",
     )
@@ -33,7 +34,8 @@ class AdminActivityLogAdmin(ModelAdmin):
     list_filter = ("resource", "action", "created_at")
     search_fields = (
         "actor__email",
-        "actor__full_name",
+        "actor__student_profile__full_name",
+        "actor__teacher_profile__full_name",
         "action",
         "resource",
         "description",

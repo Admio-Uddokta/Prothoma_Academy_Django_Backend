@@ -417,7 +417,8 @@ class AdminDeviceSessionListView(APIView):
         if search:
             queryset = queryset.filter(
                 Q(user__email__icontains=search)
-                | Q(user__full_name__icontains=search)
+                | Q(user__student_profile__full_name__icontains=search)
+                | Q(user__teacher_profile__full_name__icontains=search)
                 | Q(jti__icontains=search)
                 | Q(ip_address__icontains=search)
             )
@@ -453,7 +454,8 @@ class AdminOTPListView(APIView):
         if search:
             queryset = queryset.filter(
                 Q(user__email__icontains=search)
-                | Q(user__full_name__icontains=search)
+                | Q(user__student_profile__full_name__icontains=search)
+                | Q(user__teacher_profile__full_name__icontains=search)
                 | Q(code__icontains=search)
             )
 

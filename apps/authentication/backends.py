@@ -6,17 +6,16 @@ from django.db.models import Q
 class EmailOrPhoneBackend(ModelBackend):
     def authenticate(self, request, username=None, password=None, **kwargs):
         UserModel = get_user_model()
-        if username is None:
-            username = kwargs.get(UserModel.USERNAME_FIELD)
+        credential = username or kwargs.get(UserModel.USERNAME_FIELD) or kwargs.get("email") or kwargs.get("phone_number")
 
-        if username is None or password is None:
+        if credential is None or password is None:
             return None
 
         try:
             user = UserModel.objects.get(
-                Q(email__iexact=username) | Q(phone_number=username)
+                Q(email__iexact=credential) | Q(phone_number=credential)
             )
-        except UserModel.DoesNotExist:
+        except (UserModel.DoesNotExist, UserModel.MultipleObjectsReturned):
             UserModel().set_password(password)
             return None
 

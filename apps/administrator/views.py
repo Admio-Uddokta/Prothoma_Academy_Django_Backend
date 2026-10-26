@@ -9,7 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.authentication.models import User, OTP
+from apps.authentication.models import User, OTP, UserRole
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile
 from apps.courses.models import Course, Bundle
@@ -55,23 +55,13 @@ from apps.administrator.serializers import (
     UserPermissionMatrixSaveSerializer,
     UserSummarySerializer,
 )
-
-
-def _paginate(request, queryset, default_limit=20):
-    try:
-        page = max(1, int(request.query_params.get("page", 1)))
-    except (TypeError, ValueError):
-        page = 1
-
-    try:
-        limit = max(1, min(100, int(request.query_params.get("limit", default_limit))))
-    except (TypeError, ValueError):
-        limit = default_limit
-
-    total = queryset.count()
-    start = (page - 1) * limit
-    end = start + limit
-    return queryset[start:end], total, page, limit
+from apps.authentication.utils.common import api_error, api_response
+from apps.administrator.common import (
+    _build_page_link,
+    _paginate,
+    get_user_management_stats,
+    ROLES_STATS_CONFIG,
+)
 
 
 # ==============================================================================
@@ -85,10 +75,12 @@ class SystemPermissionListView(APIView):
     def get(self, request):
         permissions = SystemPermission.objects.filter(is_active=True).order_by("module", "codename")
         serializer = SystemPermissionSerializer(permissions, many=True)
-        return Response({
-            "total_permissions": permissions.count(),
-            "permissions": serializer.data,
-        }, status=status.HTTP_200_OK)
+        return api_response(
+            message="System permissions retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            total_permissions=permissions.count(),
+            permissions=serializer.data,
+        )
 
 
 class RoleDefaultPermissionsView(APIView):
@@ -116,15 +108,17 @@ class RoleDefaultPermissionsView(APIView):
             is_super = "*" in role_data["permissions"]
             total_count = len(DEFAULT_PERMISSIONS) if is_super else len(role_data["permissions"])
             
-            return Response({
-                "role": target_role,
-                "name": role_data["name"],
-                "description": role_data["description"],
-                "total_permissions": total_count,
-                "permissions": get_role_permissions_by_resource(target_role),
-                "granted_permissions": role_data["permissions"],
-                "matrix": get_role_permission_matrix(target_role),
-            }, status=status.HTTP_200_OK)
+            return api_response(
+                message="Role default permissions retrieved successfully",
+                status_code=status.HTTP_200_OK,
+                role=target_role,
+                name=role_data["name"],
+                description=role_data["description"],
+                total_permissions=total_count,
+                permissions=get_role_permissions_by_resource(target_role),
+                granted_permissions=role_data["permissions"],
+                matrix=get_role_permission_matrix(target_role),
+            )
 
         data = {}
         for r_key, r_val in ROLE_DEFAULT_PERMISSIONS.items():
@@ -138,9 +132,11 @@ class RoleDefaultPermissionsView(APIView):
                 "granted_permissions": r_val["permissions"],
             }
 
-        return Response({
-            "roles": data,
-        }, status=status.HTTP_200_OK)
+        return api_response(
+            message="Role default permissions retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            roles=data,
+        )
 
 
 
@@ -186,17 +182,28 @@ class UserPermissionMatrixView(APIView):
             "assigned_codenames": sorted(list(assigned_codenames)),
             "total_assigned": len(assigned_codenames),
         }
-        return Response(data, status=status.HTTP_200_OK)
+        return api_response(
+            message="User permission matrix retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            data=data,
+        )
 
     def post(self, request, user_id):
         # Superadmin or Admin with permission.edit
         if not (is_super_admin(request.user) or has_custom_permission(request.user, "permission.edit")):
-            return Response({"message": "Super Admin access or 'permission.edit' required."}, status=status.HTTP_403_FORBIDDEN)
+            return api_error(
+                message="Super Admin access or 'permission.edit' required.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
 
         target_user = get_object_or_404(User, pk=user_id)
         serializer = UserPermissionMatrixSaveSerializer(data=request.data)
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return api_error(
+                message="Invalid data provided.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
 
         # Collect target codenames either from flat codenames or matrix checkboxes
         target_codenames = set()
@@ -283,24 +290,39 @@ class AdminActivityLogListView(APIView):
                 | Q(actor__full_name__icontains=search)
             )
 
-        items, total, page, limit = _paginate(request, logs, default_limit=25)
+        items, pagination = _paginate(request, logs, default_limit=15)
         serializer = AdminActivityLogSerializer(items, many=True)
 
-        return Response({
-            "message": "Activity logs retrieved successfully",
-            "data": serializer.data,
-            "pagination": {
-                "total": total,
-                "page": page,
-                "limit": limit,
-                "pages": (total + limit - 1) // limit if limit else 1,
-            },
-        }, status=status.HTTP_200_OK)
+        return api_response(
+            message="Activity logs retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            data=serializer.data,
+            pagination=pagination,
+        )
 
 
 # ==============================================================================
 # 3. USER MANAGEMENT VIEWS (Figma: User Management & Add Users Modal)
 # ==============================================================================
+
+class AdminUserStatsView(APIView):
+    """
+    GET /api/administrator/users/stats/
+    Returns 6 overview metric cards for User Management dashboard:
+    Total User, Student, Teacher, Manager, Admin, Super Admin.
+    """
+    permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
+
+    def get(self, request):
+        status_filter = request.query_params.get("status")
+        stats_data = get_user_management_stats(status_filter=status_filter)
+        return api_response(
+            message="User management stats retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            cards=stats_data["cards"],
+            stats=stats_data["stats"],
+        )
+
 
 class AdminUserManagementListView(APIView):
     """
@@ -328,27 +350,30 @@ class AdminUserManagementListView(APIView):
                 | Q(full_name__icontains=search)
             )
 
-        items, total, page, limit = _paginate(request, queryset, default_limit=20)
+        items, pagination = _paginate(request, queryset, default_limit=15)
         data = UserSummarySerializer(items, many=True).data
 
-        return Response({
-            "message": "User list retrieved successfully",
-            "data": data,
-            "pagination": {
-                "total": total,
-                "page": page,
-                "limit": limit,
-                "pages": (total + limit - 1) // limit if limit else 1,
-            },
-        }, status=status.HTTP_200_OK)
+        extra_kwargs = {}
+        if request.query_params.get("include_stats") == "true":
+            stats_data = get_user_management_stats(status_filter=is_active)
+            extra_kwargs["cards"] = stats_data["cards"]
+            extra_kwargs["stats"] = stats_data["stats"]
+
+        return api_response(
+            message="User list retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            data=data,
+            pagination=pagination,
+            **extra_kwargs,
+        )
 
     def post(self, request):
         if not has_custom_permission(request.user, "user.edit"):
-            return Response({"message": "Permission denied. 'user.edit' required."}, status=status.HTTP_403_FORBIDDEN)
+            return api_error("Permission denied. 'user.edit' required.")
 
         serializer = AdminUserManagementSerializer(data=request.data)
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return api_error(serializer.errors)
 
         validated = serializer.validated_data
         email = validated.get("email")
@@ -356,14 +381,14 @@ class AdminUserManagementListView(APIView):
         password = validated.get("password")
 
         if not email and not phone:
-            return Response({"message": "Either email or phone number is required."}, status=status.HTTP_400_BAD_REQUEST)
+            return api_error("Either email or phone number is required.")
         if not password:
-            return Response({"message": "Password is required."}, status=status.HTTP_400_BAD_REQUEST)
+            return api_error("Password is required.")
 
         if email and User.objects.filter(email=email.lower()).exists():
-            return Response({"message": "Email is already registered."}, status=status.HTTP_400_BAD_REQUEST)
+            return api_error("Email is already registered.")
         if phone and User.objects.filter(phone_number=phone).exists():
-            return Response({"message": "Phone number is already registered."}, status=status.HTTP_400_BAD_REQUEST)
+            return api_error("Phone number is already registered.")
 
         role = validated.get("role", "student")
         admin_access = validated.get("admin_access", False)
@@ -412,6 +437,22 @@ class AdminUserManagementListView(APIView):
             "message": "User created successfully",
             "data": UserSummarySerializer(user).data,
         }, status=status.HTTP_201_CREATED)
+
+
+
+class AdminInstitutionListView(APIView):
+    def get(self, request):
+        queryset = Institution.objects.all().order_by("-created_at")
+        
+        items, pagination = _paginate(request, queryset, default_limit=15)
+        data = InstitutionSerializer(items, many=True).data
+        
+        return api_response(
+            message="Institution list retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            data=data,
+            pagination=pagination,
+        )
 
 
 class AdminUserManagementDetailView(APIView):
@@ -485,10 +526,10 @@ class AdminDeviceSessionListView(APIView):
         if user_id:
             queryset = queryset.filter(user_id=user_id)
 
-        items, total, page, limit = _paginate(request, queryset, default_limit=25)
+        items, pagination = _paginate(request, queryset, default_limit=15)
         return Response({
             "data": AdminDeviceSessionSerializer(items, many=True).data,
-            "pagination": {"total": total, "page": page, "limit": limit},
+            "pagination": pagination,
         }, status=status.HTTP_200_OK)
 
 
@@ -521,10 +562,10 @@ class AdminOTPListView(APIView):
         if channel:
             queryset = queryset.filter(channel=channel)
 
-        items, total, page, limit = _paginate(request, queryset, default_limit=25)
+        items, pagination = _paginate(request, queryset, default_limit=15)
         return Response({
             "data": AdminOTPLogSerializer(items, many=True).data,
-            "pagination": {"total": total, "page": page, "limit": limit},
+            "pagination": pagination,
         }, status=status.HTTP_200_OK)
 
 
@@ -542,10 +583,10 @@ class AdminPaymentApprovalListView(APIView):
         if submission_status:
             queryset = queryset.filter(status=submission_status)
 
-        items, total, page, limit = _paginate(request, queryset, default_limit=20)
+        items, pagination = _paginate(request, queryset, default_limit=15)
         return Response({
             "data": AdminPaymentSubmissionSerializer(items, many=True, context={"request": request}).data,
-            "pagination": {"total": total, "page": page, "limit": limit},
+            "pagination": pagination,
         }, status=status.HTTP_200_OK)
 
 
@@ -625,10 +666,10 @@ class AdminManualEnrollmentListView(APIView):
 
     def get(self, request):
         queryset = CourseEnrollment.objects.select_related("user", "course").order_by("-granted_at")
-        items, total, page, limit = _paginate(request, queryset, default_limit=25)
+        items, pagination = _paginate(request, queryset, default_limit=15)
         return Response({
             "data": AdminManualEnrollmentSerializer(items, many=True).data,
-            "pagination": {"total": total, "page": page, "limit": limit},
+            "pagination": pagination,
         }, status=status.HTTP_200_OK)
 
     def post(self, request):
