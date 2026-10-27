@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from apps.authentication.models import User, OTP, UserRole
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
-from apps.teacher_dashboard.models import TeacherProfile
+from apps.teacher_dashboard.models import TeacherProfile, TeacherAccess
 from apps.courses.models import Course, Bundle
 from apps.payments.models import (
     CourseEnrollment,
@@ -336,6 +336,7 @@ class AdminUserManagementListView(APIView):
         queryset = (
             User.objects.all()
             .select_related("student_profile", "teacher_profile")
+            .prefetch_related("teacher_accesses__teacher__user")
             .order_by("-date_joined")
         )
 
@@ -410,7 +411,7 @@ class AdminUserManagementListView(APIView):
             )
 
         items, pagination = _paginate(request, queryset, default_limit=15)
-        data = UserSummarySerializer(items, many=True).data
+        data = UserSummarySerializer(items, many=True, context={"request": request}).data
 
         extra_kwargs = {}
         if request.query_params.get("include_stats") == "true":
@@ -452,6 +453,14 @@ class AdminUserManagementListView(APIView):
         role = validated.get("role", "student")
         admin_access = validated.get("admin_access", False)
 
+        is_verified = validated.get("is_verified", True)
+        if validated.get("email_verified") is not None or validated.get("phone_verified") is not None:
+            is_verified = bool(validated.get("email_verified") or validated.get("phone_verified"))
+        elif validated.get("account_verified") is not None:
+            is_verified = bool(validated.get("account_verified"))
+
+        profile_pic = request.FILES.get("profile_picture") or validated.get("profile_picture")
+
         with transaction.atomic():
             user = User.objects.create_user(
                 email=email,
@@ -461,29 +470,64 @@ class AdminUserManagementListView(APIView):
                 role=role,
                 is_active=validated.get("is_active", True),
                 is_staff=admin_access or (role in ["admin", "super_admin"]),
-                is_verified=validated.get("is_verified", True),
+                is_verified=is_verified,
             )
 
             # Create associated profile
             if role == "teacher":
+                raw_subjects = validated.get("teaching_subject", "")
+                if isinstance(raw_subjects, str):
+                    subjects_list = [s.strip() for s in raw_subjects.split(",") if s.strip()]
+                elif isinstance(raw_subjects, list):
+                    subjects_list = raw_subjects
+                else:
+                    subjects_list = []
+
+                tp_defaults = {
+                    "full_name": validated.get("full_name") or user.full_name or "",
+                    "phone_number": user.phone_number,
+                    "teacher_institution": validated.get("institution_name", ""),
+                    "teacher_qualification": validated.get("education", ""),
+                    "teacher_experience_years": validated.get("experience_years"),
+                    "teacher_subject": subjects_list,
+                    "bio": validated.get("bio", ""),
+                    "quote": validated.get("quote", ""),
+                }
+                if profile_pic:
+                    tp_defaults["profile_picture"] = profile_pic
+
                 TeacherProfile.objects.update_or_create(
                     user=user,
-                    defaults={
-                        "full_name": user.full_name,
-                        "phone_number": user.phone_number,
-                        "teacher_institution": validated.get("institution_name", ""),
-                    },
+                    defaults=tp_defaults,
                 )
             elif role == "student":
+                sp_defaults = {
+                    "full_name": validated.get("full_name") or user.full_name or "",
+                    "student_institution": validated.get("institution_name", ""),
+                    "student_level": validated.get("class_level", ""),
+                    "student_group": validated.get("group", ""),
+                }
+                if profile_pic:
+                    sp_defaults["profile_picture"] = profile_pic
+
                 StudentProfile.objects.update_or_create(
                     user=user,
-                    defaults={
-                        "full_name": user.full_name,
-                        "student_institution": validated.get("institution_name", ""),
-                        "student_level": validated.get("class_level", ""),
-                        "student_group": validated.get("group", ""),
-                    },
+                    defaults=sp_defaults,
                 )
+            elif role == "manager":
+                assigned_teacher_id = validated.get("assigned_teacher_id")
+                if assigned_teacher_id:
+                    teacher = (
+                        TeacherProfile.objects.filter(pk=assigned_teacher_id).first()
+                        or TeacherProfile.objects.filter(user_id=assigned_teacher_id).first()
+                    )
+                    if teacher:
+                        TeacherAccess.objects.filter(grantee=user).delete()
+                        TeacherAccess.objects.create(
+                            grantee=user,
+                            teacher=teacher,
+                            granted_by=request.user,
+                        )
 
             log_admin_activity(
                 request=request,
@@ -493,9 +537,16 @@ class AdminUserManagementListView(APIView):
                 details={"user_id": user.pk, "role": role, "email": user.email},
             )
 
+        fresh_user = (
+            User.objects.filter(pk=user.pk)
+            .select_related("student_profile", "teacher_profile")
+            .prefetch_related("teacher_accesses__teacher__user")
+            .first()
+            or user
+        )
         return Response({
             "message": "User created successfully",
-            "data": UserSummarySerializer(user).data,
+            "data": UserSummarySerializer(fresh_user, context={"request": request}).data,
         }, status=status.HTTP_201_CREATED)
 
 
@@ -743,13 +794,70 @@ class AdminGroupListView(APIView):
         )
 
 
+class AdminTeacherSearchListView(APIView):
+    """
+    GET: Search teachers for Manager assignment (showing top 3 or custom limit).
+    Matches Figma: 'Add/edit manager - searching teacher showing top 3'.
+    Returns matching teachers with avatar, name, email, phone, and institution.
+    """
+    permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
+
+    def get(self, request):
+        search = (
+            request.query_params.get("search")
+            or request.query_params.get("q")
+            or ""
+        ).strip()
+        try:
+            limit = int(request.query_params.get("limit", 3))
+        except (ValueError, TypeError):
+            limit = 3
+
+        queryset = TeacherProfile.objects.select_related("user").filter(user__role=UserRole.TEACHER)
+
+        if search:
+            queryset = queryset.filter(
+                Q(full_name__icontains=search)
+                | Q(user__email__icontains=search)
+                | Q(user__phone_number__icontains=search)
+                | Q(teacher_institution__icontains=search)
+            )
+
+        queryset = queryset.order_by("full_name")[:limit]
+
+        results = []
+        for tp in queryset:
+            avatar_url = None
+            if tp.profile_picture:
+                avatar_url = request.build_absolute_uri(tp.profile_picture.url)
+
+            results.append({
+                "id": tp.id,
+                "user_id": tp.user_id,
+                "name": tp.full_name or (tp.user.get_full_name() if tp.user else "") or tp.user.email,
+                "email": tp.user.email if tp.user else "",
+                "phone_number": tp.user.phone_number if tp.user else "",
+                "avatar": avatar_url,
+                "institution": tp.teacher_institution or "",
+                "qualification": tp.teacher_qualification or "",
+                "subjects": tp.teacher_subject or [],
+            })
+
+        return api_response(
+            message="Teacher search results retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            data=results,
+            count=len(results),
+        )
+
+
 class AdminUserManagementDetailView(APIView):
     """Retrieve, update, or delete user account."""
     permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
 
     def get(self, request, pk):
         user = get_object_or_404(User, pk=pk)
-        return Response({"data": UserSummarySerializer(user).data}, status=status.HTTP_200_OK)
+        return Response({"data": UserSummarySerializer(user, context={"request": request}).data}, status=status.HTTP_200_OK)
 
     def patch(self, request, pk):
         if not has_custom_permission(request.user, "user.edit"):
@@ -757,19 +865,120 @@ class AdminUserManagementDetailView(APIView):
 
         user = get_object_or_404(User, pk=pk)
         data = request.data
+        files = request.FILES
 
-        if "full_name" in data:
-            user.full_name = data["full_name"]
-        if "role" in data:
-            user.role = data["role"]
-        if "is_active" in data:
-            user.is_active = bool(data["is_active"])
-        if "is_staff" in data:
-            user.is_staff = bool(data["is_staff"])
-        if "password" in data and data["password"]:
-            user.set_password(data["password"])
+        with transaction.atomic():
+            if "full_name" in data:
+                user.full_name = data["full_name"]
+            if "email" in data and data["email"]:
+                user.email = data["email"].strip().lower()
+            if "phone_number" in data:
+                user.phone_number = data["phone_number"].strip()
+            if "role" in data:
+                user.role = data["role"]
+            if "is_active" in data:
+                val = data["is_active"]
+                user.is_active = str(val).lower() in ("true", "1", "active")
+            if "is_staff" in data:
+                user.is_staff = bool(data["is_staff"])
+            if "admin_access" in data:
+                user.is_staff = bool(data["admin_access"])
+            if "password" in data and data["password"]:
+                user.set_password(data["password"])
 
-        user.save()
+            # Verification toggles
+            if "is_verified" in data:
+                user.is_verified = bool(data["is_verified"])
+            elif "account_verified" in data:
+                user.is_verified = bool(data["account_verified"])
+            elif "email_verified" in data or "phone_verified" in data:
+                user.is_verified = bool(data.get("email_verified") or data.get("phone_verified"))
+
+            user.save()
+
+            profile_pic = files.get("profile_picture") or data.get("profile_picture")
+
+            # Update Student Profile
+            if user.role == UserRole.STUDENT:
+                sp_defaults = {}
+                if "institution_name" in data:
+                    sp_defaults["student_institution"] = data["institution_name"]
+                elif "student_institution" in data:
+                    sp_defaults["student_institution"] = data["student_institution"]
+
+                if "class_level" in data:
+                    sp_defaults["student_level"] = data["class_level"]
+                elif "student_level" in data:
+                    sp_defaults["student_level"] = data["student_level"]
+
+                if "group" in data:
+                    sp_defaults["student_group"] = data["group"]
+                elif "student_group" in data:
+                    sp_defaults["student_group"] = data["student_group"]
+
+                if profile_pic:
+                    sp_defaults["profile_picture"] = profile_pic
+                if "full_name" in data:
+                    sp_defaults["full_name"] = data["full_name"]
+
+                if sp_defaults:
+                    StudentProfile.objects.update_or_create(user=user, defaults=sp_defaults)
+
+            # Update Teacher Profile
+            elif user.role == UserRole.TEACHER:
+                tp_defaults = {}
+                if "institution_name" in data:
+                    tp_defaults["teacher_institution"] = data["institution_name"]
+                elif "teacher_institution" in data:
+                    tp_defaults["teacher_institution"] = data["teacher_institution"]
+
+                if "education" in data:
+                    tp_defaults["teacher_qualification"] = data["education"]
+                elif "teacher_qualification" in data:
+                    tp_defaults["teacher_qualification"] = data["teacher_qualification"]
+
+                if "experience_years" in data:
+                    try:
+                        tp_defaults["teacher_experience_years"] = int(data["experience_years"])
+                    except (ValueError, TypeError):
+                        pass
+
+                if "teaching_subject" in data:
+                    raw_sub = data["teaching_subject"]
+                    if isinstance(raw_sub, str):
+                        tp_defaults["teacher_subject"] = [s.strip() for s in raw_sub.split(",") if s.strip()]
+                    elif isinstance(raw_sub, list):
+                        tp_defaults["teacher_subject"] = raw_sub
+
+                if "bio" in data:
+                    tp_defaults["bio"] = data["bio"]
+                if "quote" in data:
+                    tp_defaults["quote"] = data["quote"]
+
+                if profile_pic:
+                    tp_defaults["profile_picture"] = profile_pic
+                if "full_name" in data:
+                    tp_defaults["full_name"] = data["full_name"]
+
+                if tp_defaults:
+                    TeacherProfile.objects.update_or_create(user=user, defaults=tp_defaults)
+
+            # Update Manager Assignment (Add or Remove)
+            elif user.role == UserRole.MANAGER:
+                if "assigned_teacher_id" in data:
+                    assigned_id = data.get("assigned_teacher_id")
+                    TeacherAccess.objects.filter(grantee=user).delete()
+                    if assigned_id:
+                        teacher = (
+                            TeacherProfile.objects.filter(pk=assigned_id).first()
+                            or TeacherProfile.objects.filter(user_id=assigned_id).first()
+                        )
+                        if teacher:
+                            TeacherAccess.objects.create(
+                                grantee=user,
+                                teacher=teacher,
+                                granted_by=request.user,
+                            )
 
         log_admin_activity(
             request=request,
@@ -778,7 +987,17 @@ class AdminUserManagementDetailView(APIView):
             description=f"Updated details for user '{user.get_full_name() or user.email}'.",
             details={"user_id": user.pk},
         )
-        return Response({"message": "User updated successfully", "data": UserSummarySerializer(user).data}, status=status.HTTP_200_OK)
+        fresh_user = (
+            User.objects.filter(pk=user.pk)
+            .select_related("student_profile", "teacher_profile")
+            .prefetch_related("teacher_accesses__teacher__user")
+            .first()
+            or user
+        )
+        return Response({
+            "message": "User updated successfully",
+            "data": UserSummarySerializer(fresh_user, context={"request": request}).data,
+        }, status=status.HTTP_200_OK)
 
     def delete(self, request, pk):
         if not has_custom_permission(request.user, "user.delete"):

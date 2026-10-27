@@ -1,7 +1,7 @@
 from rest_framework import serializers
-from apps.authentication.models import User, OTP
+from apps.authentication.models import User, OTP, UserRole
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
-from apps.teacher_dashboard.models import TeacherProfile
+from apps.teacher_dashboard.models import TeacherProfile, TeacherAccess
 from apps.payments.models import CourseEnrollment, PaymentSubmission, EnrollmentStatus, PaymentSubmissionStatus
 from apps.administrator.models import AdminActivityLog, SystemPermission, UserSystemPermission
 from apps.administrator.default_permissions import FIGMA_RESOURCE_MATRIX
@@ -64,9 +64,17 @@ class SystemPermissionSerializer(serializers.ModelSerializer):
 
 
 class UserSummarySerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+    avatar = serializers.SerializerMethodField()
     institution = serializers.SerializerMethodField()
     level = serializers.SerializerMethodField()
     group = serializers.SerializerMethodField()
+    education = serializers.SerializerMethodField()
+    experience_years = serializers.SerializerMethodField()
+    teaching_subject = serializers.SerializerMethodField()
+    bio = serializers.SerializerMethodField()
+    quote = serializers.SerializerMethodField()
+    assigned_teacher = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -76,14 +84,42 @@ class UserSummarySerializer(serializers.ModelSerializer):
             "phone_number",
             "full_name",
             "role",
+            "avatar",
             "is_active",
             "is_staff",
             "is_superuser",
+            "is_verified",
             "institution",
             "level",
             "group",
+            "education",
+            "experience_years",
+            "teaching_subject",
+            "bio",
+            "quote",
+            "assigned_teacher",
             "date_joined",
         )
+
+    def get_full_name(self, obj):
+        sp = getattr(obj, "student_profile", None)
+        if sp and sp.full_name:
+            return sp.full_name
+        tp = getattr(obj, "teacher_profile", None)
+        if tp and tp.full_name:
+            return tp.full_name
+        name = getattr(obj, "full_name", "")
+        return name() if callable(name) else (name or "")
+
+    def get_avatar(self, obj):
+        req = self.context.get("request")
+        sp = getattr(obj, "student_profile", None)
+        if sp and sp.profile_picture:
+            return req.build_absolute_uri(sp.profile_picture.url) if req else sp.profile_picture.url
+        tp = getattr(obj, "teacher_profile", None)
+        if tp and tp.profile_picture:
+            return req.build_absolute_uri(tp.profile_picture.url) if req else tp.profile_picture.url
+        return None
 
     def get_institution(self, obj):
         sp = getattr(obj, "student_profile", None)
@@ -105,6 +141,55 @@ class UserSummarySerializer(serializers.ModelSerializer):
         if sp and getattr(sp, "student_group", None):
             return sp.student_group
         return ""
+
+    def get_education(self, obj):
+        tp = getattr(obj, "teacher_profile", None)
+        return tp.teacher_qualification if tp else ""
+
+    def get_experience_years(self, obj):
+        tp = getattr(obj, "teacher_profile", None)
+        return tp.teacher_experience_years if tp else None
+
+    def get_teaching_subject(self, obj):
+        tp = getattr(obj, "teacher_profile", None)
+        if tp and tp.teacher_subject:
+            if isinstance(tp.teacher_subject, list):
+                return tp.teacher_subject
+            return [s.strip() for s in str(tp.teacher_subject).split(",") if s.strip()]
+        return []
+
+    def get_bio(self, obj):
+        tp = getattr(obj, "teacher_profile", None)
+        return tp.bio if tp else ""
+
+    def get_quote(self, obj):
+        tp = getattr(obj, "teacher_profile", None)
+        return tp.quote if tp else ""
+
+    def get_assigned_teacher(self, obj):
+        if obj.role == UserRole.MANAGER:
+            try:
+                grant = obj.teacher_accesses.select_related("teacher__user").first()
+                if grant and grant.teacher:
+                    t = grant.teacher
+                    req = self.context.get("request")
+                    avatar_url = (
+                        req.build_absolute_uri(t.profile_picture.url)
+                        if req and t.profile_picture
+                        else (t.profile_picture.url if t.profile_picture else None)
+                    )
+                    return {
+                        "id": t.id,
+                        "user_id": t.user_id,
+                        "name": t.full_name or (t.user.get_full_name() if t.user else "") or t.user.email,
+                        "email": t.user.email if t.user else "",
+                        "phone_number": t.user.phone_number if t.user else "",
+                        "avatar": avatar_url,
+                        "institution": t.teacher_institution or "",
+                    }
+            except Exception:
+                pass
+        return None
 
 
 class PermissionMatrixRowSerializer(serializers.Serializer):
@@ -145,9 +230,31 @@ class UserPermissionMatrixSaveSerializer(serializers.Serializer):
 # ==============================================================================
 
 class AdminUserManagementSerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(required=False, allow_blank=True)
+    # Common avatar upload
+    profile_picture = serializers.ImageField(write_only=True, required=False, allow_null=True)
+
+    # Student tab fields
     institution_name = serializers.CharField(write_only=True, required=False, allow_blank=True)
     class_level = serializers.CharField(write_only=True, required=False, allow_blank=True)
     group = serializers.CharField(write_only=True, required=False, allow_blank=True)
+
+    # Teacher tab fields
+    education = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    experience_years = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+    teaching_subject = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    bio = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    quote = serializers.CharField(write_only=True, required=False, allow_blank=True)
+
+    # Manager tab fields
+    assigned_teacher_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+
+    # Verification toggles matching Figma
+    email_verified = serializers.BooleanField(write_only=True, required=False, allow_null=True, default=None)
+    phone_verified = serializers.BooleanField(write_only=True, required=False, allow_null=True, default=None)
+    account_verified = serializers.BooleanField(write_only=True, required=False, allow_null=True, default=None)
+
+    # Password & admin access
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     admin_access = serializers.BooleanField(write_only=True, required=False, default=False)
@@ -167,9 +274,19 @@ class AdminUserManagementSerializer(serializers.ModelSerializer):
             "date_joined",
             "password",
             "confirm_password",
+            "profile_picture",
             "institution_name",
             "class_level",
             "group",
+            "education",
+            "experience_years",
+            "teaching_subject",
+            "bio",
+            "quote",
+            "assigned_teacher_id",
+            "email_verified",
+            "phone_verified",
+            "account_verified",
             "admin_access",
         )
         read_only_fields = ("date_joined", "is_superuser")
@@ -177,7 +294,7 @@ class AdminUserManagementSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         password = attrs.get("password")
         confirm_password = attrs.get("confirm_password")
-        if password or confirm_password:
+        if password and confirm_password is not None:
             if password != confirm_password:
                 raise serializers.ValidationError({"confirm_password": "Passwords do not match."})
         return attrs

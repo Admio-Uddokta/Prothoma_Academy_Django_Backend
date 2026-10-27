@@ -17,6 +17,7 @@ from apps.administrator.views import (
     AdminInstitutionListView,
     AdminLevelListView,
     AdminGroupListView,
+    AdminTeacherSearchListView,
 )
 
 app_name = "administrator"
@@ -37,6 +38,8 @@ urlpatterns = [
     path("users/institution-list/", AdminInstitutionListView.as_view(), name="admin_institution_list"),
     path("users/level-list/", AdminLevelListView.as_view(), name="admin_level_list"),
     path("users/group-list/", AdminGroupListView.as_view(), name="admin_group_list"),
+    path("users/teachers-search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search"),
+    path("teachers/search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search_alias"),
     path("users/<int:pk>/", AdminUserManagementDetailView.as_view(), name="admin_user_detail_update_delete"),
 
     # 4. Device Sessions & OTPs

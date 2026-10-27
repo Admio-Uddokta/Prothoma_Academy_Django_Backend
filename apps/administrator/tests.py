@@ -422,5 +422,206 @@ class CustomPermissionSystemTests(TestCase):
         group_names = [item["name"] for item in group_resp.data["data"]]
         self.assertIn("Humanities", group_names)
 
+    def test_admin_create_teacher_with_all_figma_fields(self):
+        from apps.teacher_dashboard.models import TeacherProfile
+
+        self.client.force_authenticate(self.super_admin)
+
+        payload = {
+            "full_name": "Professor Rafiqul Islam",
+            "email": "dr.rafiqul@example.com",
+            "phone_number": "01788880001",
+            "password": "StrongPassword123!",
+            "role": "teacher",
+            "institution_name": "University of Dhaka",
+            "education": "Ph.D in Applied Physics",
+            "experience_years": 12,
+            "teaching_subject": "Physics, Higher Mathematics",
+            "bio": "Experienced educator with 12+ years of teaching excellence.",
+            "quote": "Education is the most powerful weapon which you can use to change the world.",
+            "account_verified": True,
+            "admin_access": False,
+        }
+
+        resp = self.client.post("/api/administrator/users/", payload, format="json")
+        self.assertEqual(resp.status_code, 201)
+        data = resp.data["data"]
+        self.assertEqual(data["full_name"], "Professor Rafiqul Islam")
+        self.assertEqual(data["email"], "dr.rafiqul@example.com")
+        self.assertEqual(data["role"], "teacher")
+        self.assertEqual(data["institution"], "University of Dhaka")
+        self.assertEqual(data["education"], "Ph.D in Applied Physics")
+        self.assertEqual(data["experience_years"], 12)
+        self.assertEqual(data["teaching_subject"], ["Physics", "Higher Mathematics"])
+        self.assertEqual(data["bio"], "Experienced educator with 12+ years of teaching excellence.")
+        self.assertEqual(data["quote"], "Education is the most powerful weapon which you can use to change the world.")
+        self.assertTrue(data["is_verified"])
+
+        # Check DB
+        tp = TeacherProfile.objects.get(user__email="dr.rafiqul@example.com")
+        self.assertEqual(tp.teacher_qualification, "Ph.D in Applied Physics")
+        self.assertEqual(tp.teacher_experience_years, 12)
+        self.assertEqual(tp.teacher_subject, ["Physics", "Higher Mathematics"])
+        self.assertEqual(tp.bio, "Experienced educator with 12+ years of teaching excellence.")
+        self.assertEqual(tp.quote, "Education is the most powerful weapon which you can use to change the world.")
+
+    def test_admin_teacher_search_for_manager_assignment(self):
+        from apps.teacher_dashboard.models import TeacherProfile
+
+        # Create two teachers
+        t1 = User.objects.create_user(
+            email="search_teacher1@example.com",
+            phone_number="01711119991",
+            password="test-password-123",
+            full_name="Mahmudur Rahman",
+            role=UserRole.TEACHER,
+        )
+        TeacherProfile.objects.update_or_create(
+            user=t1,
+            defaults={
+                "full_name": "Mahmudur Rahman",
+                "teacher_institution": "Dhaka City College",
+                "teacher_qualification": "M.Sc in Chemistry",
+                "teacher_subject": ["Chemistry"],
+            },
+        )
+
+        t2 = User.objects.create_user(
+            email="search_teacher2@example.com",
+            phone_number="01711119992",
+            password="test-password-123",
+            full_name="Fatima Khatun",
+            role=UserRole.TEACHER,
+        )
+        TeacherProfile.objects.update_or_create(
+            user=t2,
+            defaults={
+                "full_name": "Fatima Khatun",
+                "teacher_institution": "Viqarunnisa Noon School",
+                "teacher_qualification": "B.Sc in Biology",
+                "teacher_subject": ["Biology"],
+            },
+        )
+
+        self.client.force_authenticate(self.super_admin)
+
+        # 1. Search by name with limit 3 (default)
+        resp = self.client.get("/api/administrator/users/teachers-search/?search=Mahmudur")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.data["status"])
+        results = resp.data["data"]
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["name"], "Mahmudur Rahman")
+        self.assertEqual(results[0]["email"], "search_teacher1@example.com")
+        self.assertEqual(results[0]["institution"], "Dhaka City College")
+        self.assertEqual(results[0]["qualification"], "M.Sc in Chemistry")
+
+        # 2. Search alias route
+        resp_alias = self.client.get("/api/administrator/teachers/search/?search=Fatima")
+        self.assertEqual(resp_alias.status_code, 200)
+        self.assertEqual(len(resp_alias.data["data"]), 1)
+        self.assertEqual(resp_alias.data["data"][0]["name"], "Fatima Khatun")
+
+    def test_admin_create_manager_with_assigned_teacher_and_unassign(self):
+        from apps.teacher_dashboard.models import TeacherProfile, TeacherAccess
+
+        # Create a teacher
+        t_user = User.objects.create_user(
+            email="assign_target_teacher@example.com",
+            phone_number="01722228881",
+            password="test-password-123",
+            full_name="Target Teacher",
+            role=UserRole.TEACHER,
+        )
+        t_prof, _ = TeacherProfile.objects.update_or_create(
+            user=t_user,
+            defaults={"full_name": "Target Teacher", "teacher_institution": "Rajuk Uttara Model College"},
+        )
+
+        self.client.force_authenticate(self.super_admin)
+
+        # 1. Create manager assigned to this teacher
+        mgr_payload = {
+            "full_name": "Assigned Manager",
+            "email": "manager_assigned@example.com",
+            "phone_number": "01733337771",
+            "password": "Password123!",
+            "role": "manager",
+            "assigned_teacher_id": t_prof.id,
+            "account_verified": True,
+        }
+        create_resp = self.client.post("/api/administrator/users/", mgr_payload, format="json")
+        self.assertEqual(create_resp.status_code, 201)
+        mgr_data = create_resp.data["data"]
+        self.assertEqual(mgr_data["role"], "manager")
+        self.assertIsNotNone(mgr_data["assigned_teacher"])
+        self.assertEqual(mgr_data["assigned_teacher"]["name"], "Target Teacher")
+
+        mgr_user = User.objects.get(email="manager_assigned@example.com")
+        self.assertTrue(TeacherAccess.objects.filter(grantee=mgr_user, teacher=t_prof).exists())
+
+        # 2. Unassign teacher via PATCH (Figma Layer: 'Add/edit manager - assigned' -> click remove)
+        unassign_payload = {
+            "assigned_teacher_id": None,
+        }
+        patch_resp = self.client.patch(f"/api/administrator/users/{mgr_user.id}/", unassign_payload, format="json")
+        self.assertEqual(patch_resp.status_code, 200)
+        updated_data = patch_resp.data["data"]
+        self.assertIsNone(updated_data["assigned_teacher"])
+        self.assertFalse(TeacherAccess.objects.filter(grantee=mgr_user).exists())
+
+    def test_admin_patch_teacher_and_student_details(self):
+        from apps.teacher_dashboard.models import TeacherProfile
+        from apps.student_dashboard.models import StudentProfile
+
+        self.client.force_authenticate(self.super_admin)
+
+        # Create teacher
+        t_user = User.objects.create_user(
+            email="patch_teacher@example.com",
+            phone_number="01755554441",
+            password="test-password-123",
+            full_name="Patch Teacher Initial",
+            role=UserRole.TEACHER,
+        )
+        TeacherProfile.objects.update_or_create(
+            user=t_user,
+            defaults={
+                "full_name": "Patch Teacher Initial",
+                "teacher_institution": "Initial School",
+                "teacher_qualification": "B.Sc",
+                "teacher_experience_years": 3,
+            },
+        )
+
+        # PATCH teacher details
+        patch_payload = {
+            "full_name": "Patch Teacher Updated",
+            "institution_name": "Updated University",
+            "education": "M.Sc & M.Ed",
+            "experience_years": 7,
+            "teaching_subject": "Math, Statistics",
+            "bio": "Updated Teacher Bio",
+            "quote": "Success is no accident.",
+            "is_verified": False,
+        }
+        resp = self.client.patch(f"/api/administrator/users/{t_user.id}/", patch_payload, format="json")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.data["data"]
+        self.assertEqual(data["full_name"], "Patch Teacher Updated")
+        self.assertEqual(data["institution"], "Updated University")
+        self.assertEqual(data["education"], "M.Sc & M.Ed")
+        self.assertEqual(data["experience_years"], 7)
+        self.assertEqual(data["teaching_subject"], ["Math", "Statistics"])
+        self.assertEqual(data["bio"], "Updated Teacher Bio")
+        self.assertEqual(data["quote"], "Success is no accident.")
+        self.assertFalse(data["is_verified"])
+
+        tp = TeacherProfile.objects.get(user=t_user)
+        self.assertEqual(tp.teacher_institution, "Updated University")
+        self.assertEqual(tp.teacher_qualification, "M.Sc & M.Ed")
+        self.assertEqual(tp.teacher_experience_years, 7)
+        self.assertEqual(tp.bio, "Updated Teacher Bio")
+
 
 
