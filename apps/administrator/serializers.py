@@ -64,6 +64,10 @@ class SystemPermissionSerializer(serializers.ModelSerializer):
 
 
 class UserSummarySerializer(serializers.ModelSerializer):
+    institution = serializers.SerializerMethodField()
+    level = serializers.SerializerMethodField()
+    group = serializers.SerializerMethodField()
+
     class Meta:
         model = User
         fields = (
@@ -75,8 +79,32 @@ class UserSummarySerializer(serializers.ModelSerializer):
             "is_active",
             "is_staff",
             "is_superuser",
+            "institution",
+            "level",
+            "group",
             "date_joined",
         )
+
+    def get_institution(self, obj):
+        sp = getattr(obj, "student_profile", None)
+        if sp and sp.student_institution:
+            return sp.student_institution
+        tp = getattr(obj, "teacher_profile", None)
+        if tp and tp.teacher_institution:
+            return tp.teacher_institution
+        return ""
+
+    def get_level(self, obj):
+        sp = getattr(obj, "student_profile", None)
+        if sp and sp.student_level:
+            return sp.student_level
+        return ""
+
+    def get_group(self, obj):
+        sp = getattr(obj, "student_profile", None)
+        if sp and getattr(sp, "student_group", None):
+            return sp.student_group
+        return ""
 
 
 class PermissionMatrixRowSerializer(serializers.Serializer):

@@ -26,6 +26,7 @@ class StudentProfile(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     student_institution = models.CharField(max_length=180, blank=True, null=True, default="")
     student_level = models.CharField(max_length=80, blank=True, null=True, default="")
+    student_group = models.CharField(max_length=80, blank=True, null=True, default="")
 
     objects = StudentProfileManager()
 
@@ -49,6 +50,14 @@ class StudentProfile(models.Model):
     @property
     def class_level(self):
         return self.student_level
+
+    @property
+    def academic_group(self):
+        return self.student_group
+
+    @property
+    def group(self):
+        return self.student_group
 
     def save(self, *args, **kwargs):
         is_new = self._state.adding

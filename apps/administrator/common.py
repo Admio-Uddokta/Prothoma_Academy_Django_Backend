@@ -39,7 +39,11 @@ def _paginate(request, queryset, default_limit=15):
     except (TypeError, ValueError):
         limit = default_limit
 
-    total = queryset.count()
+    try:
+        total = queryset.count()
+    except (TypeError, AttributeError):
+        total = len(queryset)
+
     pages = (total + limit - 1) // limit if limit else 1
     if pages == 0:
         pages = 1

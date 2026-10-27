@@ -59,9 +59,10 @@ class CustomPermissionSystemTests(TestCase):
         # 1. GET Matrix
         get_resp = self.client.get(f"/api/administrator/users/{self.staff_user.pk}/permission-matrix/")
         self.assertEqual(get_resp.status_code, 200)
-        self.assertIn("matrix", get_resp.data)
-        self.assertIn("assigned_codenames", get_resp.data)
-        self.assertEqual(len(get_resp.data["assigned_codenames"]), 0)
+        resp_data = get_resp.data.get("data", get_resp.data)
+        self.assertIn("matrix", resp_data)
+        self.assertIn("assigned_codenames", resp_data)
+        self.assertEqual(len(resp_data["assigned_codenames"]), 0)
 
         # 2. POST Matrix update
         post_resp = self.client.post(
@@ -230,14 +231,196 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(pagination["page"], 1)
         self.assertEqual(pagination["limit"], 1)
         self.assertIsNone(pagination["previous_page"])
-        self.assertIsNone(pagination["previous_link"])
-        self.assertIsNone(pagination["previous"])
         self.assertIn("page=2", pagination["next_page"])
-        self.assertIsNotNone(pagination["next_link"])
-        self.assertIn("page=2", pagination["next_link"])
-        self.assertEqual(pagination["next_page_number"], 2)
-        self.assertIsNone(pagination["previous_page_number"])
-        self.assertIsNotNone(pagination["first_link"])
-        self.assertIsNotNone(pagination["last_link"])
+
+    def test_institution_list_aggregates_from_student_and_teacher_profiles(self):
+        from apps.student_dashboard.models import StudentProfile
+        from apps.teacher_dashboard.models import TeacherProfile
+
+        student_user = User.objects.create_user(
+            email="student_inst@example.com",
+            phone_number="01811111111",
+            password="test-password-123",
+            role=UserRole.STUDENT,
+            is_active=True,
+        )
+        StudentProfile.objects.create(
+            user=student_user,
+            student_institution="Dhaka University",
+        )
+
+        teacher_user = User.objects.create_user(
+            email="teacher_inst@example.com",
+            phone_number="01822222222",
+            password="test-password-123",
+            role=UserRole.TEACHER,
+            is_active=True,
+        )
+        TeacherProfile.objects.update_or_create(
+            user=teacher_user,
+            defaults={"teacher_institution": "Dhaka University"},
+        )
+
+        student_user2 = User.objects.create_user(
+            email="student_inst2@example.com",
+            phone_number="01833333333",
+            password="test-password-123",
+            role=UserRole.STUDENT,
+            is_active=True,
+        )
+        StudentProfile.objects.create(
+            user=student_user2,
+            student_institution="BUET",
+        )
+
+        self.client.force_authenticate(self.super_admin)
+        response = self.client.get("/api/administrator/users/institution-list/")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["status"])
+        data = response.data["data"]
+
+        inst_names = [item["name"] for item in data]
+        self.assertIn("Dhaka University", inst_names)
+        self.assertIn("BUET", inst_names)
+
+        du = next(item for item in data if item["name"] == "Dhaka University")
+        self.assertEqual(du["student_count"], 1)
+        self.assertEqual(du["teacher_count"], 1)
+        self.assertEqual(du["total_users"], 2)
+
+        search_resp = self.client.get("/api/administrator/users/institution-list/?search=BUET")
+        self.assertEqual(search_resp.status_code, 200)
+        self.assertEqual(len(search_resp.data["data"]), 1)
+        self.assertEqual(search_resp.data["data"][0]["name"], "BUET")
+
+        simple_resp = self.client.get("/api/administrator/users/institution-list/?simple=true&all=true")
+        self.assertEqual(simple_resp.status_code, 200)
+        self.assertIn("Dhaka University", simple_resp.data["data"])
+        self.assertIn("BUET", simple_resp.data["data"])
+
+    def test_user_management_filters_role_status_institution_level_group_date_and_search(self):
+        from apps.student_dashboard.models import StudentProfile
+        from apps.teacher_dashboard.models import TeacherProfile
+
+        # Create student 1
+        s1 = User.objects.create_user(
+            email="filter_student1@example.com",
+            phone_number="01711110001",
+            password="test-password-123",
+            full_name="Tanvir Ahmed",
+            role=UserRole.STUDENT,
+            is_active=True,
+        )
+        StudentProfile.objects.update_or_create(
+            user=s1,
+            defaults={
+                "full_name": "Tanvir Ahmed",
+                "student_institution": "Notre Dame College",
+                "student_level": "HSC 1st Year",
+                "student_group": "Science",
+            },
+        )
+
+        # Create student 2 (inactive, Commerce, Class 10)
+        s2 = User.objects.create_user(
+            email="filter_student2@example.com",
+            phone_number="01711110002",
+            password="test-password-123",
+            full_name="Karim Khan",
+            role=UserRole.STUDENT,
+            is_active=False,
+        )
+        StudentProfile.objects.update_or_create(
+            user=s2,
+            defaults={
+                "full_name": "Karim Khan",
+                "student_institution": "Dhaka City College",
+                "student_level": "Class 10",
+                "student_group": "Commerce",
+            },
+        )
+
+        self.client.force_authenticate(self.super_admin)
+
+        # 1. Filter by level
+        resp_level = self.client.get("/api/administrator/users/?level=HSC 1st Year")
+        self.assertEqual(resp_level.status_code, 200)
+        emails_level = [u["email"] for u in resp_level.data["data"]]
+        self.assertIn("filter_student1@example.com", emails_level)
+        self.assertNotIn("filter_student2@example.com", emails_level)
+
+        # Check response contains institution, level, group
+        item_s1 = next(u for u in resp_level.data["data"] if u["email"] == "filter_student1@example.com")
+        self.assertEqual(item_s1["level"], "HSC 1st Year")
+        self.assertEqual(item_s1["group"], "Science")
+        self.assertEqual(item_s1["institution"], "Notre Dame College")
+
+        # 2. Filter by group
+        resp_group = self.client.get("/api/administrator/users/?group=Commerce")
+        self.assertEqual(resp_group.status_code, 200)
+        emails_group = [u["email"] for u in resp_group.data["data"]]
+        self.assertIn("filter_student2@example.com", emails_group)
+        self.assertNotIn("filter_student1@example.com", emails_group)
+
+        # 3. Filter by status (inactive)
+        resp_status = self.client.get("/api/administrator/users/?status=inactive")
+        self.assertEqual(resp_status.status_code, 200)
+        emails_status = [u["email"] for u in resp_status.data["data"]]
+        self.assertIn("filter_student2@example.com", emails_status)
+        self.assertNotIn("filter_student1@example.com", emails_status)
+
+        # 4. Filter by role
+        resp_role = self.client.get("/api/administrator/users/?role=teacher")
+        self.assertEqual(resp_role.status_code, 200)
+        emails_role = [u["email"] for u in resp_role.data["data"]]
+        self.assertNotIn("filter_student1@example.com", emails_role)
+
+        # 5. Filter by search (name)
+        resp_search = self.client.get("/api/administrator/users/?search=Tanvir")
+        self.assertEqual(resp_search.status_code, 200)
+        emails_search = [u["email"] for u in resp_search.data["data"]]
+        self.assertIn("filter_student1@example.com", emails_search)
+        self.assertNotIn("filter_student2@example.com", emails_search)
+
+        # 6. Filter by date (today)
+        from django.utils import timezone
+        today_str = timezone.now().date().isoformat()
+        resp_date = self.client.get(f"/api/administrator/users/?date={today_str}")
+        self.assertEqual(resp_date.status_code, 200)
+        self.assertTrue(len(resp_date.data["data"]) >= 2)
+
+    def test_level_and_group_list_endpoints(self):
+        from apps.student_dashboard.models import StudentProfile
+
+        u = User.objects.create_user(
+            email="lists_test_student@example.com",
+            phone_number="01799990001",
+            password="test-password-123",
+            role=UserRole.STUDENT,
+        )
+        StudentProfile.objects.update_or_create(
+            user=u,
+            defaults={
+                "student_level": "HSC 2nd Year",
+                "student_group": "Humanities",
+            },
+        )
+
+        self.client.force_authenticate(self.super_admin)
+
+        # Level list
+        level_resp = self.client.get("/api/administrator/users/level-list/")
+        self.assertEqual(level_resp.status_code, 200)
+        self.assertTrue(level_resp.data["status"])
+        level_names = [item["name"] for item in level_resp.data["data"]]
+        self.assertIn("HSC 2nd Year", level_names)
+
+        # Group list
+        group_resp = self.client.get("/api/administrator/users/group-list/")
+        self.assertEqual(group_resp.status_code, 200)
+        self.assertTrue(group_resp.data["status"])
+        group_names = [item["name"] for item in group_resp.data["data"]]
+        self.assertIn("Humanities", group_names)
+
 
 

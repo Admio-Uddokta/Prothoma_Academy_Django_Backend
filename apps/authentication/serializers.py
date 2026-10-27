@@ -380,6 +380,7 @@ class StudentProfileSerializer(serializers.ModelSerializer):
             "address",
             "student_institution",
             "student_level",
+            "student_group",
             "profile_picture",
             "profile_picture_url",
             "created_at",

@@ -82,6 +82,7 @@ class AdminStudentProfileSerializer(serializers.ModelSerializer):
             "phone_number",
             "student_institution",
             "student_level",
+            "student_group",
             "created_at",
         )
         read_only_fields = fields

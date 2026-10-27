@@ -4,6 +4,7 @@ from django.db import transaction
 from django.db.models import Q, Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -326,28 +327,86 @@ class AdminUserStatsView(APIView):
 
 class AdminUserManagementListView(APIView):
     """
-    GET: List users with role, status, institution filters.
+    GET: List users with role, status, institution, level, group, and date filters.
     POST: Create user with role-based information (Figma Add Users modal).
     """
     permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
 
     def get(self, request):
-        queryset = User.objects.all().order_by("-date_joined")
+        queryset = (
+            User.objects.all()
+            .select_related("student_profile", "teacher_profile")
+            .order_by("-date_joined")
+        )
 
         role = request.query_params.get("role")
         if role:
-            queryset = queryset.filter(role=role)
+            queryset = queryset.filter(role=role.strip())
 
         is_active = request.query_params.get("status")
         if is_active is not None:
-            queryset = queryset.filter(is_active=is_active.lower() == "active" or is_active.lower() == "true")
+            val = str(is_active).strip().lower()
+            if val in ("active", "true", "1"):
+                queryset = queryset.filter(is_active=True)
+            elif val in ("inactive", "false", "0"):
+                queryset = queryset.filter(is_active=False)
+
+        institution = request.query_params.get("institution")
+        if institution:
+            queryset = queryset.filter(
+                Q(student_profile__student_institution__iexact=institution.strip())
+                | Q(teacher_profile__teacher_institution__iexact=institution.strip())
+            )
+
+        level = request.query_params.get("level") or request.query_params.get("class_level")
+        if level:
+            queryset = queryset.filter(student_profile__student_level__iexact=level.strip())
+
+        group = request.query_params.get("group") or request.query_params.get("student_group")
+        if group:
+            queryset = queryset.filter(student_profile__student_group__iexact=group.strip())
+
+        # Date filtering (single date: date/selected_date, or range: start_date & end_date)
+        date_param = (
+            request.query_params.get("date")
+            or request.query_params.get("selected_date")
+            or request.query_params.get("select_date")
+        )
+        start_date = request.query_params.get("start_date")
+        end_date = request.query_params.get("end_date")
+
+        if date_param:
+            try:
+                date_clean = date_param.strip().split("T")[0]
+                parsed = parse_date(date_clean)
+                if parsed:
+                    queryset = queryset.filter(date_joined__date=parsed)
+            except Exception:
+                pass
+        else:
+            if start_date:
+                try:
+                    parsed_start = parse_date(start_date.strip().split("T")[0])
+                    if parsed_start:
+                        queryset = queryset.filter(date_joined__date__gte=parsed_start)
+                except Exception:
+                    pass
+            if end_date:
+                try:
+                    parsed_end = parse_date(end_date.strip().split("T")[0])
+                    if parsed_end:
+                        queryset = queryset.filter(date_joined__date__lte=parsed_end)
+                except Exception:
+                    pass
 
         search = request.query_params.get("search")
         if search:
+            search = search.strip()
             queryset = queryset.filter(
                 Q(email__icontains=search)
                 | Q(phone_number__icontains=search)
-                | Q(full_name__icontains=search)
+                | Q(student_profile__full_name__icontains=search)
+                | Q(teacher_profile__full_name__icontains=search)
             )
 
         items, pagination = _paginate(request, queryset, default_limit=15)
@@ -422,6 +481,7 @@ class AdminUserManagementListView(APIView):
                         "full_name": user.full_name,
                         "student_institution": validated.get("institution_name", ""),
                         "student_level": validated.get("class_level", ""),
+                        "student_group": validated.get("group", ""),
                     },
                 )
 
@@ -441,16 +501,244 @@ class AdminUserManagementListView(APIView):
 
 
 class AdminInstitutionListView(APIView):
+    """
+    GET: List distinct institutions aggregated from StudentProfile and TeacherProfile.
+    Supports filtering by search query, role (teacher/student), custom ordering, and pagination.
+    """
+    permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
+
     def get(self, request):
-        queryset = Institution.objects.all().order_by("-created_at")
-        
-        items, pagination = _paginate(request, queryset, default_limit=15)
-        data = InstitutionSerializer(items, many=True).data
-        
+        role = (request.query_params.get("role") or "").strip().lower()
+        search = (request.query_params.get("search") or "").strip().lower()
+
+        institutions_map = {}
+
+        # 1. Fetch Student Institutions
+        if role != UserRole.TEACHER:
+            student_qs = (
+                StudentProfile.objects.exclude(student_institution__isnull=True)
+                .exclude(student_institution__exact="")
+                .values("student_institution")
+                .annotate(count=Count("id"))
+            )
+            for item in student_qs:
+                name = (item["student_institution"] or "").strip()
+                if not name:
+                    continue
+                key = name.lower()
+                if key not in institutions_map:
+                    institutions_map[key] = {
+                        "name": name,
+                        "institution": name,
+                        "student_count": 0,
+                        "teacher_count": 0,
+                        "total_users": 0,
+                    }
+                institutions_map[key]["student_count"] += item["count"]
+                institutions_map[key]["total_users"] += item["count"]
+
+        # 2. Fetch Teacher Institutions
+        if role != UserRole.STUDENT:
+            teacher_qs = (
+                TeacherProfile.objects.exclude(teacher_institution__isnull=True)
+                .exclude(teacher_institution__exact="")
+                .values("teacher_institution")
+                .annotate(count=Count("id"))
+            )
+            for item in teacher_qs:
+                name = (item["teacher_institution"] or "").strip()
+                if not name:
+                    continue
+                key = name.lower()
+                if key not in institutions_map:
+                    institutions_map[key] = {
+                        "name": name,
+                        "institution": name,
+                        "student_count": 0,
+                        "teacher_count": 0,
+                        "total_users": 0,
+                    }
+                institutions_map[key]["teacher_count"] += item["count"]
+                institutions_map[key]["total_users"] += item["count"]
+
+        # 3. Apply search filter if provided
+        if search:
+            results = [
+                inst for inst in institutions_map.values()
+                if search in inst["name"].lower()
+            ]
+        else:
+            results = list(institutions_map.values())
+
+        # 4. Sorting (alphabetical)
+        ordering = (request.query_params.get("ordering") or "").strip()
+        if ordering == "name":
+            results.sort(key=lambda x: x["name"].lower())
+        elif ordering == "-name":
+            results.sort(key=lambda x: x["name"].lower(), reverse=True)
+        else:
+            results.sort(key=lambda x: x["name"].lower())
+
+        # Assign index IDs for frontend tables
+        for idx, item in enumerate(results, start=1):
+            item["id"] = idx
+
+        # Format: if simplified names array requested (e.g. for dropdowns)
+        if request.query_params.get("format") == "names" or request.query_params.get("simple") == "true":
+            names = [item["name"] for item in results]
+            if request.query_params.get("all") == "true" or request.query_params.get("paginate") == "false":
+                return api_response(
+                    message="Institution list retrieved successfully",
+                    status_code=status.HTTP_200_OK,
+                    data=names,
+                    count=len(names),
+                )
+            items, pagination = _paginate(request, names, default_limit=15)
+            return api_response(
+                message="Institution list retrieved successfully",
+                status_code=status.HTTP_200_OK,
+                data=items,
+                pagination=pagination,
+            )
+
+        # Pagination / All
+        if request.query_params.get("all") == "true" or request.query_params.get("paginate") == "false":
+            return api_response(
+                message="Institution list retrieved successfully",
+                status_code=status.HTTP_200_OK,
+                data=results,
+                count=len(results),
+            )
+
+        items, pagination = _paginate(request, results, default_limit=15)
         return api_response(
             message="Institution list retrieved successfully",
             status_code=status.HTTP_200_OK,
-            data=data,
+            data=items,
+            pagination=pagination,
+        )
+
+
+class AdminLevelListView(APIView):
+    """
+    GET: List distinct student levels (e.g. Class 9, Class 10, HSC) aggregated from StudentProfile.
+    """
+    permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
+
+    def get(self, request):
+        search = (request.query_params.get("search") or "").strip().lower()
+        levels_qs = (
+            StudentProfile.objects.exclude(student_level__isnull=True)
+            .exclude(student_level__exact="")
+            .values("student_level")
+            .annotate(count=Count("id"))
+            .order_by("student_level")
+        )
+
+        results = []
+        for idx, item in enumerate(levels_qs, start=1):
+            name = item["student_level"].strip()
+            if search and search not in name.lower():
+                continue
+            results.append({
+                "id": idx,
+                "name": name,
+                "level": name,
+                "student_count": item["count"],
+            })
+
+        if request.query_params.get("format") == "names" or request.query_params.get("simple") == "true":
+            names = [item["name"] for item in results]
+            if request.query_params.get("all") == "true" or request.query_params.get("paginate") == "false":
+                return api_response(
+                    message="Level list retrieved successfully",
+                    status_code=status.HTTP_200_OK,
+                    data=names,
+                    count=len(names),
+                )
+            items, pagination = _paginate(request, names, default_limit=15)
+            return api_response(
+                message="Level list retrieved successfully",
+                status_code=status.HTTP_200_OK,
+                data=items,
+                pagination=pagination,
+            )
+
+        if request.query_params.get("all") == "true" or request.query_params.get("paginate") == "false":
+            return api_response(
+                message="Level list retrieved successfully",
+                status_code=status.HTTP_200_OK,
+                data=results,
+                count=len(results),
+            )
+
+        items, pagination = _paginate(request, results, default_limit=15)
+        return api_response(
+            message="Level list retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            data=items,
+            pagination=pagination,
+        )
+
+
+class AdminGroupListView(APIView):
+    """
+    GET: List distinct student groups (e.g. Science, Commerce, Arts) aggregated from StudentProfile.
+    """
+    permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
+
+    def get(self, request):
+        search = (request.query_params.get("search") or "").strip().lower()
+        groups_qs = (
+            StudentProfile.objects.exclude(student_group__isnull=True)
+            .exclude(student_group__exact="")
+            .values("student_group")
+            .annotate(count=Count("id"))
+            .order_by("student_group")
+        )
+
+        results = []
+        for idx, item in enumerate(groups_qs, start=1):
+            name = item["student_group"].strip()
+            if search and search not in name.lower():
+                continue
+            results.append({
+                "id": idx,
+                "name": name,
+                "group": name,
+                "student_count": item["count"],
+            })
+
+        if request.query_params.get("format") == "names" or request.query_params.get("simple") == "true":
+            names = [item["name"] for item in results]
+            if request.query_params.get("all") == "true" or request.query_params.get("paginate") == "false":
+                return api_response(
+                    message="Group list retrieved successfully",
+                    status_code=status.HTTP_200_OK,
+                    data=names,
+                    count=len(names),
+                )
+            items, pagination = _paginate(request, names, default_limit=15)
+            return api_response(
+                message="Group list retrieved successfully",
+                status_code=status.HTTP_200_OK,
+                data=items,
+                pagination=pagination,
+            )
+
+        if request.query_params.get("all") == "true" or request.query_params.get("paginate") == "false":
+            return api_response(
+                message="Group list retrieved successfully",
+                status_code=status.HTTP_200_OK,
+                data=results,
+                count=len(results),
+            )
+
+        items, pagination = _paginate(request, results, default_limit=15)
+        return api_response(
+            message="Group list retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            data=items,
             pagination=pagination,
         )
 
