@@ -61,8 +61,7 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(get_resp.status_code, 200)
         resp_data = get_resp.data.get("data", get_resp.data)
         self.assertIn("matrix", resp_data)
-        self.assertIn("assigned_codenames", resp_data)
-        self.assertEqual(len(resp_data["assigned_codenames"]), 0)
+        self.assertEqual(resp_data["total_assigned"], 0)
 
         # 2. POST Matrix update
         post_resp = self.client.post(
@@ -107,53 +106,60 @@ class CustomPermissionSystemTests(TestCase):
         # 1. Test roles list
         response = self.client.get("/api/administrator/roles/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("roles", response.data)
-        self.assertIn("admin", response.data["roles"])
-        admin_data = response.data["roles"]["admin"]
-        self.assertIsInstance(admin_data["permissions"], dict)
-        self.assertTrue(admin_data["permissions"]["category"]["view"])
-        self.assertTrue(admin_data["permissions"]["category"]["edit"])
-        self.assertTrue(admin_data["permissions"]["category"]["delete"])
+        self.assertIn("roles", response.data["data"])
+        self.assertIn("admin", response.data["data"]["roles"])
+        admin_data = response.data["data"]["roles"]["admin"]
+        self.assertEqual(admin_data["name"], "Admin / Staff")
+        self.assertGreater(admin_data["total_assigned"], 0)
 
         # 2. Test admin role detail
         detail_resp = self.client.get("/api/administrator/roles/admin/")
         self.assertEqual(detail_resp.status_code, 200)
-        self.assertEqual(detail_resp.data["role"], "admin")
-        perms = detail_resp.data["permissions"]
-        self.assertIsInstance(perms, dict)
+        admin_detail = detail_resp.data["data"]
+        self.assertEqual(admin_detail["role"], "admin")
+        self.assertIn("matrix", admin_detail)
+        matrix = admin_detail["matrix"]
 
         # Check new 3 resources
-        self.assertTrue(perms["review"]["view"])
-        self.assertTrue(perms["review"]["edit"])
-        self.assertTrue(perms["review"]["delete"])
+        rev_row = next(r for r in matrix if r["resource_slug"] == "review")
+        self.assertTrue(rev_row["view"])
+        self.assertTrue(rev_row["edit"])
+        self.assertTrue(rev_row["delete"])
 
-        self.assertTrue(perms["payment_method"]["view"])
-        self.assertTrue(perms["payment_method"]["edit"])
-        self.assertTrue(perms["payment_method"]["delete"])
+        pm_row = next(r for r in matrix if r["resource_slug"] == "payment_method")
+        self.assertTrue(pm_row["view"])
+        self.assertTrue(pm_row["edit"])
+        self.assertTrue(pm_row["delete"])
 
-        self.assertTrue(perms["terms_policy"]["view"])
-        self.assertTrue(perms["terms_policy"]["edit"])
-        self.assertFalse(perms["terms_policy"]["delete"])
+        tp_row = next(r for r in matrix if r["resource_slug"] == "terms_policy")
+        self.assertTrue(tp_row["view"])
+        self.assertTrue(tp_row["edit"])
+        self.assertFalse(tp_row["delete"])
 
         # Check manager resource for admin
-        self.assertTrue(perms["manager"]["view"])
-        self.assertTrue(perms["manager"]["edit"])
-        self.assertTrue(perms["manager"]["delete"])
+        mgr_row = next(r for r in matrix if r["resource_slug"] == "manager")
+        self.assertTrue(mgr_row["view"])
+        self.assertTrue(mgr_row["edit"])
+        self.assertTrue(mgr_row["delete"])
 
         # Check restricted actions for admin
-        self.assertFalse(perms["user"]["delete"])
-        self.assertFalse(perms["permission"]["view"])
+        user_row = next(r for r in matrix if r["resource_slug"] == "user")
+        self.assertFalse(user_row["delete"])
+        perm_row = next(r for r in matrix if r["resource_slug"] == "permission")
+        self.assertFalse(perm_row["view"])
 
         # 3. Test teacher role detail
         teacher_resp = self.client.get("/api/administrator/roles/teacher/")
         self.assertEqual(teacher_resp.status_code, 200)
-        self.assertEqual(teacher_resp.data["role"], "teacher")
-        teacher_perms = teacher_resp.data["permissions"]
-        self.assertTrue(teacher_perms["manager"]["view"])
-        self.assertTrue(teacher_perms["manager"]["edit"])
-        self.assertTrue(teacher_perms["manager"]["delete"])
-        # Teacher does not have access to manage system permissions
-        self.assertFalse(teacher_perms["permission"]["view"])
+        teacher_detail = teacher_resp.data["data"]
+        self.assertEqual(teacher_detail["role"], "teacher")
+        t_matrix = teacher_detail["matrix"]
+        t_mgr = next(r for r in t_matrix if r["resource_slug"] == "manager")
+        self.assertTrue(t_mgr["view"])
+        self.assertTrue(t_mgr["edit"])
+        self.assertTrue(t_mgr["delete"])
+        t_perm = next(r for r in t_matrix if r["resource_slug"] == "permission")
+        self.assertFalse(t_perm["view"])
 
     def test_navigation_menu_super_admin(self):
         self.client.force_authenticate(self.super_admin)
@@ -623,5 +629,84 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(tp.teacher_experience_years, 7)
         self.assertEqual(tp.bio, "Updated Teacher Bio")
 
+    def test_role_default_permissions_save_and_dynamic_matrix(self):
+        from apps.administrator.models import RoleSystemPermission
 
+        self.client.force_authenticate(self.super_admin)
 
+        # 1. GET admin role: Course should have publish, Category should not have publish
+        resp = self.client.get("/api/administrator/roles/admin/")
+        self.assertEqual(resp.status_code, 200)
+        matrix = resp.data["data"]["matrix"]
+
+        course_row = next(r for r in matrix if r["resource_slug"] == "course")
+        self.assertIn("publish", course_row)
+        self.assertTrue(course_row["publish"])
+        self.assertTrue(course_row["view"])
+        self.assertTrue(course_row["edit"])
+        self.assertTrue(course_row["delete"])
+
+        cat_row = next(r for r in matrix if r["resource_slug"] == "category")
+        self.assertNotIn("publish", cat_row)
+        self.assertTrue(cat_row["view"])
+
+        # 2. POST modify default permissions for Teacher role (Figma: Modify Default Permission [Save Permission])
+        post_payload = {
+            "matrix": [
+                {"resource_slug": "course", "view": True, "edit": True, "delete": False, "publish": True},
+                {"resource_slug": "bundle", "view": True, "edit": True, "delete": False, "publish": False},
+                {"resource_slug": "category", "view": True, "edit": False, "delete": False},
+            ]
+        }
+        post_resp = self.client.post("/api/administrator/roles/teacher/", post_payload, format="json")
+        self.assertEqual(post_resp.status_code, 200)
+        self.assertTrue(post_resp.data["status"])
+        self.assertEqual(post_resp.data["data"]["role"], "teacher")
+        self.assertGreater(post_resp.data["data"]["total_assigned"], 0)
+
+        # Check in DB
+        self.assertTrue(RoleSystemPermission.objects.filter(role="teacher", permission__codename="course.publish").exists())
+
+        # 3. GET teacher role reflects the saved permissions
+        get_teacher = self.client.get("/api/administrator/roles/teacher/")
+        self.assertEqual(get_teacher.status_code, 200)
+        teacher_matrix = get_teacher.data["data"]["matrix"]
+        t_course = next(r for r in teacher_matrix if r["resource_slug"] == "course")
+        self.assertTrue(t_course["publish"])
+        self.assertTrue(t_course["edit"])
+        self.assertFalse(t_course["delete"])
+
+    def test_user_permission_matrix_with_publish_action(self):
+        self.client.force_authenticate(self.super_admin)
+
+        # 1. GET user permission matrix: verify Course has publish, OTP has no publish
+        get_resp = self.client.get(f"/api/administrator/users/{self.staff_user.id}/permission-matrix/")
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertIn("data", get_resp.data)
+        matrix = get_resp.data["data"]["matrix"]
+
+        course_row = next(r for r in matrix if r["resource_slug"] == "course")
+        self.assertIn("publish", course_row)
+        self.assertFalse(course_row["publish"])
+
+        otp_row = next(r for r in matrix if r["resource_slug"] == "otp")
+        self.assertNotIn("publish", otp_row)
+
+        # 2. POST update user permissions with publish
+        post_payload = {
+            "matrix": [
+                {"resource_slug": "course", "view": True, "edit": True, "delete": False, "publish": True},
+            ]
+        }
+        post_resp = self.client.post(
+            f"/api/administrator/users/{self.staff_user.id}/permission-matrix/",
+            post_payload,
+            format="json",
+        )
+        self.assertEqual(post_resp.status_code, 200)
+
+        # Check custom permission for user
+        self.staff_user.refresh_from_db()
+        self.assertTrue(has_custom_permission(self.staff_user, "course.publish"))
+        self.assertTrue(has_custom_permission(self.staff_user, "course.view"))
+        self.assertFalse(has_custom_permission(self.staff_user, "course.delete"))

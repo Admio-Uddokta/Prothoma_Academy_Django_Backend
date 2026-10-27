@@ -26,55 +26,55 @@ FIGMA_RESOURCE_MATRIX = [
         "resource_slug": "course",
         "resource_name": "Course",
         "module": PermissionModule.COURSE,
-        "actions": ["view", "edit", "delete"],
+        "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "bundle",
         "resource_name": "Bundle",
         "module": PermissionModule.COURSE,
-        "actions": ["view", "edit", "delete"],
+        "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "module",
         "resource_name": "Module",
         "module": PermissionModule.LESSON,
-        "actions": ["view", "edit", "delete"],
+        "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "lesson",
         "resource_name": "Lesson",
         "module": PermissionModule.LESSON,
-        "actions": ["view", "edit", "delete"],
+        "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "video",
         "resource_name": "Video",
         "module": PermissionModule.LESSON,
-        "actions": ["view", "edit", "delete"],
+        "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "mcq",
         "resource_name": "MCQ",
         "module": PermissionModule.MCQ,
-        "actions": ["view", "edit", "delete"],
+        "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "quiz",
         "resource_name": "Quiz",
         "module": PermissionModule.MCQ,
-        "actions": ["view", "edit", "delete"],
+        "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "cq_practice",
         "resource_name": "CQ Practice",
         "module": PermissionModule.MCQ,
-        "actions": ["view", "edit", "delete"],
+        "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "cq_exam",
         "resource_name": "CQ Exam",
         "module": PermissionModule.MCQ,
-        "actions": ["view", "edit", "delete"],
+        "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "activity_log",
@@ -155,6 +155,7 @@ ACTION_NAME_MAP = {
     "view": "View",
     "edit": "Edit / Create",
     "delete": "Delete / Revoke",
+    "publish": "Publish",
 }
 
 
@@ -227,15 +228,15 @@ ROLE_DEFAULT_PERMISSIONS = {
         "permissions": [
             "category.view", "category.edit", "category.delete",
             "subcategory.view", "subcategory.edit", "subcategory.delete",
-            "course.view", "course.edit", "course.delete",
-            "bundle.view", "bundle.edit", "bundle.delete",
-            "module.view", "module.edit", "module.delete",
-            "lesson.view", "lesson.edit", "lesson.delete",
-            "video.view", "video.edit", "video.delete",
-            "mcq.view", "mcq.edit", "mcq.delete",
-            "quiz.view", "quiz.edit", "quiz.delete",
-            "cq_practice.view", "cq_practice.edit", "cq_practice.delete",
-            "cq_exam.view", "cq_exam.edit", "cq_exam.delete",
+            "course.view", "course.edit", "course.delete", "course.publish",
+            "bundle.view", "bundle.edit", "bundle.delete", "bundle.publish",
+            "module.view", "module.edit", "module.delete", "module.publish",
+            "lesson.view", "lesson.edit", "lesson.delete", "lesson.publish",
+            "video.view", "video.edit", "video.delete", "video.publish",
+            "mcq.view", "mcq.edit", "mcq.delete", "mcq.publish",
+            "quiz.view", "quiz.edit", "quiz.delete", "quiz.publish",
+            "cq_practice.view", "cq_practice.edit", "cq_practice.delete", "cq_practice.publish",
+            "cq_exam.view", "cq_exam.edit", "cq_exam.delete", "cq_exam.publish",
             "payment.view", "payment.edit",
             "enrollment.view", "enrollment.edit",
             "review.view", "review.edit", "review.delete",
@@ -298,17 +299,40 @@ ROLE_DEFAULT_PERMISSIONS = {
 }
 
 
+def get_effective_role_permissions(role_name: str) -> set[str]:
+    """
+    Returns effective permissions for a role, prioritizing database-stored
+    RoleSystemPermission overrides if configured, otherwise falling back to preset defaults.
+    """
+    if role_name == "super_admin":
+        return {"*"}
+
+    try:
+        from apps.administrator.models import RoleSystemPermission
+        db_perms = list(
+            RoleSystemPermission.objects.filter(role=role_name, permission__is_active=True)
+            .values_list("permission__codename", flat=True)
+        )
+        if db_perms:
+            return set(db_perms)
+    except Exception:
+        pass
+
+    role_info = ROLE_DEFAULT_PERMISSIONS.get(role_name, {})
+    return set(role_info.get("permissions", []))
+
+
 def get_role_permissions_by_resource(role_name: str) -> dict[str, dict[str, bool]]:
     """
-    Returns resource-based nested dictionary with true/false for each action:
+    Returns resource-based nested dictionary with true/false for each available action:
     {
         "category": {"view": True, "edit": True, "delete": True},
-        "payment": {"view": True, "edit": True, "delete": False},
+        "course": {"view": True, "edit": True, "delete": True, "publish": True},
+        "otp": {"view": True},
         ...
     }
     """
-    role_info = ROLE_DEFAULT_PERMISSIONS.get(role_name, {})
-    granted = set(role_info.get("permissions", []))
+    granted = get_effective_role_permissions(role_name)
     is_all = "*" in granted
 
     res_dict = {}
@@ -320,26 +344,17 @@ def get_role_permissions_by_resource(role_name: str) -> dict[str, dict[str, bool
             "edit": True if is_all else (f"{r_slug}.edit" in granted if "edit" in actions else False),
             "delete": True if is_all else (f"{r_slug}.delete" in granted if "delete" in actions else False),
         }
+        if "publish" in actions:
+            res_dict[r_slug]["publish"] = True if is_all else (f"{r_slug}.publish" in granted)
     return res_dict
 
 
-def get_role_permission_matrix(role_name: str) -> list[dict]:
+def get_role_permission_matrix(role_name: str, granted_override: set[str] = None) -> list[dict]:
     """
-    Returns Figma-compatible matrix rows for a given role:
-    [
-        {
-            "resource": "Categories",
-            "resource_slug": "category",
-            "view": True,
-            "edit": True,
-            "delete": True,
-            "available_actions": ["view", "edit", "delete"]
-        },
-        ...
-    ]
+    Returns Figma-compatible matrix rows for a given role (or overridden set of permissions):
+    Includes only available actions (3 for CRUD, 4 for content, 1-2 for special resources).
     """
-    role_info = ROLE_DEFAULT_PERMISSIONS.get(role_name, {})
-    granted = set(role_info.get("permissions", []))
+    granted = granted_override if granted_override is not None else get_effective_role_permissions(role_name)
     is_all = "*" in granted
 
     matrix = []
@@ -348,13 +363,16 @@ def get_role_permission_matrix(role_name: str) -> list[dict]:
         r_name = item["resource_name"]
         actions = item["actions"]
 
-        matrix.append({
+        row = {
             "resource": r_name,
             "resource_slug": r_slug,
             "view": True if is_all else (f"{r_slug}.view" in granted if "view" in actions else False),
             "edit": True if is_all else (f"{r_slug}.edit" in granted if "edit" in actions else False),
             "delete": True if is_all else (f"{r_slug}.delete" in granted if "delete" in actions else False),
-            "available_actions": actions,
-        })
+        }
+        if "publish" in actions:
+            row["publish"] = True if is_all else (f"{r_slug}.publish" in granted)
+
+        matrix.append(row)
     return matrix
 

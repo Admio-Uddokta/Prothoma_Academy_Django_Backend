@@ -198,15 +198,16 @@ class PermissionMatrixRowSerializer(serializers.Serializer):
     view = serializers.BooleanField(default=False)
     edit = serializers.BooleanField(default=False)
     delete = serializers.BooleanField(default=False)
+    publish = serializers.BooleanField(default=False, required=False)
     available_actions = serializers.ListField(child=serializers.CharField(), default=list)
 
 
 class UserPermissionMatrixResponseSerializer(serializers.Serializer):
     user = UserSummarySerializer()
+    role = serializers.CharField()
     is_super_admin = serializers.BooleanField()
-    matrix = PermissionMatrixRowSerializer(many=True)
-    assigned_codenames = serializers.ListField(child=serializers.CharField())
     total_assigned = serializers.IntegerField()
+    matrix = PermissionMatrixRowSerializer(many=True)
 
 
 class UserPermissionMatrixSaveSerializer(serializers.Serializer):

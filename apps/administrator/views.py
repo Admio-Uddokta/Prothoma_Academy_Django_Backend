@@ -20,10 +20,12 @@ from apps.payments.models import (
     EnrollmentStatus,
     PaymentSubmissionStatus,
 )
+from django.core.cache import cache
 from apps.administrator.models import (
     AdminActivityLog,
     SystemPermission,
     UserSystemPermission,
+    RoleSystemPermission,
 )
 from apps.administrator.default_permissions import (
     DEFAULT_PERMISSIONS,
@@ -31,6 +33,7 @@ from apps.administrator.default_permissions import (
     ROLE_DEFAULT_PERMISSIONS,
     get_role_permission_matrix,
     get_role_permissions_by_resource,
+    get_effective_role_permissions,
 )
 from apps.administrator.permission import (
     HasCustomPermission,
@@ -86,13 +89,8 @@ class SystemPermissionListView(APIView):
 
 class RoleDefaultPermissionsView(APIView):
     """
-    List default preset permissions for each role (Super Admin, Admin, Teacher, Manager, Student).
-    Can also retrieve a single role: GET /api/administrator/roles/?role=teacher or /roles/<role_name>/
-    Permissions are returned as a resource-wise true/false dictionary:
-    {
-        "category": {"view": true, "edit": true, "delete": true},
-        ...
-    }
+    GET: List default preset permissions for each role or retrieve a single role.
+    POST: Save modified default permissions for a role (Figma: Modify Default Permission [Save Permission]).
     """
     permission_classes = [IsAuthenticated, IsAdmin]
 
@@ -106,44 +104,139 @@ class RoleDefaultPermissionsView(APIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
             role_data = ROLE_DEFAULT_PERMISSIONS[target_role]
-            is_super = "*" in role_data["permissions"]
-            total_count = len(DEFAULT_PERMISSIONS) if is_super else len(role_data["permissions"])
-            
+            effective_perms = get_effective_role_permissions(target_role)
+            is_super = "*" in effective_perms
+            total_count = len(DEFAULT_PERMISSIONS) if is_super else len(effective_perms)
+            matrix = get_role_permission_matrix(target_role)
+
+            data = {
+                "role": target_role,
+                "name": role_data["name"],
+                "description": role_data["description"],
+                "is_super_admin": is_super,
+                "total_assigned": total_count,
+                "matrix": matrix,
+            }
             return api_response(
                 message="Role default permissions retrieved successfully",
                 status_code=status.HTTP_200_OK,
-                role=target_role,
-                name=role_data["name"],
-                description=role_data["description"],
-                total_permissions=total_count,
-                permissions=get_role_permissions_by_resource(target_role),
-                granted_permissions=role_data["permissions"],
-                matrix=get_role_permission_matrix(target_role),
+                data=data,
             )
 
         data = {}
         for r_key, r_val in ROLE_DEFAULT_PERMISSIONS.items():
-            is_super = "*" in r_val["permissions"]
-            total_count = len(DEFAULT_PERMISSIONS) if is_super else len(r_val["permissions"])
+            effective_perms = get_effective_role_permissions(r_key)
+            is_super = "*" in effective_perms
+            total_count = len(DEFAULT_PERMISSIONS) if is_super else len(effective_perms)
             data[r_key] = {
                 "name": r_val["name"],
                 "description": r_val["description"],
-                "total_permissions": total_count,
-                "permissions": get_role_permissions_by_resource(r_key),
-                "granted_permissions": r_val["permissions"],
+                "total_assigned": total_count,
             }
 
         return api_response(
             message="Role default permissions retrieved successfully",
             status_code=status.HTTP_200_OK,
-            roles=data,
+            data={"roles": data},
         )
 
+    def post(self, request, role_name=None):
+        # Superadmin or Admin with permission.edit
+        if not (is_super_admin(request.user) or has_custom_permission(request.user, "permission.edit")):
+            return api_error(
+                message="Super Admin access or 'permission.edit' required.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+
+        target_role = (role_name or request.data.get("role") or request.query_params.get("role") or "").strip().lower()
+        if not target_role or target_role not in ROLE_DEFAULT_PERMISSIONS:
+            return api_error(
+                message=f"Valid role required. Available: {list(ROLE_DEFAULT_PERMISSIONS.keys())}",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if target_role == "super_admin":
+            return api_error(
+                message="Super Admin role permissions are absolute and cannot be modified.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = UserPermissionMatrixSaveSerializer(data=request.data)
+        if not serializer.is_valid():
+            return api_error(
+                message="Invalid data provided.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
+
+        target_codenames = set()
+        if "permission_codenames" in serializer.validated_data and serializer.validated_data["permission_codenames"] is not None:
+            target_codenames.update(c.strip().lower() for c in serializer.validated_data["permission_codenames"] if c)
+
+        if "matrix" in serializer.validated_data and serializer.validated_data["matrix"]:
+            for row in serializer.validated_data["matrix"]:
+                r_slug = row.get("resource_slug", "").strip().lower()
+                if not r_slug:
+                    continue
+                if row.get("view"):
+                    target_codenames.add(f"{r_slug}.view")
+                if row.get("edit"):
+                    target_codenames.add(f"{r_slug}.edit")
+                if row.get("delete"):
+                    target_codenames.add(f"{r_slug}.delete")
+                if row.get("publish"):
+                    target_codenames.add(f"{r_slug}.publish")
+
+        valid_perms = {
+            p.codename: p
+            for p in SystemPermission.objects.filter(codename__in=target_codenames, is_active=True)
+        }
+
+        with transaction.atomic():
+            RoleSystemPermission.objects.filter(role=target_role).delete()
+            new_objs = [
+                RoleSystemPermission(
+                    role=target_role,
+                    permission=perm,
+                    updated_by=request.user,
+                )
+                for perm in valid_perms.values()
+            ]
+            RoleSystemPermission.objects.bulk_create(new_objs, ignore_conflicts=True)
+            cache.delete(f"system_perms:role:{target_role}")
+
+            log_admin_activity(
+                request=request,
+                action="role_permission.updated",
+                resource="Roles & Permissions",
+                description=f"Updated default permissions for role '{target_role}' ({len(new_objs)} granted).",
+                details={
+                    "role": target_role,
+                    "granted_codenames": sorted(list(valid_perms.keys())),
+                },
+            )
+
+        role_data = ROLE_DEFAULT_PERMISSIONS[target_role]
+        effective_perms = set(valid_perms.keys())
+        matrix = get_role_permission_matrix(target_role, granted_override=effective_perms)
+        data = {
+            "role": target_role,
+            "name": role_data["name"],
+            "description": role_data["description"],
+            "is_super_admin": False,
+            "total_assigned": len(effective_perms),
+            "matrix": matrix,
+        }
+        return api_response(
+            message=f"Default permissions for role '{target_role}' updated successfully",
+            status_code=status.HTTP_200_OK,
+            data=data,
+        )
 
 
 class UserPermissionMatrixView(APIView):
     """
-    GET: Retrieve user's permission matrix matching Figma table (Resource | View | Edit | Delete).
+    GET: Retrieve user's permission matrix matching Figma table.
     POST/PUT: Update user's permissions via matrix checkboxes or flat codenames.
     """
     permission_classes = [IsAuthenticated]
@@ -154,6 +247,8 @@ class UserPermissionMatrixView(APIView):
             return Response({"message": "Permission denied. 'permission.view' required."}, status=status.HTTP_403_FORBIDDEN)
 
         target_user = get_object_or_404(User, pk=user_id)
+        is_super = bool(target_user.is_superuser or target_user.role == "super_admin")
+
         assigned_codenames = set(
             UserSystemPermission.objects.filter(
                 user=target_user,
@@ -161,27 +256,18 @@ class UserPermissionMatrixView(APIView):
             ).values_list("permission__codename", flat=True)
         )
 
-        matrix = []
-        for item in FIGMA_RESOURCE_MATRIX:
-            r_slug = item["resource_slug"]
-            r_name = item["resource_name"]
-            actions = item["actions"]
-
-            matrix.append({
-                "resource": r_name,
-                "resource_slug": r_slug,
-                "view": f"{r_slug}.view" in assigned_codenames if "view" in actions else False,
-                "edit": f"{r_slug}.edit" in assigned_codenames if "edit" in actions else False,
-                "delete": f"{r_slug}.delete" in assigned_codenames if "delete" in actions else False,
-                "available_actions": actions,
-            })
+        matrix = get_role_permission_matrix(
+            role_name=target_user.role,
+            granted_override=None if is_super else assigned_codenames,
+        )
+        total_assigned = len(DEFAULT_PERMISSIONS) if is_super else len(assigned_codenames)
 
         data = {
-            "user": UserSummarySerializer(target_user).data,
-            "is_super_admin": bool(target_user.is_superuser or target_user.role == "super_admin"),
+            "user": UserSummarySerializer(target_user, context={"request": request}).data,
+            "role": target_user.role,
+            "is_super_admin": is_super,
+            "total_assigned": total_assigned,
             "matrix": matrix,
-            "assigned_codenames": sorted(list(assigned_codenames)),
-            "total_assigned": len(assigned_codenames),
         }
         return api_response(
             message="User permission matrix retrieved successfully",
@@ -222,6 +308,8 @@ class UserPermissionMatrixView(APIView):
                     target_codenames.add(f"{r_slug}.edit")
                 if row.get("delete"):
                     target_codenames.add(f"{r_slug}.delete")
+                if row.get("publish"):
+                    target_codenames.add(f"{r_slug}.publish")
 
         # Resolve valid SystemPermission objects
         valid_perms = {

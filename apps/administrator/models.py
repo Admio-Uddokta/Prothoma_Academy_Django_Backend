@@ -21,6 +21,7 @@ class ActionType(models.TextChoices):
     VIEW = "view", "View"
     EDIT = "edit", "Edit"
     DELETE = "delete", "Delete"
+    PUBLISH = "publish", "Publish"
     OTHER = "other", "Other"
 
 
@@ -125,6 +126,47 @@ class UserSystemPermission(models.Model):
 
     def clear_cache(self):
         cache.delete(f"system_perms:user:{self.user_id}")
+
+
+class RoleSystemPermission(models.Model):
+    """
+    Default permission presets for platform roles (Super Admin, Admin, Teacher, Manager).
+    Can be dynamically modified via the 'Modify Default Permission' screen (Figma #960:14016).
+    """
+    role = models.CharField(max_length=20, db_index=True)
+    permission = models.ForeignKey(
+        SystemPermission,
+        on_delete=models.CASCADE,
+        related_name="role_assignments",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="updated_role_permissions",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("role", "permission")
+        indexes = [
+            models.Index(fields=["role", "permission"]),
+        ]
+        verbose_name = "Role System Permission"
+        verbose_name_plural = "Role System Permissions"
+
+    def __str__(self):
+        return f"{self.role} -> {self.permission.codename}"
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        cache.delete(f"system_perms:role:{self.role}")
+
+    def delete(self, *args, **kwargs):
+        role = self.role
+        super().delete(*args, **kwargs)
+        cache.delete(f"system_perms:role:{role}")
 
 
 class AdminActivityLog(models.Model):
