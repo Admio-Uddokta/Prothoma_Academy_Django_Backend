@@ -1,7 +1,7 @@
 """
-apps/administrator/common.py
+apps/access_management/common.py
 
-Common helper utilities and functions for the Administrator module:
+Common helper utilities and functions for the Access Management module:
 - Pagination helper with dynamic page link generation (_paginate, _build_page_link)
 - User Management statistics cards calculation (get_user_management_stats, ROLES_STATS_CONFIG)
 """

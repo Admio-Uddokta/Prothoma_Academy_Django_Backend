@@ -28,7 +28,10 @@ ALLOWED_HOSTS = ["api.prothomaacademy.com", "*"]
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://localhost:3001",
+    "http://localhost:5073",
+    "http://localhost:5074",
     "https://prothoma-academy.vercel.app",
+    "https://prothoma-academy-dashboard.vercel.app",
     "https://prothomaacademy.com",
     "https://teacher.prothomaacademy.com",
 ]
@@ -37,6 +40,7 @@ CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:8000",
     "https://api.prothomaacademy.com",
+    "https://temporary.api.prothomaacademy.com",
     
 ]
 
@@ -65,7 +69,7 @@ INSTALLED_APPS = [
     'apps.teacher_dashboard',
     'apps.student_dashboard',
     'apps.authentication',
-    'apps.administrator',
+    'apps.access_management',
 ]
 
 

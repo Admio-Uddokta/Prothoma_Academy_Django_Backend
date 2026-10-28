@@ -1,11 +1,11 @@
 """
-apps/administrator/navigation.py
+apps/access_management/navigation.py
 
 Dynamic role- & permission-based sidebar navigation configuration and builder.
 Matches the frontend NAV_GROUPS structure (groupTitle, items: name, path, icon, badge).
 """
 
-from apps.administrator.permission import has_custom_permission
+from apps.access_management.permissions import has_custom_permission
 
 
 NAV_GROUPS_CONFIG = [
@@ -22,15 +22,41 @@ NAV_GROUPS_CONFIG = [
         ],
     },
     {
-        "groupTitle": "Content Management",
+        "groupTitle": "Monitor",
         "items": [
             {
-                "name": "CQ Grading",
-                "path": "/cq-grading",
-                "icon": "FileCheck",
-                "permission": "cq_exam.view",
-                "badge_key": "cq_grading",
+                "name": "Activity Log",
+                "path": "/activity-log",
+                "icon": "Zap",
+                "permission": "activity_log.view",
+                "badge_key": None,
             },
+            {
+                "name": "Earnings & Analytics",
+                "path": "/analytics",
+                "icon": "TrendingUp",
+                "permission": "payment.view",
+                "badge_key": "analytics",
+            },
+            {
+                "name": "Students",
+                "path": "/students",
+                "icon": "GraduationCap",
+                "permission": "user.view",
+                "badge_key": "students",
+            },
+            {
+                "name": "Teacher",
+                "path": "/teachers",
+                "icon": "Users",
+                "permission": "user.view",
+                "badge_key": "teachers",
+            },
+        ],
+    },
+    {
+        "groupTitle": "Learning Management",
+        "items": [
             {
                 "name": "Categories",
                 "path": "/categories",
@@ -52,6 +78,18 @@ NAV_GROUPS_CONFIG = [
                 "permission": "bundle.view",
                 "badge_key": "bundles",
             },
+            {
+                "name": "CQ grading",
+                "path": "/cq-grading",
+                "icon": "FileText",
+                "permission": "cq_exam.view",
+                "badge_key": "cq_grading",
+            },
+        ],
+    },
+    {
+        "groupTitle": "Content Management",
+        "items": [
             {
                 "name": "Reviews",
                 "path": "/reviews",
@@ -93,13 +131,6 @@ NAV_GROUPS_CONFIG = [
                 "badge_key": None,
             },
             {
-                "name": "Managers",
-                "path": "/managers",
-                "icon": "UserRoundCog",
-                "permission": "manager.view",
-                "badge_key": "managers",
-            },
-            {
                 "name": "Device Sessions",
                 "path": "/sessions",
                 "icon": "MonitorSmartphone",
@@ -107,8 +138,8 @@ NAV_GROUPS_CONFIG = [
                 "badge_key": "sessions",
             },
             {
-                "name": "Login Activities",
-                "path": "/login-activities",
+                "name": "OTPs",
+                "path": "/otps",
                 "icon": "KeyRound",
                 "permission": "otp.view",
                 "badge_key": "otps",
@@ -130,7 +161,7 @@ NAV_GROUPS_CONFIG = [
                 "path": "/payments",
                 "icon": "Wallet",
                 "permission": "payment.view",
-                "badge_key": None,
+                "badge_key": "payments",
             },
             {
                 "name": "Approvals",
@@ -138,13 +169,6 @@ NAV_GROUPS_CONFIG = [
                 "icon": "Hourglass",
                 "permission": "payment.edit",
                 "badge_key": "approvals",
-            },
-            {
-                "name": "Activity Log",
-                "path": "/activity-log",
-                "icon": "History",
-                "permission": "activity_log.view",
-                "badge_key": None,
             },
         ],
     },
@@ -159,7 +183,7 @@ NAV_GROUPS_CONFIG = [
                 "badge_key": None,
             },
             {
-                "name": "Help Center",
+                "name": "Help center",
                 "path": "/help-center",
                 "icon": "HelpCircle",
                 "permission": None,
@@ -215,22 +239,18 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        from apps.authentication.models import User
+        from apps.authentication.models import User, UserRole
         user_count = User.objects.filter(is_active=True).count()
         if user_count > 0:
             badges["users"] = str(user_count)
-    except Exception:
-        pass
 
-    try:
-        from apps.authentication.models import User, UserRole
-        if user and getattr(user, "role", None) == UserRole.TEACHER:
-            from apps.teacher_dashboard.models import TeacherAccess
-            mgr_count = TeacherAccess.objects.filter(teacher__user=user).count()
-        else:
-            mgr_count = User.objects.filter(role=UserRole.MANAGER, is_active=True).count()
-        if mgr_count > 0:
-            badges["managers"] = str(mgr_count)
+        student_count = User.objects.filter(role=UserRole.STUDENT, is_active=True).count()
+        if student_count > 0:
+            badges["students"] = str(student_count)
+
+        teacher_count = User.objects.filter(role=UserRole.TEACHER, is_active=True).count()
+        if teacher_count > 0:
+            badges["teachers"] = str(teacher_count)
     except Exception:
         pass
 
@@ -253,18 +273,18 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        from apps.payments.models import CourseEnrollment, EnrollmentStatus
+        from apps.payments.models import CourseEnrollment, EnrollmentStatus, PaymentSubmission, PaymentSubmissionStatus
         enroll_count = CourseEnrollment.objects.filter(status=EnrollmentStatus.ACTIVE).count()
         if enroll_count > 0:
             badges["enrollments"] = str(enroll_count)
-    except Exception:
-        pass
 
-    try:
-        from apps.payments.models import PaymentSubmission, PaymentSubmissionStatus
         pending_approvals = PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.SUBMITTED).count()
         if pending_approvals > 0:
             badges["approvals"] = str(pending_approvals)
+
+        pay_count = PaymentSubmission.objects.count()
+        if pay_count > 0:
+            badges["payments"] = str(pay_count)
     except Exception:
         pass
 

@@ -1,12 +1,12 @@
 """
-apps/administrator/default_permissions.py
+apps/access_management/default_permissions.py
 
 Standard system permissions definition for Prothoma Academy based on Figma:
 Access Management -> Roles & Permissions Matrix.
 Each resource defines View, Edit, and Delete actions.
 """
 
-from apps.administrator.models import ActionType, PermissionModule, SystemPermission
+from apps.access_management.models import ActionType, PermissionModule, SystemPermission
 
 # Standard resources matching Figma table matrix rows:
 FIGMA_RESOURCE_MATRIX = [
@@ -308,7 +308,7 @@ def get_effective_role_permissions(role_name: str) -> set[str]:
         return {"*"}
 
     try:
-        from apps.administrator.models import RoleSystemPermission
+        from apps.access_management.models import RoleSystemPermission
         db_perms = list(
             RoleSystemPermission.objects.filter(role=role_name, permission__is_active=True)
             .values_list("permission__codename", flat=True)

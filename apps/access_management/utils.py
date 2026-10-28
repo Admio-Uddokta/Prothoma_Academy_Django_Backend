@@ -1,10 +1,10 @@
 """
-apps/administrator/utils.py
+apps/access_management/utils.py
 
-Helper utilities for Administrator app: IP extraction and Activity Logging.
+Helper utilities for Access Management app: IP extraction and Activity Logging.
 """
 
-from apps.administrator.models import AdminActivityLog
+from apps.access_management.models import AdminActivityLog
 
 
 def get_client_ip(request) -> str:

@@ -2,10 +2,10 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from apps.authentication.models import User, UserRole
-from apps.administrator.models import AdminActivityLog, SystemPermission, UserSystemPermission
-from apps.administrator.default_permissions import seed_default_permissions
+from apps.access_management.models import AdminActivityLog, SystemPermission, UserSystemPermission
+from apps.access_management.default_permissions import seed_default_permissions
 from django.core.cache import cache
-from apps.administrator.permission import (
+from apps.access_management.permissions import (
     HasCustomPermission,
     clear_user_permission_cache,
     has_custom_permission,
@@ -169,9 +169,12 @@ class CustomPermissionSystemTests(TestCase):
         access_mgmt = next((g for g in response.data if g["groupTitle"] == "Access Management"), None)
         self.assertIsNotNone(access_mgmt)
         access_item_names = [it["name"] for it in access_mgmt["items"]]
-        self.assertIn("Managers", access_item_names)
+        self.assertIn("User Management", access_item_names)
+        self.assertIn("OTPs", access_item_names)
         group_titles = [g["groupTitle"] for g in response.data]
         self.assertIn("Overview", group_titles)
+        self.assertIn("Monitor", group_titles)
+        self.assertIn("Learning Management", group_titles)
         self.assertIn("Content Management", group_titles)
         self.assertIn("Access Management", group_titles)
         self.assertIn("Operations", group_titles)
@@ -630,7 +633,7 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(tp.bio, "Updated Teacher Bio")
 
     def test_role_default_permissions_save_and_dynamic_matrix(self):
-        from apps.administrator.models import RoleSystemPermission
+        from apps.access_management.models import RoleSystemPermission
 
         self.client.force_authenticate(self.super_admin)
 

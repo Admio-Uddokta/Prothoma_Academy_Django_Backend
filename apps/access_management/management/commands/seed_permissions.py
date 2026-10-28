@@ -1,5 +1,5 @@
 from django.core.management.base import BaseCommand
-from apps.administrator.default_permissions import seed_default_permissions
+from apps.access_management.default_permissions import seed_default_permissions
 
 
 class Command(BaseCommand):

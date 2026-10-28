@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('administrator', '0001_initial'),
+        ('access_management', '0001_initial'),
     ]
 
     operations = [

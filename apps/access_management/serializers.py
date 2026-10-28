@@ -3,8 +3,8 @@ from apps.authentication.models import User, OTP, UserRole
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile, TeacherAccess
 from apps.payments.models import CourseEnrollment, PaymentSubmission, EnrollmentStatus, PaymentSubmissionStatus
-from apps.administrator.models import AdminActivityLog, SystemPermission, UserSystemPermission
-from apps.administrator.default_permissions import FIGMA_RESOURCE_MATRIX
+from apps.access_management.models import AdminActivityLog, SystemPermission, UserSystemPermission
+from apps.access_management.default_permissions import FIGMA_RESOURCE_MATRIX
 
 
 # ==============================================================================

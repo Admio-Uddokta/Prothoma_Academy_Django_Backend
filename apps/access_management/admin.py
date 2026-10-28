@@ -1,7 +1,7 @@
 from django.contrib import admin
 from unfold.admin import ModelAdmin
 
-from apps.administrator.models import AdminActivityLog, SystemPermission, UserSystemPermission
+from apps.access_management.models import AdminActivityLog, SystemPermission, UserSystemPermission
 
 
 @admin.register(SystemPermission)

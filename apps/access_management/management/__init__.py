@@ -1,1 +1,1 @@
-# apps/administrator/management
+# apps/access_management/management

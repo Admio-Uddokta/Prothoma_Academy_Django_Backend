@@ -26,7 +26,6 @@ from apps.authentication.views import (
     ChangePasswordView,
     TeacherDirectoryView,
 )
-from apps.administrator.views import AdminUserStatsView
 
 app_name = "authentication"
 
@@ -68,6 +67,4 @@ urlpatterns = [
     path("student/teacher-list/", TeacherDirectoryView.as_view(), name="teacher_list"),
     path("student/teacher-profile/<int:pk>/", TeacherDirectoryView.as_view(), name="teacher_profile_detail"),
 
-    # Users Statistics Overview Cards
-    path("users/stats/", AdminUserStatsView.as_view(), name="users_stats"),
 ]

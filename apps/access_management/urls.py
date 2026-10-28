@@ -1,5 +1,5 @@
 from django.urls import path
-from apps.administrator.views import (
+from apps.access_management.views import (
     AdminActivityLogListView,
     AdminDeviceSessionListView,
     AdminDeviceSessionRevokeView,
@@ -20,7 +20,7 @@ from apps.administrator.views import (
     AdminTeacherSearchListView,
 )
 
-app_name = "administrator"
+app_name = "access_management"
 
 urlpatterns = [
     # 1. Roles & Permissions (Matrix)

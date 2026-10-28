@@ -21,13 +21,13 @@ from apps.payments.models import (
     PaymentSubmissionStatus,
 )
 from django.core.cache import cache
-from apps.administrator.models import (
+from apps.access_management.models import (
     AdminActivityLog,
     SystemPermission,
     UserSystemPermission,
     RoleSystemPermission,
 )
-from apps.administrator.default_permissions import (
+from apps.access_management.default_permissions import (
     DEFAULT_PERMISSIONS,
     FIGMA_RESOURCE_MATRIX,
     ROLE_DEFAULT_PERMISSIONS,
@@ -35,7 +35,7 @@ from apps.administrator.default_permissions import (
     get_role_permissions_by_resource,
     get_effective_role_permissions,
 )
-from apps.administrator.permission import (
+from apps.access_management.permissions import (
     HasCustomPermission,
     IsAdmin,
     IsSuperAdmin,
@@ -43,9 +43,9 @@ from apps.administrator.permission import (
     has_custom_permission,
     is_super_admin,
 )
-from apps.administrator.utils import log_admin_activity
-from apps.administrator.navigation import build_user_navigation
-from apps.administrator.serializers import (
+from apps.access_management.utils import log_admin_activity
+from apps.access_management.navigation import build_user_navigation
+from apps.access_management.serializers import (
     AdminActivityLogSerializer,
     AdminCreateManualEnrollmentSerializer,
     AdminDeviceSessionSerializer,
@@ -60,7 +60,7 @@ from apps.administrator.serializers import (
     UserSummarySerializer,
 )
 from apps.authentication.utils.common import api_error, api_response
-from apps.administrator.common import (
+from apps.access_management.common import (
     _build_page_link,
     _paginate,
     get_user_management_stats,
