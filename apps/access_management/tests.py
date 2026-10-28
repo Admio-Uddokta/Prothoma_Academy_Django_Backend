@@ -713,3 +713,308 @@ class CustomPermissionSystemTests(TestCase):
         self.assertTrue(has_custom_permission(self.staff_user, "course.publish"))
         self.assertTrue(has_custom_permission(self.staff_user, "course.view"))
         self.assertFalse(has_custom_permission(self.staff_user, "course.delete"))
+
+
+class TeacherManagerPerspectiveAPITests(TestCase):
+    """
+    Tests for Teacher Perspective: Manager Management (Figma #960:15709 & #960:19720).
+    Verifies:
+      1. Default 9-resource permission matrix template
+      2. Manager creation with default vs custom matrix
+      3. Manager cards listing with Active/Inactive badge
+      4. Single manager detail + 9-resource matrix
+      5. Manager update (info + permission matrix)
+      6. Manager status toggle
+      7. Manager deletion
+      8. Role-based security and isolation between teachers
+    """
+
+    def setUp(self):
+        cache.clear()
+        seed_default_permissions()
+
+        from apps.teacher_dashboard.models import TeacherProfile
+
+        # Teacher 1
+        self.teacher1_user = User.objects.create_user(
+            email="teacher1@example.com",
+            phone_number="01811111111",
+            password="teacher1-password-123",
+            role=UserRole.TEACHER,
+            is_active=True,
+        )
+        self.teacher1_profile, _ = TeacherProfile.objects.update_or_create(
+            user=self.teacher1_user,
+            defaults={
+                "full_name": "Mahmudur Rahman",
+                "phone_number": "01811111111",
+                "teacher_institution": "Dhaka College",
+            },
+        )
+
+        # Teacher 2 (for cross-teacher isolation tests)
+        self.teacher2_user = User.objects.create_user(
+            email="teacher2@example.com",
+            phone_number="01822222222",
+            password="teacher2-password-123",
+            role=UserRole.TEACHER,
+            is_active=True,
+        )
+        self.teacher2_profile, _ = TeacherProfile.objects.update_or_create(
+            user=self.teacher2_user,
+            defaults={
+                "full_name": "Nusrat Jahan",
+                "phone_number": "01822222222",
+            },
+        )
+
+        # Student user (for unauthorized check)
+        self.student_user = User.objects.create_user(
+            email="student@example.com",
+            phone_number="01833333333",
+            password="student-password-123",
+            role=UserRole.STUDENT,
+            is_active=True,
+        )
+
+        self.client = APIClient()
+
+    def test_matrix_template_returns_exact_9_figma_resources(self):
+        self.client.force_authenticate(self.teacher1_user)
+        resp = self.client.get("/api/access-management/teacher-managers/matrix-template/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.data["status"])
+
+        resources = resp.data["data"]["resources"]
+        self.assertEqual(len(resources), 9)
+
+        expected_slugs = [
+            "course", "bundle", "module", "lesson", "video",
+            "mcq", "quiz", "cq_practice", "cq_exam"
+        ]
+        returned_slugs = [r["resource_slug"] for r in resources]
+        self.assertEqual(returned_slugs, expected_slugs)
+
+        # Figma default check: View, Edit, Publish = True; Delete = False
+        for row in resources:
+            self.assertTrue(row["view"])
+            self.assertTrue(row["edit"])
+            self.assertFalse(row["delete"])
+            self.assertTrue(row["publish"])
+
+    def test_teacher_create_manager_with_default_matrix(self):
+        from apps.teacher_dashboard.models import TeacherAccess
+        from apps.access_management.models import ManagerProfile
+
+        self.client.force_authenticate(self.teacher1_user)
+        payload = {
+            "full_name": "Ebrahim Mollah",
+            "email": "ebrahim@example.com",
+            "phone_number": "01755555551",
+            "password": "ManagerPass123!",
+            "confirm_password": "ManagerPass123!",
+            "account_status": True,
+        }
+        resp = self.client.post("/api/access-management/teacher-managers/", payload, format="json")
+        self.assertEqual(resp.status_code, 201)
+        self.assertTrue(resp.data["status"])
+
+        manager_id = resp.data["data"]["id"]
+        manager_user = User.objects.get(pk=manager_id)
+        self.assertEqual(manager_user.role, UserRole.MANAGER)
+        self.assertTrue(manager_user.is_active)
+        self.assertEqual(resp.data["data"]["status"], "Active")
+
+        # Verify ManagerProfile
+        mp = ManagerProfile.objects.filter(user=manager_user).first()
+        self.assertIsNotNone(mp)
+        self.assertEqual(mp.full_name, "Ebrahim Mollah")
+
+        # Verify TeacherAccess assignment
+        access = TeacherAccess.objects.filter(grantee=manager_user, teacher=self.teacher1_profile).first()
+        self.assertIsNotNone(access)
+
+        # Verify default permissions granted in UserSystemPermission (edit covers both add and edit)
+        self.assertTrue(has_custom_permission(manager_user, "course.view"))
+        self.assertTrue(has_custom_permission(manager_user, "course.edit"))
+        self.assertTrue(has_custom_permission(manager_user, "course.publish"))
+        self.assertFalse(has_custom_permission(manager_user, "course.delete"))
+
+    def test_teacher_create_manager_with_custom_matrix(self):
+        self.client.force_authenticate(self.teacher1_user)
+        payload = {
+            "full_name": "Md Badsha",
+            "email": "badsha@example.com",
+            "phone_number": "01755555552",
+            "password": "ManagerPass123!",
+            "confirm_password": "ManagerPass123!",
+            "account_status": False,  # Inactive
+            "matrix": [
+                {
+                    "resource_slug": "course",
+                    "view": True,
+                    "edit": False,
+                    "delete": True,  # Explicitly grant delete
+                    "publish": False,
+                },
+                {
+                    "resource_slug": "bundle",
+                    "view": True,
+                    "edit": True,
+                    "delete": False,
+                    "publish": True,
+                },
+            ],
+        }
+        resp = self.client.post("/api/access-management/teacher-managers/", payload, format="json")
+        self.assertEqual(resp.status_code, 201)
+
+        manager_id = resp.data["data"]["id"]
+        manager_user = User.objects.get(pk=manager_id)
+        self.assertFalse(manager_user.is_active)
+        self.assertEqual(resp.data["data"]["status"], "Inactive")
+
+        # Verify UserSystemPermission assignments in DB
+        granted_codenames = set(
+            UserSystemPermission.objects.filter(user=manager_user)
+            .values_list("permission__codename", flat=True)
+        )
+        self.assertIn("course.view", granted_codenames)
+        self.assertIn("course.delete", granted_codenames)
+        self.assertNotIn("course.edit", granted_codenames)
+        self.assertIn("bundle.view", granted_codenames)
+        self.assertIn("bundle.publish", granted_codenames)
+
+        # When activated, has_custom_permission returns True
+        manager_user.is_active = True
+        manager_user.save()
+        clear_user_permission_cache(manager_user.pk)
+        self.assertTrue(has_custom_permission(manager_user, "course.view"))
+        self.assertTrue(has_custom_permission(manager_user, "course.delete"))
+        self.assertFalse(has_custom_permission(manager_user, "course.edit"))
+
+    def test_teacher_list_assigned_managers_and_stats(self):
+        # Create two managers under Teacher 1 (one active, one inactive)
+        self.client.force_authenticate(self.teacher1_user)
+
+        self.client.post("/api/access-management/teacher-managers/", {
+            "full_name": "Active Manager",
+            "email": "active_mgr@example.com",
+            "phone_number": "01766666661",
+            "password": "password-123",
+            "confirm_password": "password-123",
+            "account_status": True,
+        }, format="json")
+
+        self.client.post("/api/access-management/teacher-managers/", {
+            "full_name": "Inactive Manager",
+            "email": "inactive_mgr@example.com",
+            "phone_number": "01766666662",
+            "password": "password-123",
+            "confirm_password": "password-123",
+            "account_status": False,
+        }, format="json")
+
+        # GET managers
+        resp = self.client.get("/api/access-management/teacher-managers/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.data["data"]), 2)
+        self.assertEqual(resp.data["stats"]["total_managers"], 2)
+        self.assertEqual(resp.data["stats"]["active_managers"], 1)
+        self.assertEqual(resp.data["stats"]["inactive_managers"], 1)
+
+        # Filter by status
+        resp_active = self.client.get("/api/access-management/teacher-managers/?status=active")
+        self.assertEqual(resp_active.status_code, 200)
+        self.assertEqual(len(resp_active.data["data"]), 1)
+        self.assertEqual(resp_active.data["data"][0]["status"], "Active")
+
+        # Teacher 2 sees zero managers
+        self.client.force_authenticate(self.teacher2_user)
+        resp_t2 = self.client.get("/api/access-management/teacher-managers/")
+        self.assertEqual(resp_t2.status_code, 200)
+        self.assertEqual(len(resp_t2.data["data"]), 0)
+
+    def test_teacher_manager_detail_update_and_delete(self):
+        # Create manager under Teacher 1
+        self.client.force_authenticate(self.teacher1_user)
+        create_resp = self.client.post("/api/access-management/teacher-managers/", {
+            "full_name": "Test Manager",
+            "email": "test_mgr@example.com",
+            "phone_number": "01777777771",
+            "password": "InitialPass123!",
+            "confirm_password": "InitialPass123!",
+        }, format="json")
+        manager_id = create_resp.data["data"]["id"]
+
+        # 1. GET detail
+        detail_resp = self.client.get(f"/api/access-management/teacher-managers/{manager_id}/")
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertEqual(detail_resp.data["data"]["full_name"], "Test Manager")
+        self.assertEqual(len(detail_resp.data["data"]["matrix"]), 9)
+
+        # 2. PATCH update name, status, and permissions
+        patch_payload = {
+            "full_name": "Updated Manager Name",
+            "account_status": False,
+            "matrix": [
+                {
+                    "resource_slug": "course",
+                    "view": True,
+                    "add": True,
+                    "edit": True,
+                    "delete": True,
+                    "publish": True,
+                }
+            ],
+        }
+        patch_resp = self.client.patch(
+            f"/api/access-management/teacher-managers/{manager_id}/",
+            patch_payload,
+            format="json",
+        )
+        self.assertEqual(patch_resp.status_code, 200)
+        self.assertEqual(patch_resp.data["data"]["full_name"], "Updated Manager Name")
+        self.assertFalse(patch_resp.data["data"]["is_active"])
+        self.assertEqual(patch_resp.data["data"]["status"], "Inactive")
+
+        # 3. Status toggle via PATCH
+        toggle_resp = self.client.patch(
+            f"/api/access-management/teacher-managers/{manager_id}/",
+            {"is_active": True},
+            format="json",
+        )
+        self.assertEqual(toggle_resp.status_code, 200)
+        self.assertTrue(toggle_resp.data["data"]["is_active"])
+        self.assertEqual(toggle_resp.data["data"]["status"], "Active")
+
+        # 4. DELETE
+        del_resp = self.client.delete(f"/api/access-management/teacher-managers/{manager_id}/")
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertFalse(User.objects.filter(pk=manager_id).exists())
+
+    def test_security_teacher_cannot_access_other_teachers_manager(self):
+        # Teacher 1 creates a manager
+        self.client.force_authenticate(self.teacher1_user)
+        create_resp = self.client.post("/api/access-management/teacher-managers/", {
+            "full_name": "Teacher1 Mgr",
+            "email": "t1mgr@example.com",
+            "phone_number": "01788888881",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+        }, format="json")
+        manager_id = create_resp.data["data"]["id"]
+
+        # Teacher 2 tries to GET or DELETE Teacher 1's manager
+        self.client.force_authenticate(self.teacher2_user)
+        get_resp = self.client.get(f"/api/access-management/teacher-managers/{manager_id}/")
+        self.assertEqual(get_resp.status_code, 403)
+
+        del_resp = self.client.delete(f"/api/access-management/teacher-managers/{manager_id}/")
+        self.assertEqual(del_resp.status_code, 403)
+
+        # Student user tries to access
+        self.client.force_authenticate(self.student_user)
+        student_resp = self.client.get("/api/access-management/teacher-managers/")
+        self.assertEqual(student_resp.status_code, 403)
+

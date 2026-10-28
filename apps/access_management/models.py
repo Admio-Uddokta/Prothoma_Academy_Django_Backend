@@ -19,6 +19,7 @@ class PermissionModule(models.TextChoices):
 
 class ActionType(models.TextChoices):
     VIEW = "view", "View"
+    ADD = "add", "Add"
     EDIT = "edit", "Edit"
     DELETE = "delete", "Delete"
     PUBLISH = "publish", "Publish"
@@ -215,3 +216,29 @@ class AdminActivityLog(models.Model):
     def __str__(self):
         actor_name = self.actor.get_full_name() or self.actor.email if self.actor else "System"
         return f"[{self.created_at:%Y-%m-%d %H:%M}] {actor_name} -> {self.action} on {self.resource}"
+
+
+class ManagerProfile(models.Model):
+    """
+    Profile for Manager users (Figma: Access Management -> Manager perspective).
+    Stores profile avatar, phone number, and name specifically for managers.
+    """
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="manager_profile",
+    )
+    profile_picture = models.ImageField(upload_to="profile_pictures/", blank=True, null=True)
+    full_name = models.CharField(max_length=160, blank=True, default="")
+    phone_number = models.CharField(max_length=20, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Manager Profile"
+        verbose_name_plural = "Manager Profiles"
+
+    def __str__(self):
+        return f"Manager: {self.full_name or self.user.email}"
+

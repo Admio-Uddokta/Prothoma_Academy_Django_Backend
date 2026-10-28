@@ -20,9 +20,13 @@ urlpatterns = [
     path('api/', include(('apps.support.urls', 'support'), namespace='support')),
     path('api/', include(('apps.teacher_dashboard.urls', 'apps.teacher_dashboard'), namespace='teacher_dashboard')),
     path('api/', include(('apps.student_dashboard.urls', 'apps.student_dashboard'), namespace='student_dashboard')),
-    path('api/access-management/', include(('apps.access_management.urls', 'access_management'), namespace='access_management')),
-    path('api/access_management/', include(('apps.access_management.urls', 'access_management_alt'), namespace='access_management_alt')),
+    path('api/', include(('apps.access_management.urls', 'access_management'), namespace='access_management')),
+    # path('api/access_management/', include(('apps.access_management.urls', 'access_management_alt'), namespace='access_management_alt')),
     path('api/administrator/', include(('apps.access_management.urls', 'administrator'), namespace='administrator')),
+    path('api/monitor/', include(('apps.monitor.urls', 'monitor'), namespace='monitor')),
+    path('api/operations/', include(('apps.operations.urls', 'operations'), namespace='operations')),
+    path('api/learning-management/', include(('apps.learning_management.urls', 'learning_management'), namespace='learning_management')),
+    path('api/content-management/', include(('apps.content_management.urls', 'content_management'), namespace='content_management')),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
 # In production, static() does not serve media when DEBUG=False.

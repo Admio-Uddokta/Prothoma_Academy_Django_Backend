@@ -18,6 +18,9 @@ from apps.access_management.views import (
     AdminLevelListView,
     AdminGroupListView,
     AdminTeacherSearchListView,
+    TeacherManagerListCreateView,
+    TeacherManagerDetailView,
+    TeacherManagerMatrixTemplateView,
 )
 
 app_name = "access_management"
@@ -41,6 +44,11 @@ urlpatterns = [
     path("users/teachers-search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search"),
     path("teachers/search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search_alias"),
     path("users/<int:pk>/", AdminUserManagementDetailView.as_view(), name="admin_user_detail_update_delete"),
+
+    # 3.1. Teacher Perspective: Manager Management (Figma #960:15709 & #960:19720)
+    path("access-management/teacher-managers/", TeacherManagerListCreateView.as_view(), name="teacher_managers_list_create"),
+    path("access-management/teacher-managers/matrix-template/", TeacherManagerMatrixTemplateView.as_view(), name="teacher_managers_matrix_template"),
+    path("access-management/teacher-managers/<int:pk>/", TeacherManagerDetailView.as_view(), name="teacher_managers_detail_update_delete"),
 
     # 4. Device Sessions & OTPs
     path("device-sessions/", AdminDeviceSessionListView.as_view(), name="admin_device_sessions"),

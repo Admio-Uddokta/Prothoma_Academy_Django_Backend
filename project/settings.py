@@ -70,6 +70,10 @@ INSTALLED_APPS = [
     'apps.student_dashboard',
     'apps.authentication',
     'apps.access_management',
+    'apps.monitor',
+    'apps.operations',
+    'apps.learning_management',
+    'apps.content_management',
 ]
 
 

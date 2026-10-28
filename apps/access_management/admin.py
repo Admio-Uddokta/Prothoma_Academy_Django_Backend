@@ -1,7 +1,14 @@
 from django.contrib import admin
 from unfold.admin import ModelAdmin
 
-from apps.access_management.models import AdminActivityLog, SystemPermission, UserSystemPermission
+from apps.access_management.models import AdminActivityLog, SystemPermission, UserSystemPermission, ManagerProfile
+
+
+@admin.register(ManagerProfile)
+class ManagerProfileAdmin(ModelAdmin):
+    list_display = ("full_name", "user", "phone_number", "created_at")
+    search_fields = ("full_name", "user__email", "phone_number")
+    ordering = ("-created_at",)
 
 
 @admin.register(SystemPermission)

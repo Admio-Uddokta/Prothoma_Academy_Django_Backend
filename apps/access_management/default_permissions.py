@@ -369,10 +369,87 @@ def get_role_permission_matrix(role_name: str, granted_override: set[str] = None
             "view": True if is_all else (f"{r_slug}.view" in granted if "view" in actions else False),
             "edit": True if is_all else (f"{r_slug}.edit" in granted if "edit" in actions else False),
             "delete": True if is_all else (f"{r_slug}.delete" in granted if "delete" in actions else False),
+            "available_actions": actions,
         }
         if "publish" in actions:
             row["publish"] = True if is_all else (f"{r_slug}.publish" in granted)
 
         matrix.append(row)
     return matrix
+
+
+# ==============================================================================
+# Teacher Perspective: Manager Permission Matrix (Figma #960:19720)
+# Reuses FIGMA_RESOURCE_MATRIX filtered to the 9 teacher content resources.
+# Standard 4 actions: View, Edit (covers add & edit), Delete, Publish.
+# Default state in Figma: View=True, Edit=True, Publish=True, Delete=False.
+# ==============================================================================
+
+TEACHER_CONTENT_RESOURCE_SLUGS = [
+    "course",
+    "bundle",
+    "module",
+    "lesson",
+    "video",
+    "mcq",
+    "quiz",
+    "cq_practice",
+    "cq_exam",
+]
+
+# Alias referencing the exact 9 resource definitions from FIGMA_RESOURCE_MATRIX above
+TEACHER_MANAGER_RESOURCES = [
+    item for item in FIGMA_RESOURCE_MATRIX
+    if item["resource_slug"] in TEACHER_CONTENT_RESOURCE_SLUGS
+]
+
+
+def get_teacher_manager_permission_matrix(user=None, granted_codenames: set[str] = None) -> list[dict]:
+    """
+    Returns the 9-row permission matrix matching the teacher perspective in Figma #960:19720.
+    Reuses FIGMA_RESOURCE_MATRIX without duplicating resource definitions.
+    Actions: view, edit (add + edit), delete, publish.
+    Default state: view=True, edit=True, publish=True, delete=False.
+    """
+    if granted_codenames is None and user is not None:
+        from apps.access_management.models import UserSystemPermission
+        granted_codenames = set(
+            UserSystemPermission.objects.filter(user=user, permission__is_active=True)
+            .values_list("permission__codename", flat=True)
+        )
+
+    is_new_or_default = user is None and granted_codenames is None
+    matrix = []
+
+    for item in TEACHER_MANAGER_RESOURCES:
+        r_slug = item["resource_slug"]
+        r_name = item["resource_name"]
+        actions = item.get("actions", ["view", "edit", "delete", "publish"])
+
+        if is_new_or_default:
+            # Default state: view, edit, publish active; delete inactive (safe default)
+            row = {
+                "resource": r_name,
+                "resource_slug": r_slug,
+                "view": True,
+                "edit": True,
+                "delete": False,
+                "publish": True if "publish" in actions else False,
+            }
+        else:
+            is_all = "*" in (granted_codenames or set())
+            row = {
+                "resource": r_name,
+                "resource_slug": r_slug,
+                "view": True if is_all else (f"{r_slug}.view" in granted_codenames),
+                "edit": True if is_all else (f"{r_slug}.edit" in granted_codenames),
+                "delete": True if is_all else (f"{r_slug}.delete" in granted_codenames),
+            }
+            if "publish" in actions:
+                row["publish"] = True if is_all else (f"{r_slug}.publish" in granted_codenames)
+
+        matrix.append(row)
+    return matrix
+
+
 
