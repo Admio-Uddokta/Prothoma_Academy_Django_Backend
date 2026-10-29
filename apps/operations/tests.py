@@ -1,8 +1,17 @@
+from decimal import Decimal
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.authentication.models import User, UserRole
+from apps.courses.models import Category, Course, Subcategory
+from apps.payments.models import (
+    CourseEnrollment,
+    EnrollmentStatus,
+    PaymentSubmission,
+    PaymentSubmissionStatus,
+)
+from apps.teacher_dashboard.models import TeacherProfile
 
 
 class OperationsEndpointsTestCase(TestCase):
@@ -19,17 +28,137 @@ class OperationsEndpointsTestCase(TestCase):
         )
         self.client.force_authenticate(user=self.admin_user)
 
-    def test_operations_payments_endpoint(self):
+        self.student_user = User.objects.create_user(
+            email="student_test@prothoma.com",
+            phone_number="01320392023",
+            password="Password123!",
+            role=UserRole.STUDENT,
+            is_active=True,
+        )
+
+        self.teacher_user = User.objects.create_user(
+            email="teacher_test@prothoma.com",
+            phone_number="01711112222",
+            password="Password123!",
+            role=UserRole.TEACHER,
+            is_active=True,
+        )
+        self.teacher_profile = (
+            getattr(self.teacher_user, "teacher_profile", None)
+            or TeacherProfile.objects.filter(user=self.teacher_user).first()
+            or TeacherProfile.objects.create(user=self.teacher_user, full_name="Test Teacher")
+        )
+
+        self.category = Category.objects.create(name="HSC", slug="hsc")
+        self.subcategory = Subcategory.objects.create(category=self.category, name="HSC 2027", slug="hsc-2027")
+        self.course = Course.objects.create(
+            name="Bangla 1st Paper",
+            slug="bangla-1st-paper",
+            subcategory=self.subcategory,
+            teacher=self.teacher_profile,
+            price=Decimal("2400.00"),
+            is_published=True,
+        )
+
+        self.submission = PaymentSubmission.objects.create(
+            user=self.student_user,
+            course=self.course,
+            payment_method="bkash",
+            transaction_id="ahdnsll3r3rn",
+            bkash_phone_number="01320392023",
+            amount=Decimal("2400.00"),
+            status=PaymentSubmissionStatus.PENDING,
+        )
+
+    def test_operations_payments_list_endpoint(self):
         response = self.client.get("/api/operations/payments/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("data", response.data)
+        self.assertIn("pagination", response.data)
+        self.assertEqual(len(response.data["data"]), 1)
+        item = response.data["data"][0]
+        self.assertEqual(item["id"], self.submission.id)
+        self.assertEqual(item["course_name"], "Bangla 1st Paper")
+        self.assertEqual(item["category_name"], "HSC")
+        self.assertEqual(item["subcategory_name"], "HSC 2027")
+        self.assertEqual(item["payment_method"], "bkash")
+        self.assertEqual(item["payment_from"], "01320392023")
+        self.assertEqual(item["transaction_id"], "ahdnsll3r3rn")
+        self.assertEqual(item["status"], PaymentSubmissionStatus.PENDING)
 
-    def test_operations_approvals_endpoint(self):
-        response = self.client.get("/api/operations/approvals/")
+    def test_operations_payments_stats_endpoint(self):
+        response = self.client.get("/api/operations/payments/stats/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn("data", response.data)
+        self.assertIn("total_payments", response.data)
+        self.assertIn("pending_payments", response.data)
+        self.assertIn("approved_payments", response.data)
+        self.assertIn("rejected_payments", response.data)
+        self.assertEqual(response.data["total_payments"]["count"], 1)
+        self.assertEqual(response.data["pending_payments"]["count"], 1)
+        self.assertEqual(response.data["approved_payments"]["count"], 0)
+        self.assertEqual(response.data["rejected_payments"]["count"], 0)
 
-    def test_operations_enrollments_endpoint(self):
-        response = self.client.get("/api/operations/enrollments/")
+    def test_operations_payment_detail_view(self):
+        response = self.client.get(f"/api/operations/payments/{self.submission.id}/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["data"]["id"], self.submission.id)
+        self.assertEqual(response.data["data"]["transaction_id"], "ahdnsll3r3rn")
+
+    def test_operations_payment_approve_flow(self):
+        # Test direct approve endpoint
+        response = self.client.post(f"/api/operations/payments/{self.submission.id}/approve/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, PaymentSubmissionStatus.APPROVED)
+        self.assertEqual(self.submission.reviewed_by, self.admin_user)
+        self.assertIsNotNone(self.submission.reviewed_at)
+
+        # Verify CourseEnrollment is automatically created and ACTIVE
+        enrollment = CourseEnrollment.objects.get(user=self.student_user, course=self.course)
+        self.assertEqual(enrollment.status, EnrollmentStatus.ACTIVE)
+
+    def test_operations_payment_reject_flow(self):
+        # Test direct reject endpoint with reason
+        reason = "Transaction ID did not match bank record."
+        response = self.client.post(
+            f"/api/operations/payments/{self.submission.id}/reject/",
+            {"rejection_reason": reason},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.submission.refresh_from_db()
+        self.assertEqual(self.submission.status, PaymentSubmissionStatus.REJECTED)
+        self.assertEqual(self.submission.rejection_reason, reason)
+        self.assertEqual(self.submission.reviewed_by, self.admin_user)
+
+    def test_operations_payment_search_and_filter(self):
+        # Filter by status
+        res = self.client.get("/api/operations/payments/?status=pending")
+        self.assertEqual(len(res.data["data"]), 1)
+
+        res_approved = self.client.get("/api/operations/payments/?status=approved")
+        self.assertEqual(len(res_approved.data["data"]), 0)
+
+        # Search by transaction ID
+        res_search = self.client.get("/api/operations/payments/?search=ahdnsll3r3rn")
+        self.assertEqual(len(res_search.data["data"]), 1)
+
+        # Search by nonexistent
+        res_none = self.client.get("/api/operations/payments/?search=nonexistent_trx")
+        self.assertEqual(len(res_none.data["data"]), 0)
+
+    def test_operations_enrollments_list_and_create(self):
+        # Create manual enrollment
+        response = self.client.post("/api/operations/enrollments/", {
+            "user_id": self.student_user.id,
+            "course_id": self.course.id,
+            "enrollment_reason": "Special scholarship enrollment",
+        })
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertIn("data", response.data)
+        self.assertEqual(response.data["data"]["user"], self.student_user.id)
+        self.assertEqual(response.data["data"]["status"], EnrollmentStatus.ACTIVE)
+
+        # List enrollments
+        list_res = self.client.get("/api/operations/enrollments/")
+        self.assertEqual(list_res.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(len(list_res.data["data"]), 1)
