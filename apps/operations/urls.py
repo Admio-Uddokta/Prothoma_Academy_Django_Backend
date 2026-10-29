@@ -19,8 +19,8 @@ urlpatterns = [
     path("operations/payments/<int:pk>/reject/", AdminPaymentRejectView.as_view(), name="payment_reject"),
 
     # Approvals aliases (Figma: OPERATIONS -> Approvals)
-    path("approvals/", AdminPaymentApprovalListView.as_view(), name="approvals_list"),
-    path("approvals/<int:pk>/", AdminPaymentApprovalActionView.as_view(), name="approval_action"),
+    # path("approvals/", AdminPaymentApprovalListView.as_view(), name="approvals_list"),
+    # path("approvals/<int:pk>/", AdminPaymentApprovalActionView.as_view(), name="approval_action"),
 
     # Enrollments (Figma: OPERATIONS -> Enrollments)
     path("enrollments/", AdminManualEnrollmentListView.as_view(), name="enrollments_list_create"),

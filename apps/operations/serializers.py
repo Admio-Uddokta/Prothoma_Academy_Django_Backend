@@ -118,11 +118,18 @@ class AdminPaymentReviewActionSerializer(serializers.Serializer):
     rejection_reason = serializers.CharField(required=False, allow_blank=True, default="")
 
     def validate(self, attrs):
+        submission = self.context.get("submission")
+        if submission and submission.status != PaymentSubmissionStatus.PENDING:
+            raise serializers.ValidationError(
+                f"This payment submission has already been reviewed (status: {submission.status}). It cannot be modified again."
+            )
+
         action = attrs.get("action")
         rejection_reason = (attrs.get("rejection_reason") or "").strip()
         if action == "reject" and not rejection_reason:
-            # Rejection reason is expected when rejecting payment in Figma
-            pass
+            raise serializers.ValidationError({
+                "rejection_reason": "Rejection reason is required when rejecting a payment submission."
+            })
         return attrs
 
     def save(self):

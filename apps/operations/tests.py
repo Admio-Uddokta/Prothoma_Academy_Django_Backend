@@ -89,14 +89,15 @@ class OperationsEndpointsTestCase(TestCase):
     def test_operations_payments_stats_endpoint(self):
         response = self.client.get("/api/operations/payments/stats/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn("total_payments", response.data)
-        self.assertIn("pending_payments", response.data)
-        self.assertIn("approved_payments", response.data)
-        self.assertIn("rejected_payments", response.data)
-        self.assertEqual(response.data["total_payments"]["count"], 1)
-        self.assertEqual(response.data["pending_payments"]["count"], 1)
-        self.assertEqual(response.data["approved_payments"]["count"], 0)
-        self.assertEqual(response.data["rejected_payments"]["count"], 0)
+        stats = response.data.get("data", response.data)
+        self.assertIn("total_payments", stats)
+        self.assertIn("pending_payments", stats)
+        self.assertIn("approved_payments", stats)
+        self.assertIn("rejected_payments", stats)
+        self.assertEqual(stats["total_payments"]["count"], 1)
+        self.assertEqual(stats["pending_payments"]["count"], 1)
+        self.assertEqual(stats["approved_payments"]["count"], 0)
+        self.assertEqual(stats["rejected_payments"]["count"], 0)
 
     def test_operations_payment_detail_view(self):
         response = self.client.get(f"/api/operations/payments/{self.submission.id}/")
@@ -129,6 +130,30 @@ class OperationsEndpointsTestCase(TestCase):
         self.assertEqual(self.submission.status, PaymentSubmissionStatus.REJECTED)
         self.assertEqual(self.submission.rejection_reason, reason)
         self.assertEqual(self.submission.reviewed_by, self.admin_user)
+
+    def test_cannot_modify_already_reviewed_submission(self):
+        # 1. Approve first
+        res = self.client.post(f"/api/operations/payments/{self.submission.id}/approve/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        # 2. Try to re-approve -> Should fail (400)
+        re_approve_res = self.client.post(f"/api/operations/payments/{self.submission.id}/approve/")
+        self.assertEqual(re_approve_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Try to reject an already approved submission -> Should fail (400)
+        reject_res = self.client.post(
+            f"/api/operations/payments/{self.submission.id}/reject/",
+            {"rejection_reason": "Change my mind"},
+        )
+        self.assertEqual(reject_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_reject_without_reason_fails(self):
+        # Rejection reason is required
+        response = self.client.post(
+            f"/api/operations/payments/{self.submission.id}/reject/",
+            {"rejection_reason": ""},
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_operations_payment_search_and_filter(self):
         # Filter by status
