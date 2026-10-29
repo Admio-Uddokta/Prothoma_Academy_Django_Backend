@@ -101,7 +101,7 @@ def get_tokens_for_user(user):
     }
 
 
-def api_response(message, status_code=200, success=True, **kwargs):
+def api_response(message="Success", status_code=200, success=True, **kwargs):
     """Standardized API response helper."""
     from rest_framework.response import Response
 

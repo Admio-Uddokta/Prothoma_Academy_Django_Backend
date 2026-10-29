@@ -447,6 +447,8 @@ AdminDeviceSessionSerializer = AdminDeviceSessionListSerializer
 class AdminOTPLogSerializer(serializers.ModelSerializer):
     user_email = serializers.CharField(source="user.email", read_only=True)
     user_name = serializers.CharField(source="user.get_full_name", read_only=True)
+    user_avatar = serializers.SerializerMethodField()
+    user_role = serializers.CharField(source="user.role", read_only=True)    
 
     class Meta:
         model = OTP
@@ -455,18 +457,26 @@ class AdminOTPLogSerializer(serializers.ModelSerializer):
             "user",
             "user_email",
             "user_name",
+            "user_avatar",
+            "user_role",
             "code",
             "channel",
-            "pending_contact",
             "is_used",
             "created_at",
             "expires_at",
         )
 
+    def get_user_avatar(self, obj):
+        if not obj.user:
+            return None
+        profile = getattr(obj.user, "student_profile", None) or getattr(obj.user, "teacher_profile", None)
+        if profile and getattr(profile, "profile_picture", None):
+            request = self.context.get("request")
+            if request:
+                return request.build_absolute_uri(profile.profile_picture.url)
+            return profile.profile_picture.url
+        return None
 
-# ==============================================================================
-# Operations Serializers: Payments & Manual Enrollments
-# ==============================================================================
 
 class AdminPaymentSubmissionSerializer(serializers.ModelSerializer):
     user_email = serializers.CharField(source="user.email", read_only=True)

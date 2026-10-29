@@ -19,6 +19,8 @@ from apps.access_management.serializers import (
     AdminOTPLogSerializer,
 )
 from apps.access_management.common import _paginate
+from apps.authentication.utils.common import api_response, api_error
+
 
 
 class AdminDeviceSessionListView(APIView):
@@ -71,10 +73,12 @@ class AdminDeviceSessionListView(APIView):
             queryset = queryset.filter(user_id=user_id)
 
         items, pagination = _paginate(request, queryset, default_limit=15)
-        return Response({
-            "data": AdminDeviceSessionListSerializer(items, many=True, context={"request": request}).data,
-            "pagination": pagination,
-        }, status=status.HTTP_200_OK)
+        return api_response(
+            message="Device sessions retrieved successfully.",
+            status_code=status.HTTP_200_OK,
+            data=AdminDeviceSessionListSerializer(items, many=True, context={"request": request}).data,
+            pagination=pagination,
+        )
 
 
 class AdminDeviceSessionDetailView(APIView):
@@ -87,9 +91,11 @@ class AdminDeviceSessionDetailView(APIView):
             StudentDeviceSession.objects.select_related("user", "user__student_profile"), 
             pk=pk
         )
-        return Response({
-            "data": AdminDeviceSessionDetailSerializer(session, context={"request": request}).data
-        }, status=status.HTTP_200_OK)
+        return api_response(
+            message="Device session details retrieved successfully.",
+            status_code=status.HTTP_200_OK,
+            data=AdminDeviceSessionDetailSerializer(session, context={"request": request}).data,
+        )
 
     def delete(self, request, pk):
         """Force terminate/revoke student device session."""
@@ -119,7 +125,10 @@ class AdminDeviceSessionDetailView(APIView):
             description=f"Revoked device session for user '{user_info}'.",
             details={"session_id": pk, "device": session.device_name},
         )
-        return Response({"message": "Device session revoked successfully."}, status=status.HTTP_200_OK)
+        return api_response(
+            message="Device session revoked successfully.",
+            status_code=status.HTTP_200_OK,
+        )
 
 
 # Backward-compatible alias
@@ -137,7 +146,9 @@ class AdminOTPListView(APIView):
             queryset = queryset.filter(channel=channel)
 
         items, pagination = _paginate(request, queryset, default_limit=15)
-        return Response({
-            "data": AdminOTPLogSerializer(items, many=True).data,
-            "pagination": pagination,
-        }, status=status.HTTP_200_OK)
+        return api_response(
+            message="OTP list retrieved successfully.",
+            status_code=status.HTTP_200_OK,
+            data=AdminOTPLogSerializer(items, many=True, context={"request": request}).data,
+            pagination=pagination,
+        )
