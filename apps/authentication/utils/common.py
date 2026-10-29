@@ -95,7 +95,9 @@ def get_tokens_for_user(user):
         "refresh_token": str(refresh),
         "access_token": str(access),
         "access_token_expires_at": timezone.now() + access.lifetime,
-        "expires_in": int(access.lifetime.total_seconds()),
+        "access_token_expires_seconds": int(access.lifetime.total_seconds()),
+        "refresh_token_expires_at": timezone.now() + refresh.lifetime,
+        "refresh_token_expires_seconds": int(refresh.lifetime.total_seconds()),
     }
 
 
@@ -137,3 +139,54 @@ def msg_response(message, status_code=200, **kwargs):
 
 
 
+
+
+#====================================#
+#      Device Parser Helper          #
+#====================================#
+
+
+def parse_device_info(user_agent_str: str):
+    """
+    Parses a raw user-agent string into (device_name, device_type).
+    device_type: 'desktop' | 'mobile' | 'tablet' | 'unknown'
+    """
+    if not user_agent_str:
+        return "Unknown Device", "unknown"
+    ua = str(user_agent_str).lower()
+
+    if "ipad" in ua or "tablet" in ua:
+        dev_type = "tablet"
+    elif "mobi" in ua or "iphone" in ua or "android" in ua:
+        dev_type = "mobile"
+    else:
+        dev_type = "desktop"
+
+    # Operating System
+    os_name = "Unknown OS"
+    if "iphone" in ua or "ipad" in ua or "ios" in ua:
+        os_name = "iOS"
+    elif "android" in ua:
+        os_name = "Android"
+    elif "windows" in ua:
+        os_name = "Windows"
+    elif "macintosh" in ua or "mac os" in ua:
+        os_name = "macOS"
+    elif "linux" in ua:
+        os_name = "Linux"
+
+    # Browser
+    browser_name = "Browser"
+    if "edg" in ua:
+        browser_name = "Edge"
+    elif "opr" in ua or "opera" in ua:
+        browser_name = "Opera"
+    elif "chrome" in ua or "crios" in ua:
+        browser_name = "Chrome"
+    elif "firefox" in ua or "fxios" in ua:
+        browser_name = "Firefox"
+    elif "safari" in ua and "chrome" not in ua:
+        browser_name = "Safari"
+
+    device_name = f"{browser_name} on {os_name}"
+    return device_name, dev_type

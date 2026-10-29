@@ -660,7 +660,11 @@ class StudentLogoutView(APIView):
             if refresh_token:
                 token = RefreshToken(refresh_token)
                 token.blacklist()
-                StudentDeviceSession.objects.filter(user=request.user, jti=token.get("jti")).delete()
+                StudentDeviceSession.objects.filter(user=request.user, jti=token.get("jti")).update(
+                    is_active=False,
+                    revoked_at=timezone.now(),
+                    revoked_reason="user_logout",
+                )
         except Exception:
             pass
         return Response({"message": "Logout successful"}, status=status.HTTP_205_RESET_CONTENT)
@@ -670,16 +674,25 @@ class StudentActiveSessionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        active = StudentDeviceSession.objects.filter(user=request.user, expires_at__gt=timezone.now()).order_by("-created_at").first()
+        active = (
+            StudentDeviceSession.objects.filter(
+                user=request.user, is_active=True, expires_at__gt=timezone.now()
+            )
+            .order_by("-created_at")
+            .first()
+        )
         if not active:
             return Response({"data": None}, status=status.HTTP_200_OK)
         return Response({
             "data": {
-                "device": "Unknown device",
+                "id": active.id,
+                "device": active.device_name or "Unknown device",
+                "device_type": active.device_type,
                 "user_agent": active.user_agent,
                 "ip_address": active.ip_address,
                 "last_seen": active.last_seen,
                 "created_at": active.created_at,
+                "expires_at": active.expires_at,
             }
         }, status=status.HTTP_200_OK)
 

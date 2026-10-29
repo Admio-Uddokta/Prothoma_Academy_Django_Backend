@@ -2,6 +2,7 @@ from django.urls import path
 from apps.access_management.views import (
     AdminActivityLogListView,
     AdminDeviceSessionListView,
+    AdminDeviceSessionDetailView,
     AdminDeviceSessionRevokeView,
     AdminManualEnrollmentListView,
     AdminOTPListView,
@@ -52,7 +53,7 @@ urlpatterns = [
 
     # 4. Device Sessions & OTPs
     path("device-sessions/", AdminDeviceSessionListView.as_view(), name="admin_device_sessions"),
-    path("device-sessions/<int:pk>/", AdminDeviceSessionRevokeView.as_view(), name="admin_device_session_revoke"),
+    path("device-sessions/<int:pk>/", AdminDeviceSessionDetailView.as_view(), name="admin_device_session_detail"),
     path("otps/", AdminOTPListView.as_view(), name="admin_otps"),
 
     # 5. Payments & Approvals

@@ -30,6 +30,7 @@ from apps.access_management.views.lookups import (
 )
 from apps.access_management.views.device_sessions_otps import (
     AdminDeviceSessionListView,
+    AdminDeviceSessionDetailView,
     AdminDeviceSessionRevokeView,
     AdminOTPListView,
 )
@@ -68,6 +69,7 @@ __all__ = [
     "AdminTeacherSearchListView",
     # Device Sessions & OTPs
     "AdminDeviceSessionListView",
+    "AdminDeviceSessionDetailView",
     "AdminDeviceSessionRevokeView",
     "AdminOTPListView",
     # Navigation

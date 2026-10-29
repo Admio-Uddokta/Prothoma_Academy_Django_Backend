@@ -1,4 +1,5 @@
 from django.urls import path
+from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.authentication.views import (
     TeacherGoogleOAuthLoginView,
@@ -30,6 +31,12 @@ from apps.authentication.views import (
 app_name = "authentication"
 
 urlpatterns = [
+
+    #=========================================#
+    #          JWT Token Refresh              #
+    #=========================================#
+    path("auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh_alias"),
 
     #=========================================#
     #          For Teacher Dashboard          #

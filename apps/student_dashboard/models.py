@@ -91,22 +91,36 @@ class StudentProfile(models.Model):
 
 
 class StudentDeviceSession(models.Model):
+    DEVICE_TYPE_CHOICES = (
+        ("desktop", "Desktop / Laptop"),
+        ("mobile", "Mobile"),
+        ("tablet", "Tablet"),
+        ("unknown", "Unknown"),
+    )
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="student_device_sessions")
-    jti = models.CharField(max_length=64, unique=True)
-    user_agent = models.CharField(max_length=255, blank=True)
+    jti = models.CharField(max_length=64, unique=True, db_index=True)
+    device_name = models.CharField(max_length=150, blank=True, default="", help_text="e.g. Chrome on Windows / iPhone 14")
+    device_type = models.CharField(max_length=20, choices=DEVICE_TYPE_CHOICES, default="unknown")
+    user_agent = models.CharField(max_length=500, blank=True)
     ip_address = models.GenericIPAddressField(blank=True, null=True)
+    is_active = models.BooleanField(default=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_seen = models.DateTimeField(auto_now=True)
     expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_reason = models.CharField(max_length=50, blank=True, default="")
 
     class Meta:
         ordering = ["-created_at"]
         indexes = [
+            models.Index(fields=["user", "is_active"]),
             models.Index(fields=["user", "expires_at"]),
         ]
 
     def __str__(self):
-        return f"{self.user.email} device session ({self.jti})"
+        status = "Active" if self.is_active else "Logged Out"
+        return f"{self.user.email} - {self.device_name or 'Device'} ({status})"
 
 
 class ProgressStatus(models.TextChoices):

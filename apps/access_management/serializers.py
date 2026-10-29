@@ -362,9 +362,11 @@ class AdminUserManagementSerializer(serializers.ModelSerializer):
 # Operations Serializers: Device Sessions & OTPs
 # ==============================================================================
 
-class AdminDeviceSessionSerializer(serializers.ModelSerializer):
+class AdminDeviceSessionListSerializer(serializers.ModelSerializer):
     user_email = serializers.CharField(source="user.email", read_only=True)
     user_name = serializers.CharField(source="user.get_full_name", read_only=True)
+    user_phone = serializers.CharField(source="user.phone_number", read_only=True)
+    user_avatar = serializers.SerializerMethodField()
 
     class Meta:
         model = StudentDeviceSession
@@ -373,13 +375,73 @@ class AdminDeviceSessionSerializer(serializers.ModelSerializer):
             "user",
             "user_email",
             "user_name",
-            "device_identifier",
+            "user_phone",
+            "user_avatar",
             "device_name",
+            "device_type",
             "ip_address",
-            "user_agent",
-            "last_active",
+            "is_active",
             "created_at",
+            "last_seen",
         )
+
+    def get_user_avatar(self, obj):
+        profile = getattr(obj.user, "student_profile", None)
+        if profile and profile.profile_picture:
+            request = self.context.get("request")
+            if request:
+                return request.build_absolute_uri(profile.profile_picture.url)
+            return profile.profile_picture.url
+        return None
+
+
+class AdminDeviceSessionDetailSerializer(serializers.ModelSerializer):
+    user_details = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StudentDeviceSession
+        fields = (
+            "id",
+            "user",
+            "user_details",
+            "device_name",
+            "device_type",
+            "user_agent",
+            "ip_address",
+            "jti",
+            "is_active",
+            "created_at",
+            "last_seen",
+            "expires_at",
+            "revoked_at",
+            "revoked_reason",
+        )
+
+    def get_user_details(self, obj):
+        user = obj.user
+        profile = getattr(user, "student_profile", None)
+        avatar = None
+        if profile and profile.profile_picture:
+            request = self.context.get("request")
+            if request:
+                avatar = request.build_absolute_uri(profile.profile_picture.url)
+            else:
+                avatar = profile.profile_picture.url
+
+        return {
+            "id": user.id,
+            "name": user.get_full_name(),
+            "email": user.email,
+            "phone_number": getattr(user, "phone_number", ""),
+            "avatar": avatar,
+            "institution": getattr(profile, "institution", "") if profile else "",
+            "class_level": getattr(profile, "class_level", "") if profile else "",
+            "academic_group": getattr(profile, "academic_group", "") if profile else "",
+        }
+
+
+# Alias for backward compatibility
+AdminDeviceSessionSerializer = AdminDeviceSessionListSerializer
 
 
 class AdminOTPLogSerializer(serializers.ModelSerializer):

@@ -1,10 +1,12 @@
 from django import forms
-from django.contrib import admin
-
-from apps.content.models import UserRole
+from django.contrib import admin, messages
+from django.db.models import Q
+from django.utils import timezone
 from unfold.admin import ModelAdmin
 
-from .models import StudentProfile
+from apps.authentication.models import UserRole
+from apps.content.admin_utils import tone_badge
+from .models import StudentDeviceSession, StudentProfile
 
 
 class StudentProfileForm(forms.ModelForm):
@@ -44,3 +46,38 @@ class StudentProfileAdmin(ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("user")
+
+
+class SessionStateFilter(admin.SimpleListFilter):
+    title = "session state"
+    parameter_name = "session_state"
+
+    def lookups(self, request, model_admin):
+        return (("active", "Active"), ("expired", "Expired / Inactive"))
+
+    def queryset(self, request, queryset):
+        now = timezone.now()
+        if self.value() == "active":
+            return queryset.filter(expires_at__gt=now, is_active=True)
+        if self.value() == "expired":
+            return queryset.filter(Q(expires_at__lte=now) | Q(is_active=False))
+        return queryset
+
+
+@admin.action(description="Remove expired sessions")
+def remove_expired_sessions(modeladmin, request, queryset):
+    removed, _ = queryset.filter(expires_at__lte=timezone.now()).delete()
+    modeladmin.message_user(request, f"{removed} expired session record(s) removed.", level=messages.SUCCESS)
+
+
+@admin.register(StudentDeviceSession)
+class StudentDeviceSessionAdmin(ModelAdmin):
+    list_display = ("id", "user", "device_name", "session_state", "ip_address", "created_at", "last_seen", "expires_at")
+    list_filter = (SessionStateFilter, "device_type", "is_active", "created_at", "expires_at")
+    search_fields = ("user__email", "user__student_profile__full_name", "jti", "ip_address", "device_name", "user_agent")
+    autocomplete_fields = ("user",)
+    actions = (remove_expired_sessions,)
+
+    @admin.display(description="State")
+    def session_state(self, obj):
+        return tone_badge("Active", "emerald") if obj.is_active and obj.expires_at > timezone.now() else tone_badge("Inactive", "rose")
