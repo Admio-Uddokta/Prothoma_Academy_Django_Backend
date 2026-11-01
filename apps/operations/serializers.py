@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -181,12 +182,31 @@ class AdminPaymentReviewActionSerializer(serializers.Serializer):
 class AdminManualEnrollmentSerializer(serializers.ModelSerializer):
     """
     Serializer for listing course enrollments in Operations -> Enrollments.
+    Matches Figma:
+    - OPERATIONS -> Enrollments (#1027:8979)
     """
+    user_id = serializers.IntegerField(source="user.id", read_only=True)
+    student_id = serializers.IntegerField(source="user.id", read_only=True)
     user_name = serializers.SerializerMethodField()
+    student_name = serializers.SerializerMethodField()
     user_email = serializers.CharField(source="user.email", read_only=True)
+    student_email = serializers.CharField(source="user.email", read_only=True)
+    user_phone = serializers.CharField(source="user.phone_number", read_only=True)
+    student_phone = serializers.CharField(source="user.phone_number", read_only=True)
     user_avatar = serializers.SerializerMethodField()
+    student_avatar = serializers.SerializerMethodField()
+    student_institution = serializers.SerializerMethodField()
+    student_level = serializers.SerializerMethodField()
+    course_id = serializers.IntegerField(source="course.id", read_only=True)
     course_title = serializers.CharField(source="course.name", read_only=True)
     course_name = serializers.CharField(source="course.name", read_only=True)
+    course_slug = serializers.CharField(source="course.slug", read_only=True)
+    course_price = serializers.SerializerMethodField()
+    category_id = serializers.SerializerMethodField()
+    category_name = serializers.SerializerMethodField()
+    subcategory_id = serializers.SerializerMethodField()
+    subcategory_name = serializers.SerializerMethodField()
+    granted_at_display = serializers.SerializerMethodField()
     granted_by_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -194,14 +214,31 @@ class AdminManualEnrollmentSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "user",
+            "user_id",
+            "student_id",
             "user_name",
+            "student_name",
             "user_email",
+            "student_email",
+            "user_phone",
+            "student_phone",
             "user_avatar",
+            "student_avatar",
+            "student_institution",
+            "student_level",
             "course",
+            "course_id",
             "course_title",
             "course_name",
+            "course_slug",
+            "course_price",
+            "category_id",
+            "category_name",
+            "subcategory_id",
+            "subcategory_name",
             "status",
             "granted_at",
+            "granted_at_display",
             "granted_by",
             "granted_by_name",
             "updated_at",
@@ -210,25 +247,104 @@ class AdminManualEnrollmentSerializer(serializers.ModelSerializer):
 
     def get_user_name(self, obj):
         if obj.user:
-            return obj.user.get_full_name()
+            return obj.user.get_full_name() or obj.user.email
         return "Unknown"
+
+    def get_student_name(self, obj):
+        return self.get_user_name(obj)
 
     def get_user_avatar(self, obj):
         return get_user_avatar_url(obj.user, self.context.get("request"))
 
+    def get_student_avatar(self, obj):
+        return self.get_user_avatar(obj)
+
+    def get_student_institution(self, obj):
+        if obj.user:
+            sp = getattr(obj.user, "student_profile", None)
+            if sp:
+                return getattr(sp, "student_institution", "") or ""
+        return ""
+
+    def get_student_level(self, obj):
+        if obj.user:
+            sp = getattr(obj.user, "student_profile", None)
+            if sp:
+                return getattr(sp, "student_level", "") or ""
+        return ""
+
+    def get_course_price(self, obj):
+        if obj.course and obj.course.price is not None:
+            return str(obj.course.price)
+        return "0.00"
+
+    def get_category_id(self, obj):
+        if obj.course and obj.course.subcategory and obj.course.subcategory.category_id:
+            return obj.course.subcategory.category_id
+        return None
+
+    def get_category_name(self, obj):
+        if obj.course and obj.course.subcategory and obj.course.subcategory.category:
+            return obj.course.subcategory.category.name
+        return ""
+
+    def get_subcategory_id(self, obj):
+        if obj.course and obj.course.subcategory_id:
+            return obj.course.subcategory_id
+        return None
+
+    def get_subcategory_name(self, obj):
+        if obj.course and obj.course.subcategory:
+            return obj.course.subcategory.name
+        return ""
+
+    def get_granted_at_display(self, obj):
+        if obj.granted_at:
+            return obj.granted_at.strftime("%d %b, %Y, %I:%M %p")
+        return ""
+
     def get_granted_by_name(self, obj):
         if obj.granted_by:
-            return obj.granted_by.get_full_name()
+            return obj.granted_by.get_full_name() or obj.granted_by.email
         return None
 
 
 class AdminCreateManualEnrollmentSerializer(serializers.Serializer):
     """
-    Serializer for manually enrolling a student in Operations -> Enrollments.
+    Serializer for manually enrolling a student in Operations -> Add Manual Enrollment.
+    Matches Figma:
+    - Add Manual Enrollment (#1027:5633)
+    - course selected (#1027:6043)
+    - selected Student (#1027:6942)
     """
     user_id = serializers.IntegerField(required=True)
     course_id = serializers.IntegerField(required=True)
-    enrollment_reason = serializers.CharField(required=False, allow_blank=True, default="Manual Enrollment by Admin")
+    status = serializers.ChoiceField(
+        choices=EnrollmentStatus.choices,
+        default=EnrollmentStatus.ACTIVE,
+        required=False,
+    )
+    enrollment_reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="Manual Enrollment by Admin",
+    )
+    payment_method = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    payment_amount = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        required=False,
+        default=Decimal("0.00"),
+    )
+    payment_status = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="approved",
+    )
 
     def create(self, validated_data):
         from django.shortcuts import get_object_or_404
@@ -236,16 +352,36 @@ class AdminCreateManualEnrollmentSerializer(serializers.Serializer):
         user = get_object_or_404(User, pk=validated_data["user_id"])
         course = get_object_or_404(Course, pk=validated_data["course_id"])
         granted_by = request.user if request and request.user.is_authenticated else None
+        target_status = validated_data.get("status", EnrollmentStatus.ACTIVE)
+        reason = validated_data.get("enrollment_reason", "Manual Enrollment by Admin")
+        payment_amount = validated_data.get("payment_amount", Decimal("0.00"))
+        payment_method = validated_data.get("payment_method", "").strip() or "other"
+        payment_status = validated_data.get("payment_status", "approved").strip().lower()
 
         enrollment, _ = CourseEnrollment.objects.update_or_create(
             user=user,
             course=course,
             defaults={
-                "status": EnrollmentStatus.ACTIVE,
+                "status": target_status,
                 "granted_by": granted_by,
                 "granted_at": timezone.now(),
             },
         )
+
+        # Optional payment tracking if payment info was provided
+        if payment_amount and payment_amount > 0:
+            sub_status = PaymentSubmissionStatus.APPROVED if payment_status in ("approved", "completed", "active") else PaymentSubmissionStatus.PENDING
+            PaymentSubmission.objects.create(
+                user=user,
+                course=course,
+                payment_method=payment_method,
+                transaction_id=f"MANUAL-{enrollment.pk}-{int(timezone.now().timestamp())}",
+                amount=payment_amount,
+                note=f"Manual Enrollment: {reason}",
+                status=sub_status,
+                reviewed_by=granted_by if sub_status == PaymentSubmissionStatus.APPROVED else None,
+                reviewed_at=timezone.now() if sub_status == PaymentSubmissionStatus.APPROVED else None,
+            )
 
         if request:
             log_admin_activity(
@@ -256,9 +392,138 @@ class AdminCreateManualEnrollmentSerializer(serializers.Serializer):
                 details={
                     "student_id": user.pk,
                     "course_id": course.pk,
-                    "reason": validated_data.get("enrollment_reason", ""),
+                    "status": target_status,
+                    "reason": reason,
+                    "payment_amount": str(payment_amount),
+                    "payment_method": payment_method,
                 },
             )
 
         return enrollment
+
+
+class AdminStudentSearchSerializer(serializers.ModelSerializer):
+    """
+    Serializer for 'Seaching Student' typeahead lookup in Add Manual Enrollment.
+    Matches Figma:
+    - Seaching Student (#1027:6493)
+    - selected Student (#1027:6942)
+    """
+    user_id = serializers.IntegerField(source="id", read_only=True)
+    full_name = serializers.SerializerMethodField()
+    avatar = serializers.SerializerMethodField()
+    institution_name = serializers.SerializerMethodField()
+    class_level = serializers.SerializerMethodField()
+    group = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = (
+            "id",
+            "user_id",
+            "full_name",
+            "email",
+            "phone_number",
+            "avatar",
+            "institution_name",
+            "class_level",
+            "group",
+        )
+        read_only_fields = fields
+
+    def get_full_name(self, obj):
+        return obj.get_full_name() or obj.email
+
+    def get_avatar(self, obj):
+        return get_user_avatar_url(obj, self.context.get("request"))
+
+    def get_institution_name(self, obj):
+        sp = getattr(obj, "student_profile", None)
+        if sp:
+            return getattr(sp, "student_institution", "") or ""
+        return ""
+
+    def get_class_level(self, obj):
+        sp = getattr(obj, "student_profile", None)
+        if sp:
+            return getattr(sp, "student_level", "") or ""
+        return ""
+
+    def get_group(self, obj):
+        sp = getattr(obj, "student_profile", None)
+        if sp:
+            return getattr(sp, "student_group", "") or ""
+        return ""
+
+
+class AdminCourseLookupSerializer(serializers.ModelSerializer):
+    """
+    Serializer for 'course selected' picker in Add Manual Enrollment.
+    Matches Figma:
+    - course selected (#1027:6043)
+    """
+    category_id = serializers.SerializerMethodField()
+    category_name = serializers.SerializerMethodField()
+    subcategory_id = serializers.SerializerMethodField()
+    subcategory_name = serializers.SerializerMethodField()
+    thumbnail = serializers.SerializerMethodField()
+    price = serializers.SerializerMethodField()
+    is_bundle = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Course
+        fields = (
+            "id",
+            "name",
+            "slug",
+            "price",
+            "category_id",
+            "category_name",
+            "subcategory_id",
+            "subcategory_name",
+            "thumbnail",
+            "is_published",
+            "is_bundle",
+        )
+        read_only_fields = fields
+
+    def get_category_id(self, obj):
+        if obj.subcategory and obj.subcategory.category_id:
+            return obj.subcategory.category_id
+        return None
+
+    def get_category_name(self, obj):
+        if obj.subcategory and obj.subcategory.category:
+            return obj.subcategory.category.name
+        return ""
+
+    def get_subcategory_id(self, obj):
+        if obj.subcategory_id:
+            return obj.subcategory_id
+        return None
+
+    def get_subcategory_name(self, obj):
+        if obj.subcategory:
+            return obj.subcategory.name
+        return ""
+
+    def get_thumbnail(self, obj):
+        img = getattr(obj, "cover_image", None) or getattr(obj, "thumbnail", None)
+        if img:
+            try:
+                request = self.context.get("request")
+                if request:
+                    return request.build_absolute_uri(img.url)
+                return img.url
+            except Exception:
+                return None
+        return None
+
+    def get_price(self, obj):
+        if obj.price is not None:
+            return str(obj.price)
+        return "0.00"
+
+    def get_is_bundle(self, obj):
+        return False
 

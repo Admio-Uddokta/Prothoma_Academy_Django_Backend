@@ -177,13 +177,94 @@ class OperationsEndpointsTestCase(TestCase):
             "user_id": self.student_user.id,
             "course_id": self.course.id,
             "enrollment_reason": "Special scholarship enrollment",
+            "payment_method": "cash",
+            "payment_amount": "2400.00",
         })
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertIn("data", response.data)
+        enrollment_id = response.data["data"]["id"]
         self.assertEqual(response.data["data"]["user"], self.student_user.id)
         self.assertEqual(response.data["data"]["status"], EnrollmentStatus.ACTIVE)
+        self.assertEqual(response.data["data"]["course_name"], "Bangla 1st Paper")
+        self.assertEqual(response.data["data"]["category_name"], "HSC")
 
         # List enrollments
         list_res = self.client.get("/api/operations/enrollments/")
         self.assertEqual(list_res.status_code, status.HTTP_200_OK)
         self.assertGreaterEqual(len(list_res.data["data"]), 1)
+
+        # Filter by status
+        list_active = self.client.get("/api/operations/enrollments/?status=active")
+        self.assertEqual(list_active.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(list_active.data["data"]), 1)
+
+        # Search by student email
+        search_res = self.client.get(f"/api/operations/enrollments/?search={self.student_user.email}")
+        self.assertEqual(search_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(search_res.data["data"]), 1)
+
+    def test_operations_enrollment_stats(self):
+        # Create an enrollment
+        CourseEnrollment.objects.create(
+            user=self.student_user,
+            course=self.course,
+            status=EnrollmentStatus.ACTIVE,
+            granted_by=self.admin_user,
+        )
+        response = self.client.get("/api/operations/enrollments/stats/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        stats = response.data.get("data", response.data)
+        self.assertIn("total_enrollments", stats)
+        self.assertIn("active_enrollments", stats)
+        self.assertIn("pending_enrollments", stats)
+        self.assertIn("revoked_enrollments", stats)
+        self.assertEqual(stats["total_enrollments"]["count"], 1)
+        self.assertEqual(stats["active_enrollments"]["count"], 1)
+
+    def test_operations_enrollment_activate_and_revoke(self):
+        enrollment = CourseEnrollment.objects.create(
+            user=self.student_user,
+            course=self.course,
+            status=EnrollmentStatus.PENDING,
+            granted_by=self.admin_user,
+        )
+
+        # Direct Activate
+        act_res = self.client.post(f"/api/operations/enrollments/{enrollment.id}/activate/")
+        self.assertEqual(act_res.status_code, status.HTTP_200_OK)
+        enrollment.refresh_from_db()
+        self.assertEqual(enrollment.status, EnrollmentStatus.ACTIVE)
+
+        # Direct Revoke
+        rev_res = self.client.post(f"/api/operations/enrollments/{enrollment.id}/revoke/")
+        self.assertEqual(rev_res.status_code, status.HTTP_200_OK)
+        enrollment.refresh_from_db()
+        self.assertEqual(enrollment.status, EnrollmentStatus.REVOKED)
+
+        # PATCH endpoint
+        patch_res = self.client.patch(
+            f"/api/operations/enrollments/{enrollment.id}/",
+            {"status": "active"},
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        enrollment.refresh_from_db()
+        self.assertEqual(enrollment.status, EnrollmentStatus.ACTIVE)
+
+    def test_operations_student_search(self):
+        response = self.client.get("/api/operations/students/search/?search=student_test")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("data", response.data)
+        self.assertEqual(len(response.data["data"]), 1)
+        student_data = response.data["data"][0]
+        self.assertEqual(student_data["email"], "student_test@prothoma.com")
+        self.assertEqual(student_data["user_id"], self.student_user.id)
+
+    def test_operations_course_lookup(self):
+        response = self.client.get(f"/api/operations/courses/lookup/?category_id={self.category.id}")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("data", response.data)
+        self.assertEqual(len(response.data["data"]), 1)
+        course_data = response.data["data"][0]
+        self.assertEqual(course_data["name"], "Bangla 1st Paper")
+        self.assertEqual(course_data["category_name"], "HSC")
+
