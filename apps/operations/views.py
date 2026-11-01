@@ -82,6 +82,11 @@ class AdminPaymentApprovalListView(APIView):
         if category_param and str(category_param).isdigit():
             queryset = queryset.filter(course__subcategory__category_id=int(category_param))
 
+        # Filter: Subcategory ID
+        subcategory_param = request.query_params.get("subcategory_id") or request.query_params.get("subcategory")
+        if subcategory_param and str(subcategory_param).isdigit():
+            queryset = queryset.filter(course__subcategory_id=int(subcategory_param))
+
         # Filter: Date range
         date_from = request.query_params.get("date_from")
         if date_from:
@@ -420,9 +425,9 @@ class AdminEnrollmentStatsView(APIView):
     permission_classes = [IsAuthenticated, HasCustomPermission("enrollment.view")]
 
     def get(self, request):
-        now = timezone.now()
-        first_day_current_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        first_day_prev_month = (first_day_current_month - timedelta(days=1)).replace(day=1)
+        # now = timezone.now()
+        # first_day_current_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        # first_day_prev_month = (first_day_current_month - timedelta(days=1)).replace(day=1)
 
         total_all = CourseEnrollment.objects.count()
         pending_all = CourseEnrollment.objects.filter(status=EnrollmentStatus.PENDING).count()
@@ -430,38 +435,38 @@ class AdminEnrollmentStatsView(APIView):
         revoked_all = CourseEnrollment.objects.filter(status=EnrollmentStatus.REVOKED).count()
 
         # Monthly counts for trend calculation
-        total_curr = CourseEnrollment.objects.filter(granted_at__gte=first_day_current_month).count()
-        total_prev = CourseEnrollment.objects.filter(granted_at__gte=first_day_prev_month, granted_at__lt=first_day_current_month).count()
+        # total_curr = CourseEnrollment.objects.filter(granted_at__gte=first_day_current_month).count()
+        # total_prev = CourseEnrollment.objects.filter(granted_at__gte=first_day_prev_month, granted_at__lt=first_day_current_month).count()
 
-        pending_curr = CourseEnrollment.objects.filter(status=EnrollmentStatus.PENDING, granted_at__gte=first_day_current_month).count()
-        pending_prev = CourseEnrollment.objects.filter(status=EnrollmentStatus.PENDING, granted_at__gte=first_day_prev_month, granted_at__lt=first_day_current_month).count()
+        # pending_curr = CourseEnrollment.objects.filter(status=EnrollmentStatus.PENDING, granted_at__gte=first_day_current_month).count()
+        # pending_prev = CourseEnrollment.objects.filter(status=EnrollmentStatus.PENDING, granted_at__gte=first_day_prev_month, granted_at__lt=first_day_current_month).count()
 
-        active_curr = CourseEnrollment.objects.filter(status=EnrollmentStatus.ACTIVE, granted_at__gte=first_day_current_month).count()
-        active_prev = CourseEnrollment.objects.filter(status=EnrollmentStatus.ACTIVE, granted_at__gte=first_day_prev_month, granted_at__lt=first_day_current_month).count()
+        # active_curr = CourseEnrollment.objects.filter(status=EnrollmentStatus.ACTIVE, granted_at__gte=first_day_current_month).count()
+        # active_prev = CourseEnrollment.objects.filter(status=EnrollmentStatus.ACTIVE, granted_at__gte=first_day_prev_month, granted_at__lt=first_day_current_month).count()
 
-        revoked_curr = CourseEnrollment.objects.filter(status=EnrollmentStatus.REVOKED, granted_at__gte=first_day_current_month).count()
-        revoked_prev = CourseEnrollment.objects.filter(status=EnrollmentStatus.REVOKED, granted_at__gte=first_day_prev_month, granted_at__lt=first_day_current_month).count()
+        # revoked_curr = CourseEnrollment.objects.filter(status=EnrollmentStatus.REVOKED, granted_at__gte=first_day_current_month).count()
+        # revoked_prev = CourseEnrollment.objects.filter(status=EnrollmentStatus.REVOKED, granted_at__gte=first_day_prev_month, granted_at__lt=first_day_current_month).count()
 
         stats_data = {
             "total_enrollments": {
                 "count": total_all,
-                "trend": _calculate_trend(total_curr, total_prev),
-                "label": "from last month",
+                # "trend": _calculate_trend(total_curr, total_prev),
+                # "label": "from last month",
             },
             "pending_enrollments": {
                 "count": pending_all,
-                "trend": _calculate_trend(pending_curr, pending_prev),
-                "label": "from last month",
+                # "trend": _calculate_trend(pending_curr, pending_prev),
+                # "label": "from last month",
             },
             "active_enrollments": {
                 "count": active_all,
-                "trend": _calculate_trend(active_curr, active_prev),
-                "label": "from last month",
+                # "trend": _calculate_trend(active_curr, active_prev),
+                # "label": "from last month",
             },
             "revoked_enrollments": {
                 "count": revoked_all,
-                "trend": _calculate_trend(revoked_curr, revoked_prev),
-                "label": "from last month",
+                # "trend": _calculate_trend(revoked_curr, revoked_prev),
+                # "label": "from last month",
             },
         }
 
