@@ -87,6 +87,13 @@ class User(AbstractBaseUser, PermissionsMixin):
             except Exception:
                 pass
 
+            try:
+                mp = getattr(self, "manager_profile", None)
+                if mp and mp.phone_number != self.phone_number:
+                    type(mp).objects.filter(pk=mp.pk).update(phone_number=self.phone_number)
+            except Exception:
+                pass
+
     @property
     def full_name(self):
         profile = self.profile
@@ -120,7 +127,13 @@ class User(AbstractBaseUser, PermissionsMixin):
             return getattr(self, "teacher_profile", None)
         elif self.role == UserRole.STUDENT:
             return getattr(self, "student_profile", None)
-        return getattr(self, "teacher_profile", None) or getattr(self, "student_profile", None)
+        elif self.role == UserRole.MANAGER:
+            return getattr(self, "manager_profile", None)
+        return (
+            getattr(self, "manager_profile", None)
+            or getattr(self, "teacher_profile", None)
+            or getattr(self, "student_profile", None)
+        )
 
 
 class OTP(models.Model):

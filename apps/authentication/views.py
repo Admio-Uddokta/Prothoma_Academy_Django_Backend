@@ -18,6 +18,7 @@ from apps.authentication.google import (
     verify_google_id_token,
 )
 from apps.authentication.serializers import (
+    StaffProfileSerializer,
     StudentLoginSerializer,
     StudentProfileSerializer,
     StudentRegisterSerializer,
@@ -46,7 +47,6 @@ from apps.authentication.utils.teacher import (
     _send_otp_for_user,
     forgot_password_email,
     send_verification_email,
-    send_security_otp_email,
 )
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile
@@ -148,60 +148,11 @@ class LoginView(APIView):
         )
 
 
-class TeacherSecurityOTPView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def post(self, request):
-        user = request.user
-        profile = getattr(user, "teacher_profile", None)
-        if not profile:
-            return api_error("Teacher profile not found.", status.HTTP_404_NOT_FOUND)
-
-        phone_number = (user.phone_number or getattr(profile, "phone_number", "") or "").strip()
-        has_email = bool(user.email)
-        has_phone = bool(phone_number)
-        if not has_email and not has_phone:
-            return api_error("No email address or phone number found for this teacher account.", status.HTTP_400_BAD_REQUEST)
-
-        if not can_attempt_otp(user, "send"):
-            return api_error("Too many OTP requests. Please wait before trying again.", status.HTTP_429_TOO_MANY_REQUESTS)
-
-        if has_email:
-            code = generate_otp(user, channel=OTP.CHANNEL_EMAIL)
-            if not send_security_otp_email(user, code, recipient=user.email):
-                return api_error("Could not send security OTP to email. Please try again later.", status.HTTP_500_INTERNAL_SERVER_ERROR)
-            return api_response(f"A security verification OTP has been sent to your current email ({user.email}).", email=user.email, channel=OTP.CHANNEL_EMAIL)
-        else:
-            code = generate_otp(user, channel=OTP.CHANNEL_SMS)
-            if not send_otp_sms(code, phone_number):
-                return api_error("Could not send security OTP SMS. Please try again later.", status.HTTP_500_INTERNAL_SERVER_ERROR)
-            return api_response(f"A security verification OTP has been sent to your phone number ({phone_number}).", phone_number=phone_number, channel=OTP.CHANNEL_SMS)
-
-
-class TeacherProfileView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        profile = getattr(request.user, "teacher_profile", None)
-        if not profile:
-            return api_error("Teacher profile not found.", status.HTTP_404_NOT_FOUND)
-        return api_response("Teacher profile retrieved successfully", data=TeacherProfileSerializer(profile, context={"request": request}).data)
-
-    def put(self, request):
-        profile = getattr(request.user, "teacher_profile", None)
-        if not profile:
-            return api_error("Teacher profile not found.", status.HTTP_404_NOT_FOUND)
-        serializer = TeacherProfileSerializer(profile, data=request.data, partial=True, context={"request": request})
-        if serializer.is_valid():
-            serializer.save()
-            return api_response("Teacher profile updated successfully", data=serializer.data)
-        return api_error("Teacher profile update failed.", status.HTTP_400_BAD_REQUEST, errors=serializer.errors)
-
-
 class TeacherDirectoryView(APIView):
     """Public teacher directory: list profiles or retrieve one profile by ID."""
 
     def get(self, request, pk=None):
+        from apps.teacher_dashboard.models import TeacherProfile
         profiles = TeacherProfile.objects.select_related("user").order_by("full_name", "id")
         if pk is not None:
             profile = profiles.filter(pk=pk).first()
@@ -222,21 +173,96 @@ class TeacherDirectoryView(APIView):
         return api_response("Teacher profiles retrieved successfully", data=serializer.data, count=len(serializer.data))
 
 
+class SettingsProfileView(APIView):
+    """
+    Unified Settings Profile view for Teacher, Manager, Admin, and Super Admin
+    (Figma: Settings - Teacher #1130:2545, Settings - manager/admin/superadmin #1130:2890).
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        if user.role == UserRole.TEACHER:
+            profile = getattr(user, "teacher_profile", None)
+            if not profile:
+                from apps.teacher_dashboard.models import TeacherProfile
+                profile, _ = TeacherProfile.objects.get_or_create(user=user)
+            serializer = TeacherProfileSerializer(profile, context={"request": request})
+            return api_response("Teacher profile retrieved successfully", data=serializer.data)
+        else:
+            serializer = StaffProfileSerializer(user, context={"request": request})
+            return api_response("Profile retrieved successfully", data=serializer.data)
+
+    def put(self, request):
+        return self._update(request, partial=False)
+
+    def patch(self, request):
+        return self._update(request, partial=True)
+
+    def _update(self, request, partial=True):
+        user = request.user
+        from apps.monitor.models import ActivityLog
+        from apps.monitor.utils import log_activity
+
+        if user.role == UserRole.TEACHER:
+            profile = getattr(user, "teacher_profile", None)
+            if not profile:
+                from apps.teacher_dashboard.models import TeacherProfile
+                profile, _ = TeacherProfile.objects.get_or_create(user=user)
+            serializer = TeacherProfileSerializer(profile, data=request.data, partial=partial, context={"request": request})
+            if serializer.is_valid():
+                serializer.save()
+                log_activity(
+                    request=request,
+                    actor=user,
+                    actor_role=user.role,
+                    category=ActivityLog.EventCategory.USER,
+                    action="profile.updated",
+                    title="Updated Teacher Profile",
+                    subtitle="Profile settings updated",
+                    description=f"{user.get_full_name()} updated their teacher profile settings.",
+                )
+                return api_response("Teacher profile updated successfully", data=serializer.data)
+            return api_error("Teacher profile update failed.", status.HTTP_400_BAD_REQUEST, errors=serializer.errors)
+        else:
+            serializer = StaffProfileSerializer(user, data=request.data, partial=partial, context={"request": request})
+            if serializer.is_valid():
+                serializer.save()
+                log_activity(
+                    request=request,
+                    actor=user,
+                    actor_role=user.role,
+                    category=ActivityLog.EventCategory.USER,
+                    action="profile.updated",
+                    title="Updated Profile Settings",
+                    subtitle="Profile settings updated",
+                    description=f"{user.get_full_name()} updated their profile settings.",
+                )
+                return api_response("Profile updated successfully", data=serializer.data)
+            return api_error("Profile update failed.", status.HTTP_400_BAD_REQUEST, errors=serializer.errors)
+
+
 class ChangePasswordView(APIView):
+    """
+    Unified Change Password view for Teacher, Manager, Admin, and Super Admin
+    (Figma: Settings/ Password - teacher/manager/admin/superadmin #1130:3200).
+    """
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
         user = request.user
         new_password = request.data.get("new_password")
-        confirm_password = request.data.get("confirm_password")
+        confirm_password = request.data.get("confirm_password") or request.data.get("confirm_new_password")
 
         if not new_password or not confirm_password:
             return api_error("New password and confirm password are required.", status.HTTP_400_BAD_REQUEST)
         if new_password != confirm_password:
             return api_error("New passwords do not match.", status.HTTP_400_BAD_REQUEST)
+        if len(new_password) < 6:
+            return api_error("Password must be at least 6 characters long.", status.HTTP_400_BAD_REQUEST)
 
         if user.has_usable_password():
-            current_password = request.data.get("current_password")
+            current_password = request.data.get("current_password") or request.data.get("old_password")
             if not current_password:
                 return api_error("Current password is required.", status.HTTP_400_BAD_REQUEST)
             if not user.check_password(current_password):
@@ -255,7 +281,173 @@ class ChangePasswordView(APIView):
 
         user.set_password(new_password)
         user.save()
+
+        # Log security activity in ActivityLog
+        from apps.monitor.models import ActivityLog
+        from apps.monitor.utils import log_activity
+        log_activity(
+            request=request,
+            actor=user,
+            actor_role=user.role,
+            category=ActivityLog.EventCategory.SECURITY,
+            action="security.password_changed",
+            title="Changed Account Password",
+            subtitle="Security settings updated",
+            description=f"{user.get_full_name()} updated their account password.",
+        )
+
         return api_response("Password updated successfully.")
+
+
+
+
+class SettingsContactOTPView(APIView):
+    """
+    Unified Contact OTP view to add or verify email and phone numbers for all roles
+    (Teacher, Manager, Admin, Super Admin, Student).
+    Figma: Settings - Teacher #1130:2545, Settings - manager/admin/superadmin #1130:2890.
+
+    Flow:
+      1. POST /api/settings/contact-otp/ with {"action": "send", "field": "email"|"phone_number", "value": "..."}
+         -> Sends verification OTP to the target email/phone.
+      2. POST /api/settings/contact-otp/ with {"action": "verify", "field": "email"|"phone_number", "otp": "..."}
+         -> Validates OTP, updates User and synced Profile (Teacher/Manager/Student).
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        action = (request.data.get("action") or "send").lower().strip()
+        return self._verify(request) if action == "verify" else self._send(request)
+
+    def _send(self, request):
+        field = (request.data.get("field") or "").strip().lower()
+        value = (request.data.get("value") or "").strip()
+        user = request.user
+
+        if field not in ("email", "phone_number"):
+            return api_error("Invalid field. Use 'email' or 'phone_number'.", status.HTTP_400_BAD_REQUEST)
+        if not value:
+            return api_error(f"A valid {field} value is required.", status.HTTP_400_BAD_REQUEST)
+
+        current_val = (getattr(user, field) or "").strip()
+        if current_val and current_val.lower() == value.lower():
+            return api_error(f"This {field} is already associated with your account.", status.HTTP_400_BAD_REQUEST)
+
+        # If updating an existing email/phone and user has usable password, require current password
+        if current_val and user.has_usable_password():
+            current_password = (request.data.get("current_password") or request.data.get("old_password") or "").strip()
+            if not current_password:
+                return api_error(f"Current password is required to change your existing {field}.", status.HTTP_400_BAD_REQUEST)
+            if not user.check_password(current_password):
+                return api_error("The current password you entered is incorrect.", status.HTTP_400_BAD_REQUEST)
+
+        if not can_attempt_otp(user, "send"):
+            return api_error("Too many OTP requests. Please wait before trying again.", status.HTTP_429_TOO_MANY_REQUESTS)
+
+        if field == "email":
+            value = User.objects.normalize_email(value).lower().strip()
+            if User.objects.filter(email__iexact=value).exclude(pk=user.pk).exists():
+                return api_error("This email is already in use by another account.", status.HTTP_400_BAD_REQUEST)
+            channel = OTP.CHANNEL_EMAIL
+            channel_label = "email address"
+        else:
+            normalized = value.replace(" ", "").replace("-", "").strip()
+            if not (normalized.startswith("+") or normalized.isdigit()) or not (10 <= len(normalized) <= 15):
+                return api_error("Enter a valid phone number (10 to 15 digits).", status.HTTP_400_BAD_REQUEST)
+            if User.objects.filter(phone_number=normalized).exclude(pk=user.pk).exists():
+                return api_error("This phone number is already in use by another account.", status.HTTP_400_BAD_REQUEST)
+            value = normalized
+            channel = OTP.CHANNEL_SMS
+            channel_label = "phone number"
+
+        code = generate_otp(user, channel=channel, pending_contact=value)
+        if channel == OTP.CHANNEL_EMAIL:
+            sent = send_verification_email(user, code, recipient=value)
+        else:
+            sent = send_otp_sms(code, value)
+
+        if not sent:
+            return api_error(f"Could not send OTP to your {channel_label}. Please try again later.", status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        return api_response(
+            f"A verification OTP has been sent to your {channel_label} ({value}).",
+            data={"field": field, "target": value, "channel": channel},
+        )
+
+    def _verify(self, request):
+        field = (request.data.get("field") or "").strip().lower()
+        otp = (request.data.get("otp") or "").strip()
+        user = request.user
+
+        if field not in ("email", "phone_number"):
+            return api_error("Invalid field. Use 'email' or 'phone_number'.", status.HTTP_400_BAD_REQUEST)
+        if not otp:
+            return api_error("Verification OTP code is required.", status.HTTP_400_BAD_REQUEST)
+
+        if _is_otp_locked(user, "verify"):
+            return api_error("Too many invalid OTP attempts. Please wait before trying again.", status.HTTP_429_TOO_MANY_REQUESTS)
+
+        channel = OTP.CHANNEL_EMAIL if field == "email" else OTP.CHANNEL_SMS
+        otp_record = OTP.objects.filter(
+            user=user,
+            code=otp,
+            channel=channel,
+            pending_contact__gt="",
+            is_used=False,
+            expires_at__gt=timezone.now(),
+        ).first()
+
+        if not otp_record:
+            if not _register_otp_event(user, "verify"):
+                return api_error("Too many invalid OTP attempts. Please wait before trying again.", status.HTTP_429_TOO_MANY_REQUESTS)
+            return api_error("Invalid or expired OTP code.", status.HTTP_400_BAD_REQUEST)
+
+        otp_record.is_used = True
+        otp_record.save(update_fields=["is_used"])
+
+        target_contact = otp_record.pending_contact
+        if field == "email":
+            user.email = target_contact
+            user.save(update_fields=["email"])
+        else:
+            user.phone_number = target_contact
+            user.save(update_fields=["phone_number"])
+
+            # Synchronize phone with TeacherProfile / ManagerProfile / StudentProfile
+            from apps.teacher_dashboard.models import TeacherProfile
+            from apps.access_management.models import ManagerProfile
+            from apps.student_dashboard.models import StudentProfile
+
+            TeacherProfile.objects.filter(user=user).update(phone_number=target_contact)
+            ManagerProfile.objects.filter(user=user).update(phone_number=target_contact)
+            StudentProfile.objects.filter(user=user).update(phone_number=target_contact)
+
+        user.is_verified = True
+        user.save(update_fields=["is_verified"])
+        _clear_otp_limits(user, "send", "verify")
+
+        # Log security activity
+        from apps.monitor.models import ActivityLog
+        from apps.monitor.utils import log_activity
+        log_activity(
+            request=request,
+            actor=user,
+            actor_role=user.role,
+            category=ActivityLog.EventCategory.SECURITY,
+            action="security.contact_updated",
+            title=f"Verified & Updated {field.replace('_', ' ').title()}",
+            subtitle=f"Contact set to {target_contact}",
+            description=f"{user.get_full_name()} verified and updated their {field.replace('_', ' ')}.",
+        )
+
+        return api_response(
+            f"Your {field.replace('_', ' ')} has been verified and updated successfully.",
+            data={
+                "email": user.email,
+                "phone_number": user.phone_number,
+                "is_verified": user.is_verified,
+            },
+        )
 
 
 class ForgotPasswordView(APIView):

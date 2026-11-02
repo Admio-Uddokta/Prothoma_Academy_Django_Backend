@@ -139,23 +139,23 @@ class ActivityStatsView(APIView):
         data = {
             "today_activities": {
                 "value": today_activities,
-                # "label": "Today's Activities",
-                # "subtext": "Activities recorded today",
+                "label": "Today's Activities",
+                "subtext": "Activities recorded today",
             },
             "active_users": {
                 "value": active_users_count,
-                # "label": "Active Users",
-                # "subtext": "Users active today",
+                "label": "Active Users",
+                "subtext": "Users active today",
             },
             "lessons_watched": {
                 "value": lessons_watched_count,
-                # "label": "Lessons Watched",
-                # "subtext": "Lessons viewed today",
+                "label": "Lessons Watched",
+                "subtext": "Lessons viewed today",
             },
             "monthly_signups": {
                 "value": monthly_signups_count,
-                # "label": "Monthly New Sign-ups",
-                # "subtext": "New registrations this month",
+                "label": "Monthly New Sign-ups",
+                "subtext": "New registrations this month",
             },
         }
 
@@ -166,19 +166,19 @@ class ActivityStatsView(APIView):
         )
 
 
-# class ActivityLogDetailView(APIView):
-#     """
-#     Detailed single activity audit view for deep inspection
-#     (Figma: Table row Action -> 'View' button #1066:15470).
-#     """
-#     permission_classes = [IsAuthenticated, HasCustomPermission("activity_log.view")]
+class ActivityLogDetailView(APIView):
+    """
+    Detailed single activity audit view for deep inspection
+    (Figma: Table row Action -> 'View' button #1066:15470).
+    """
+    permission_classes = [IsAuthenticated, HasCustomPermission("activity_log.view")]
 
-#     def get(self, request, pk):
-#         log = get_object_or_404(ActivityLog.objects.select_related("actor"), pk=pk)
-#         serializer = ActivityLogSerializer(log, context={"request": request})
+    def get(self, request, pk):
+        log = get_object_or_404(ActivityLog.objects.select_related("actor"), pk=pk)
+        serializer = ActivityLogSerializer(log, context={"request": request})
 
-#         return api_response(
-#             message="Activity log details retrieved successfully",
-#             status_code=status.HTTP_200_OK,
-#             data=serializer.data,
-#         )
+        return api_response(
+            message="Activity log details retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            data=serializer.data,
+        )

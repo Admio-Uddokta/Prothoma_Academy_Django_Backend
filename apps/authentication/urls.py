@@ -22,15 +22,22 @@ from apps.authentication.views import (
     ResetPasswordView,
     ResendOTPView,
     VerifyOTPView,
-    TeacherProfileView,
-    TeacherSecurityOTPView,
     ChangePasswordView,
     TeacherDirectoryView,
+    SettingsProfileView,
+    SettingsContactOTPView,
 )
 
 app_name = "authentication"
 
 urlpatterns = [
+
+    #=========================================#
+    #          Settings (Figma Unified)       #
+    #=========================================#
+    path("auth/settings/profile/", SettingsProfileView.as_view(), name="settings_profile"),
+    path("auth/settings/change-password/", ChangePasswordView.as_view(), name="settings_change_password"),
+    path("auth/settings/contact-otp/", SettingsContactOTPView.as_view(), name="settings_contact_otp"),
 
     #=========================================#
     #          JWT Token Refresh              #
@@ -49,10 +56,6 @@ urlpatterns = [
     path("teacher/auth/forgot-password/", ForgotPasswordView.as_view(), name="teacher_forgot_password"),
     path("teacher/auth/reset-password/", ResetPasswordView.as_view(), name="teacher_reset_password"),
     path("teacher/auth/logout/", LogoutView.as_view(), name="teacher_logout"),
-    path("teacher/profile/", TeacherProfileView.as_view(), name="teacher_profile"),
-    path("teacher/change-password/", ChangePasswordView.as_view(), name="teacher_change_password"),
-    path("teacher/update-profile/", TeacherProfileView.as_view(), name="teacher_update_profile"),
-    path("teacher/send-security-otp/", TeacherSecurityOTPView.as_view(), name="teacher_send_security_otp"),
 
 
     #=========================================#
