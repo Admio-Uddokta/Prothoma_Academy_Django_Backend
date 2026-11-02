@@ -1,3 +1,4 @@
+from apps.operations.models import ApprovalRequest
 from decimal import Decimal
 from django.utils import timezone
 from rest_framework import serializers
@@ -527,3 +528,132 @@ class AdminCourseLookupSerializer(serializers.ModelSerializer):
     def get_is_bundle(self, obj):
         return False
 
+
+
+# ==============================================================================
+# APPROVALS SERIALIZERS (Figma: OPERATIONS -> Approvals #1066:14513 & #1066:15674)
+# ==============================================================================
+
+class ApprovalRequestListSerializer(serializers.ModelSerializer):
+    request = serializers.SerializerMethodField()
+    type = serializers.CharField(source="request_type")
+    type_display = serializers.CharField(source="get_request_type_display", read_only=True)
+    submitted_by = serializers.SerializerMethodField()
+    reviewer = serializers.SerializerMethodField()
+    submitted_at = serializers.SerializerMethodField()
+    action = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ApprovalRequest
+        fields = (
+            "id",
+            "request",
+            "type",
+            "type_display",
+            "course_name",
+            "category_name",
+            "submitted_by",
+            "reviewer",
+            "submitted_at",
+            "status",
+            "action",
+        )
+
+    def get_request(self, obj):
+        return {
+            "title": obj.title,
+            "subtitle": obj.subtitle,
+        }
+
+    def get_submitted_by(self, obj):
+        request = self.context.get("request")
+        user = obj.submitted_by
+        return {
+            "id": user.id if user else None,
+            "name": (user.get_full_name() or user.email) if user else "Unknown",
+            "email": user.email if user else "",
+            "avatar": get_user_avatar_url(user, request),
+        }
+
+    def get_reviewer(self, obj):
+        request = self.context.get("request")
+        reviewer = obj.reviewer
+        if not reviewer:
+            return {
+                "id": None,
+                "name": "Admin",
+                "email": "",
+                "role": obj.reviewer_role or "Admin",
+                "avatar": None,
+            }
+        return {
+            "id": reviewer.id,
+            "name": reviewer.get_full_name() or reviewer.email,
+            "email": reviewer.email,
+            "role": obj.reviewer_role or "Admin",
+            "avatar": get_user_avatar_url(reviewer, request),
+        }
+
+    def get_submitted_at(self, obj):
+        if not obj.submitted_at:
+            return ""
+        local_time = timezone.localtime(obj.submitted_at)
+        # Matches Figma format: '11 Nov, 2026, 07:47 PM'
+        return local_time.strftime("%d %b, %Y, %I:%M %p")
+
+    def get_action(self, obj):
+        # In Figma: Pending items show 'ReView', Approved/Rejected items show 'View'
+        return "ReView" if obj.status == ApprovalRequest.ApprovalStatus.PENDING else "View"
+
+
+class ApprovalRequestDetailSerializer(ApprovalRequestListSerializer):
+    """
+    Full detail serializer for Review Approval (#1066:16281) & View Approval (#1066:16772) modals.
+    Delivers the polymorphic content_payload and review feedback / rejection reason.
+    """
+    reviewed_at = serializers.SerializerMethodField()
+    reviewed_by = serializers.SerializerMethodField()
+
+    class Meta(ApprovalRequestListSerializer.Meta):
+        fields = ApprovalRequestListSerializer.Meta.fields + (
+            "content_payload",
+            "rejection_reason",
+            "reviewed_at",
+            "reviewed_by",
+        )
+
+    def get_reviewed_at(self, obj):
+        if not obj.reviewed_at:
+            return None
+        local_time = timezone.localtime(obj.reviewed_at)
+        return local_time.strftime("%d %b, %Y, %I:%M %p")
+
+    def get_reviewed_by(self, obj):
+        if not obj.reviewed_by:
+            return None
+        return {
+            "id": obj.reviewed_by.id,
+            "name": obj.reviewed_by.get_full_name() or obj.reviewed_by.email,
+            "email": obj.reviewed_by.email,
+        }
+
+
+class ApprovalReviewActionSerializer(serializers.Serializer):
+    """
+    Action serializer for handling Approve & Reject decisions.
+    """
+    action = serializers.ChoiceField(choices=["approve", "reject"])
+    rejection_reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        help_text="Mandatory reason for rejection provided in Reject Approval modal",
+    )
+
+    def validate(self, attrs):
+        action = attrs.get("action")
+        reason = attrs.get("rejection_reason", "").strip()
+        if action == "reject" and not reason:
+            raise serializers.ValidationError({
+                "rejection_reason": "A rejection reason must be provided when rejecting a request."
+            })
+        return attrs

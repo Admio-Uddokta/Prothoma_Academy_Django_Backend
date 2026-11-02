@@ -1,3 +1,6 @@
+from apps.operations.services import create_approval_request
+from apps.operations.models import ApprovalRequest
+from apps.monitor.models import ActivityLog
 from decimal import Decimal
 from django.test import TestCase
 from rest_framework import status
@@ -271,3 +274,257 @@ class OperationsEndpointsTestCase(TestCase):
         category_name = course_data.get("category_name") or (course_data.get("category") or {}).get("name")
         self.assertEqual(category_name, "HSC")
 
+
+
+class ApprovalsEndpointsTestCase(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(
+            email="approvals_admin@prothoma.com",
+            phone_number="01799990005",
+            password="Password123!",
+            role=UserRole.SUPER_ADMIN,
+            is_staff=True,
+            is_superuser=True,
+            is_active=True,
+        )
+        self.client.force_authenticate(user=self.admin)
+
+        self.teacher_submitter = User.objects.create_user(
+            email="sarah_jia@prothoma.com",
+            phone_number="01811114444",
+            password="Password123!",
+            role=UserRole.TEACHER,
+            is_active=True,
+        )
+
+        self.teacher_reviewer = User.objects.create_user(
+            email="khan_hasin@prothoma.com",
+            phone_number="01911115555",
+            password="Password123!",
+            role=UserRole.TEACHER,
+            is_active=True,
+        )
+
+        # 1. Row 1: Module pending (Figma: Chapter 2 — Organic Chemistry)
+        self.req_module = ApprovalRequest.objects.create(
+            title="Chapter 2 — Organic Chemistry",
+            subtitle="HSC Chemistry — Paper 2",
+            request_type=ApprovalRequest.RequestType.MODULE,
+            course_name="HSC Chemistry — Paper 2",
+            category_name="HSC",
+            submitted_by=self.teacher_submitter,
+            reviewer=self.teacher_reviewer,
+            reviewer_role="Teacher",
+            status=ApprovalRequest.ApprovalStatus.PENDING,
+            content_payload={"module_title": "Chapter 2 — Organic Chemistry", "total_lessons": 5},
+        )
+
+        # 2. Row 2: Lesson pending (Figma: Carbon Bonds and Functional Groups)
+        self.req_lesson = ApprovalRequest.objects.create(
+            title="Carbon Bonds and Functional Groups",
+            subtitle="HSC Chemistry — Paper 2",
+            request_type=ApprovalRequest.RequestType.LESSON,
+            course_name="HSC Chemistry — Paper 2",
+            category_name="HSC",
+            submitted_by=self.teacher_submitter,
+            reviewer=self.teacher_reviewer,
+            reviewer_role="Teacher",
+            status=ApprovalRequest.ApprovalStatus.PENDING,
+            content_payload={"lesson_title": "Carbon Bonds", "content_html": "<p>Content</p>"},
+        )
+
+        # 3. Row 3: MCQ pending (Figma: Organic Chemistry: MCQ Set 1 - used in Review Approval Modal)
+        self.req_mcq = ApprovalRequest.objects.create(
+            title="Organic Chemistry: MCQ Set 1",
+            subtitle="HSC Chemistry — Paper 2",
+            request_type=ApprovalRequest.RequestType.MCQ,
+            course_name="HSC Chemistry — Paper 2",
+            category_name="HSC",
+            submitted_by=self.teacher_submitter,
+            reviewer=self.teacher_reviewer,
+            reviewer_role="Teacher",
+            status=ApprovalRequest.ApprovalStatus.PENDING,
+            content_payload={
+                "mcq_title": "Organic Chemistry: MCQ Set 1",
+                "pass_score": 70,
+                "mode": "quiz",
+                "duration_minutes": 15,
+                "questions": [
+                    {
+                        "id": 1,
+                        "question": "Which of the following is an alkane?",
+                        "options": ["Methane", "Ethene", "Ethyne", "Benzene"],
+                        "correct_option_index": 0,
+                    }
+                ],
+            },
+        )
+
+        # 4. Row 5: Course rejected (Figma: HSC Chemistry Full Course)
+        self.req_course_rejected = ApprovalRequest.objects.create(
+            title="HSC Chemistry Full Course",
+            subtitle="Hsc 2027 • Complete course",
+            request_type=ApprovalRequest.RequestType.COURSE,
+            course_name="HSC Chemistry Full Course",
+            category_name="HSC 2027",
+            submitted_by=self.teacher_submitter,
+            reviewer=self.admin,
+            reviewer_role="Admin",
+            status=ApprovalRequest.ApprovalStatus.REJECTED,
+            rejection_reason="Questions 4 and 7 have ambiguous answer choices. Please revise them and explain each correct answer.",
+            content_payload={"course_title": "HSC Chemistry Full Course", "price": 2400},
+        )
+
+        # 5. Row 6: Profile approved (Figma: Nadia Islam — Profile Update)
+        self.req_profile_approved = ApprovalRequest.objects.create(
+            title="Nadia Islam — Profile Update",
+            subtitle="Teacher profile",
+            request_type=ApprovalRequest.RequestType.PROFILE,
+            course_name="",
+            category_name="",
+            submitted_by=self.teacher_submitter,
+            reviewer=self.admin,
+            reviewer_role="Admin",
+            status=ApprovalRequest.ApprovalStatus.APPROVED,
+            content_payload={"teacher_name": "Nadia Islam", "bio": "Updated bio"},
+        )
+
+    def test_approvals_list_endpoint(self):
+        response = self.client.get("/api/operations/approvals/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("data", response.data)
+        data = response.data["data"]
+        self.assertGreaterEqual(len(data), 5)
+
+        # Verify Pending items have action 'ReView' and Rejected/Approved have 'View'
+        mcq_row = next((item for item in data if item["id"] == self.req_mcq.id), None)
+        self.assertIsNotNone(mcq_row)
+        self.assertEqual(mcq_row["action"], "ReView")
+        self.assertEqual(mcq_row["type"], "mcq")
+        self.assertEqual(mcq_row["reviewer"]["role"], "Teacher")
+
+        rejected_row = next((item for item in data if item["id"] == self.req_course_rejected.id), None)
+        self.assertIsNotNone(rejected_row)
+        self.assertEqual(rejected_row["action"], "View")
+        self.assertEqual(rejected_row["status"], "rejected")
+
+    def test_approvals_filtering_by_status_and_type(self):
+        # Filter by pending status
+        resp_pending = self.client.get("/api/operations/approvals/?status=pending")
+        self.assertEqual(resp_pending.status_code, status.HTTP_200_OK)
+        for row in resp_pending.data["data"]:
+            self.assertEqual(row["status"], "pending")
+
+        # Filter by type
+        resp_mcq = self.client.get("/api/operations/approvals/?type=mcq")
+        self.assertEqual(resp_mcq.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(resp_mcq.data["data"]), 1)
+        self.assertEqual(resp_mcq.data["data"][0]["type"], "mcq")
+
+    def test_approvals_filtering_by_course_and_search(self):
+        resp_course = self.client.get("/api/operations/approvals/?course=Chemistry")
+        self.assertEqual(resp_course.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(len(resp_course.data["data"]), 3)
+
+        resp_search = self.client.get("/api/operations/approvals/?search=Nadia")
+        self.assertEqual(resp_search.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(resp_search.data["data"]), 1)
+        self.assertEqual(resp_search.data["data"][0]["request"]["title"], "Nadia Islam — Profile Update")
+
+    def test_approvals_stats_kpi_cards(self):
+        response = self.client.get("/api/operations/approvals/stats/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        stats = response.data["data"]
+
+        self.assertIn("pending_approvals", stats)
+        self.assertIn("approved_approvals", stats)
+        self.assertIn("rejected_approvals", stats)
+
+        self.assertGreaterEqual(stats["pending_approvals"]["value"], 3)
+        self.assertGreaterEqual(stats["approved_approvals"]["value"], 1)
+        self.assertGreaterEqual(stats["rejected_approvals"]["value"], 1)
+
+    def test_review_approval_detail_modal(self):
+        response = self.client.get(f"/api/operations/approvals/{self.req_mcq.id}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        item = response.data["data"]
+
+        # Content payload delivered for Review Approval modal
+        self.assertIn("content_payload", item)
+        self.assertEqual(item["content_payload"]["mcq_title"], "Organic Chemistry: MCQ Set 1")
+        self.assertEqual(len(item["content_payload"]["questions"]), 1)
+
+    def test_view_approval_detail_with_review_feedback(self):
+        response = self.client.get(f"/api/operations/approvals/{self.req_course_rejected.id}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        item = response.data["data"]
+
+        # Rejection reason present for 'Review Feedback' banner in View Approval modal
+        self.assertIn("rejection_reason", item)
+        self.assertIn("Questions 4 and 7 have ambiguous answer choices", item["rejection_reason"])
+
+    def test_approval_approve_action(self):
+        response = self.client.post(
+            f"/api/operations/approvals/{self.req_mcq.id}/action/",
+            data={"action": "approve"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.req_mcq.refresh_from_db()
+        self.assertEqual(self.req_mcq.status, ApprovalRequest.ApprovalStatus.APPROVED)
+        self.assertIsNotNone(self.req_mcq.reviewed_at)
+
+        # Verify activity was logged in apps.monitor ActivityLog!
+        log_entry = ActivityLog.objects.filter(action="approval.approved").first()
+        self.assertIsNotNone(log_entry)
+        self.assertIn("Approved", log_entry.title)
+
+    def test_approval_reject_action_with_reason(self):
+        # 1. Missing rejection reason should fail
+        resp_fail = self.client.post(
+            f"/api/operations/approvals/{self.req_lesson.id}/action/",
+            data={"action": "reject", "rejection_reason": ""},
+            format="json",
+        )
+        self.assertEqual(resp_fail.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. Valid rejection reason succeeds
+        feedback_text = "The article needs clearer examples in section 3."
+        resp_ok = self.client.post(
+            f"/api/operations/approvals/{self.req_lesson.id}/action/",
+            data={"action": "reject", "rejection_reason": feedback_text},
+            format="json",
+        )
+        self.assertEqual(resp_ok.status_code, status.HTTP_200_OK)
+        self.req_lesson.refresh_from_db()
+        self.assertEqual(self.req_lesson.status, ApprovalRequest.ApprovalStatus.REJECTED)
+        self.assertEqual(self.req_lesson.rejection_reason, feedback_text)
+
+        # Verify activity was logged in apps.monitor ActivityLog!
+        log_entry = ActivityLog.objects.filter(action="approval.rejected").first()
+        self.assertIsNotNone(log_entry)
+        self.assertIn("Rejected", log_entry.title)
+
+    def test_automatic_approval_request_creation(self):
+        # Automatically triggered when teacher/manager saves content in their workspace
+        req = create_approval_request(
+            title="Naming Alkanes Video",
+            subtitle="HSC Chemistry — Paper 2",
+            request_type=ApprovalRequest.RequestType.VIDEO,
+            course_name="HSC Chemistry — Paper 2",
+            category_name="HSC",
+            submitted_by=self.teacher_submitter,
+            content_payload={
+                "video_url": "https://cdn.prothoma.academy/v/alkanes.mp4",
+                "duration": 1800,
+            },
+        )
+        self.assertIsNotNone(req.id)
+        self.assertEqual(req.status, ApprovalRequest.ApprovalStatus.PENDING)
+        self.assertEqual(req.submitted_by, self.teacher_submitter)
+
+        # Verify activity was automatically logged in apps.monitor ActivityLog!
+        log_entry = ActivityLog.objects.filter(action="approval.submitted").first()
+        self.assertIsNotNone(log_entry)
+        self.assertIn("Submitted", log_entry.title)

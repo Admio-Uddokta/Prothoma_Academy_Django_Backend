@@ -1,3 +1,10 @@
+from apps.operations.models import ApprovalRequest
+from apps.operations.serializers import (
+    ApprovalRequestListSerializer,
+    ApprovalRequestDetailSerializer,
+    ApprovalReviewActionSerializer,
+)
+from apps.monitor.utils import log_activity
 from datetime import timedelta
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
@@ -623,3 +630,243 @@ class AdminStudentSearchListView(APIView):
         )
 
 
+
+
+# ==============================================================================
+# APPROVALS VIEWS (Figma: OPERATIONS -> Approvals #1066:14513 & #1066:15674)
+# Review Approval (#1066:16281), View Approval (#1066:16772), Reject Approval (#1066:17263)
+# ==============================================================================
+
+class AdminApprovalListView(APIView):
+    """
+    List approval requests with comprehensive filtering.
+    Matches Figma: OPERATIONS -> Approvals table.
+    Filters: course, category, status, date, type, search.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        queryset = ApprovalRequest.objects.select_related("submitted_by", "reviewer", "reviewed_by").order_by("-submitted_at")
+
+        # Role-based visibility:
+        # Teachers/Managers see what they submitted or are assigned to review.
+        # Staff/Admins see platform-wide requests.
+        user = request.user
+        if not (user.is_staff or user.is_superuser or getattr(user, "role", "") in ["admin", "super_admin"]):
+            queryset = queryset.filter(Q(submitted_by=user) | Q(reviewer=user))
+
+        # 1. Course Filter
+        course = request.query_params.get("course")
+        if course:
+            queryset = queryset.filter(course_name__icontains=course.strip())
+
+        # 2. Category Filter
+        category = request.query_params.get("category")
+        if category:
+            queryset = queryset.filter(category_name__icontains=category.strip())
+
+        # 3. Status Filter (Pending, Approved, Rejected)
+        status_param = request.query_params.get("status")
+        if status_param and status_param.lower() != "all":
+            queryset = queryset.filter(status__iexact=status_param.strip())
+
+        # 4. Type Filter (Module, Lesson, MCQ, CQ, Video, Course, Profile)
+        type_param = request.query_params.get("type")
+        if type_param and type_param.lower() != "all":
+            queryset = queryset.filter(request_type__iexact=type_param.strip())
+
+        # 5. Date / Date Range Filter
+        date_param = request.query_params.get("date")
+        if date_param:
+            queryset = queryset.filter(submitted_at__date=date_param)
+
+        date_from = request.query_params.get("date_from")
+        if date_from:
+            queryset = queryset.filter(submitted_at__date__gte=date_from)
+
+        date_to = request.query_params.get("date_to")
+        if date_to:
+            queryset = queryset.filter(submitted_at__date__lte=date_to)
+
+        # 6. Global Search (by name, email, phone, title)
+        search = request.query_params.get("search")
+        if search:
+            search = search.strip()
+            queryset = queryset.filter(
+                Q(title__icontains=search)
+                | Q(subtitle__icontains=search)
+                | Q(course_name__icontains=search)
+                | Q(category_name__icontains=search)
+                | Q(submitted_by__email__icontains=search)
+                | Q(submitted_by__phone_number__icontains=search)
+                | Q(reviewer__email__icontains=search)
+            )
+
+        items, pagination = _paginate(request, queryset, default_limit=15)
+        serializer = ApprovalRequestListSerializer(items, many=True, context={"request": request})
+
+        return api_response(
+            message="Approval requests retrieved successfully.",
+            status_code=status.HTTP_200_OK,
+            data=serializer.data,
+            pagination=pagination,
+        )
+
+
+class AdminApprovalStatsView(APIView):
+    """
+    Summary stats for Approvals page.
+    Matches Figma 3 KPI Cards (#1066:14760 / #1066:15928):
+      1. Pending Approvals (Awaiting your response)
+      2. Approved Approvals (Successfully approved requests)
+      3. Rejected Approvals (Requests that were declined)
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        queryset = ApprovalRequest.objects.all()
+        if not (user.is_staff or user.is_superuser or getattr(user, "role", "") in ["admin", "super_admin"]):
+            queryset = queryset.filter(Q(submitted_by=user) | Q(reviewer=user))
+
+        pending_count = queryset.filter(status=ApprovalRequest.ApprovalStatus.PENDING).count()
+        approved_count = queryset.filter(status=ApprovalRequest.ApprovalStatus.APPROVED).count()
+        rejected_count = queryset.filter(status=ApprovalRequest.ApprovalStatus.REJECTED).count()
+
+        data = {
+            "pending_approvals": {
+                "value": pending_count,
+                # "label": "Pending Approvals",
+                # "subtext": "Awaiting your response.",
+            },
+            "approved_approvals": {
+                "value": approved_count,
+                # "label": "Approved Approvals",
+                # "subtext": "Successfully approved requests.",
+            },
+            "rejected_approvals": {
+                "value": rejected_count,
+                # "label": "Rejected Approvals",
+                # "subtext": "Requests that were declined.",
+            },
+        }
+
+        return api_response(
+            message="Approval statistics retrieved successfully.",
+            status_code=status.HTTP_200_OK,
+            data=data,
+        )
+
+
+class AdminApprovalDetailView(APIView):
+    """
+    Detailed approval item view.
+    Supplies polymorphic content_payload for 'Review Approval' modal (#1066:16281)
+    and review feedback for 'View Approval' modal (#1066:16772).
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        approval = get_object_or_404(
+            ApprovalRequest.objects.select_related("submitted_by", "reviewer", "reviewed_by"),
+            pk=pk,
+        )
+        serializer = ApprovalRequestDetailSerializer(approval, context={"request": request})
+
+        return api_response(
+            message="Approval request details retrieved successfully.",
+            status_code=status.HTTP_200_OK,
+            data=serializer.data,
+        )
+
+
+class AdminApprovalActionView(APIView):
+    """
+    Unified decision endpoint: handles both 'approve' and 'reject' actions.
+    Approve -> Marks approved, timestamps, and logs activity.
+    Reject -> Validates rejection reason, stores feedback, and logs activity.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        approval = get_object_or_404(ApprovalRequest, pk=pk)
+
+        serializer = ApprovalReviewActionSerializer(data=request.data)
+        if not serializer.is_valid():
+            return api_error(
+                message="Invalid action payload.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
+
+        action = serializer.validated_data["action"]
+        now = timezone.now()
+
+        if action == "approve":
+            approval.status = ApprovalRequest.ApprovalStatus.APPROVED
+            approval.rejection_reason = ""
+            approval.reviewed_at = now
+            approval.reviewed_by = request.user
+            approval.save()
+
+            # Record in ActivityLog (apps.monitor)
+            log_activity(
+                request=request,
+                actor=request.user,
+                category="content",
+                title=f"Approved {approval.get_request_type_display()}: {approval.title}",
+                subtitle=approval.subtitle or approval.course_name,
+                action="approval.approved",
+                resource="Approvals",
+                description=f"{request.user.get_full_name() or request.user.email} approved {approval.request_type} request #{approval.id}",
+                details={"approval_id": approval.id, "type": approval.request_type, "title": approval.title},
+            )
+
+            msg = f"{approval.get_request_type_display()} '{approval.title}' has been successfully approved."
+        else:
+            reason = serializer.validated_data.get("rejection_reason", "").strip()
+            approval.status = ApprovalRequest.ApprovalStatus.REJECTED
+            approval.rejection_reason = reason
+            approval.reviewed_at = now
+            approval.reviewed_by = request.user
+            approval.save()
+
+            # Record in ActivityLog (apps.monitor)
+            log_activity(
+                request=request,
+                actor=request.user,
+                category="content",
+                title=f"Rejected {approval.get_request_type_display()}: {approval.title}",
+                subtitle=f"Reason: {reason[:60]}...",
+                action="approval.rejected",
+                resource="Approvals",
+                description=f"{request.user.get_full_name() or request.user.email} rejected {approval.request_type} request #{approval.id}",
+                details={"approval_id": approval.id, "type": approval.request_type, "rejection_reason": reason},
+            )
+
+            msg = f"{approval.get_request_type_display()} '{approval.title}' has been rejected."
+
+        return api_response(
+            message=msg,
+            status_code=status.HTTP_200_OK,
+            data=ApprovalRequestDetailSerializer(approval, context={"request": request}).data,
+        )
+
+
+class AdminApprovalApproveView(APIView):
+    """Dedicated endpoint to approve an approval request."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        return AdminApprovalActionView().post(request, pk)
+
+
+class AdminApprovalRejectView(APIView):
+    """Dedicated endpoint to reject an approval request with rejection reason."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        data = request.data.copy()
+        data["action"] = "reject"
+        request._full_data = data
+        return AdminApprovalActionView().post(request, pk)
