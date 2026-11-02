@@ -170,52 +170,7 @@ class RoleSystemPermission(models.Model):
         cache.delete(f"system_perms:role:{role}")
 
 
-class AdminActivityLog(models.Model):
-    """
-    Audit log of administrative actions (Figma: Access Management -> Activity log).
-    Tracks actor, action, resource, IP, and payload/context.
-    """
-    actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="admin_activity_logs",
-    )
-    action = models.CharField(
-        max_length=120,
-        help_text="Action key, e.g., 'permission.updated', 'payment.approved', 'user.created'",
-    )
-    resource = models.CharField(
-        max_length=80,
-        help_text="Resource name, e.g., 'Roles & Permissions', 'Payments', 'Enrollments', 'Users'",
-    )
-    description = models.TextField(
-        blank=True,
-        default="",
-        help_text="Human-readable description of the action taken",
-    )
-    details = models.JSONField(
-        default=dict,
-        blank=True,
-        help_text="Structured metadata, diff, or payload",
-    )
-    ip_address = models.GenericIPAddressField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
-    class Meta:
-        ordering = ["-created_at"]
-        verbose_name = "Admin Activity Log"
-        verbose_name_plural = "Admin Activity Logs"
-        indexes = [
-            models.Index(fields=["actor", "-created_at"]),
-            models.Index(fields=["resource", "-created_at"]),
-            models.Index(fields=["action", "-created_at"]),
-        ]
-
-    def __str__(self):
-        actor_name = self.actor.get_full_name() or self.actor.email if self.actor else "System"
-        return f"[{self.created_at:%Y-%m-%d %H:%M}] {actor_name} -> {self.action} on {self.resource}"
 
 
 class ManagerProfile(models.Model):

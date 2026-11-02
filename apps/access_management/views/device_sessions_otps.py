@@ -11,7 +11,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from apps.authentication.models import OTP
 from apps.student_dashboard.models import StudentDeviceSession
 from apps.access_management.permissions import HasCustomPermission
-from apps.access_management.utils import log_admin_activity
+from apps.monitor.utils import log_admin_activity
 from apps.access_management.serializers import (
     AdminDeviceSessionListSerializer,
     AdminDeviceSessionDetailSerializer,

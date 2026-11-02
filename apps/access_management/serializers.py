@@ -3,7 +3,7 @@ from apps.authentication.models import User, OTP, UserRole
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile, TeacherAccess
 from apps.payments.models import CourseEnrollment, PaymentSubmission, EnrollmentStatus, PaymentSubmissionStatus
-from apps.access_management.models import AdminActivityLog, SystemPermission, UserSystemPermission, ManagerProfile
+from apps.access_management.models import SystemPermission, UserSystemPermission, ManagerProfile
 from apps.access_management.default_permissions import (
     FIGMA_RESOURCE_MATRIX,
     TEACHER_MANAGER_RESOURCES,
@@ -11,42 +11,13 @@ from apps.access_management.default_permissions import (
 )
 from django.db import transaction
 from apps.access_management.services import apply_manager_permissions, create_managed_user
-from apps.access_management.utils import log_admin_activity
+from apps.monitor.utils import log_admin_activity
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from apps.courses.models import Course
 
 
-# ==============================================================================
-# Activity Log Serializer
-# ==============================================================================
 
-class AdminActivityLogSerializer(serializers.ModelSerializer):
-    actor_name = serializers.SerializerMethodField()
-    actor_email = serializers.SerializerMethodField()
-
-    class Meta:
-        model = AdminActivityLog
-        fields = (
-            "id",
-            "actor",
-            "actor_name",
-            "actor_email",
-            "action",
-            "resource",
-            "description",
-            "details",
-            "ip_address",
-            "created_at",
-        )
-
-    def get_actor_name(self, obj):
-        if not obj.actor:
-            return "System"
-        return obj.actor.get_full_name() or obj.actor.email or f"User #{obj.actor.id}"
-
-    def get_actor_email(self, obj):
-        return obj.actor.email if obj.actor else ""
 
 
 # ==============================================================================

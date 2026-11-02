@@ -11,7 +11,7 @@ from apps.access_management.permissions import (
     HasCustomPermission,
     has_custom_permission,
 )
-from apps.access_management.utils import log_admin_activity
+from apps.monitor.utils import log_admin_activity
 from apps.access_management.serializers import (
     AdminUserManagementSerializer,
     UserSummarySerializer,

@@ -1,6 +1,5 @@
 from django.urls import path
 from apps.access_management.views import (
-    AdminActivityLogListView,
     AdminDeviceSessionListView,
     AdminDeviceSessionDetailView,
     AdminDeviceSessionRevokeView,
@@ -33,8 +32,6 @@ urlpatterns = [
     path("roles/<str:role_name>/", RoleDefaultPermissionsView.as_view(), name="role_default_permissions_detail"),
     path("users/<int:user_id>/permission-matrix/", UserPermissionMatrixView.as_view(), name="user_permission_matrix"),
 
-    # 2. Activity Logs
-    path("activity-logs/", AdminActivityLogListView.as_view(), name="admin_activity_logs"),
 
     # 3. User Management
     path("users/", AdminUserManagementListView.as_view(), name="admin_users_list_create"),

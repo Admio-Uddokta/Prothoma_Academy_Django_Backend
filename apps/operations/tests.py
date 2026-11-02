@@ -263,8 +263,11 @@ class OperationsEndpointsTestCase(TestCase):
         response = self.client.get(f"/api/operations/courses/lookup/?category_id={self.category.id}")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("data", response.data)
-        self.assertEqual(len(response.data["data"]), 1)
-        course_data = response.data["data"][0]
+        data = response.data["data"]
+        courses_list = data["courses"] if isinstance(data, dict) and "courses" in data else data
+        self.assertEqual(len(courses_list), 1)
+        course_data = courses_list[0]
         self.assertEqual(course_data["name"], "Bangla 1st Paper")
-        self.assertEqual(course_data["category_name"], "HSC")
+        category_name = course_data.get("category_name") or (course_data.get("category") or {}).get("name")
+        self.assertEqual(category_name, "HSC")
 

@@ -13,7 +13,7 @@ from apps.access_management.permissions import (
     IsTeacher,
     is_super_admin,
 )
-from apps.access_management.utils import log_admin_activity
+from apps.monitor.utils import log_admin_activity
 from apps.access_management.serializers import (
     TeacherManagerCardSerializer,
     TeacherManagerCreateSerializer,

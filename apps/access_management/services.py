@@ -19,7 +19,7 @@ from apps.access_management.permissions import (
     clear_user_permission_cache,
     is_admin,
 )
-from apps.access_management.utils import log_admin_activity
+from apps.monitor.utils import log_admin_activity
 from apps.access_management.common import _paginate
 from apps.authentication.utils.common import api_response
 

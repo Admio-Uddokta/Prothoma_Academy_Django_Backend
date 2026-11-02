@@ -603,12 +603,13 @@ class AdminStudentSearchListView(APIView):
         )
         # Added student ID search functionality
         if search:
+            id_filter = Q(id=int(search)) if search.isdigit() else Q()
             queryset = queryset.filter(
                 Q(email__icontains=search)
                 | Q(phone_number__icontains=search)
                 | Q(student_profile__full_name__icontains=search)
                 | Q(student_profile__student_institution__icontains=search)
-                | Q(student_profile__student_id__icontains=search)
+                | id_filter
             )
 
         items = list(queryset[:limit])

@@ -1,8 +1,4 @@
 # Re-export views split according to architectural domains (Image / Figma layout):
-# 1. MONITOR -> Activity Log
-from apps.monitor.views import (
-    AdminActivityLogListView,
-)
 
 # 2. OPERATIONS -> Payments, Approvals, Enrollments
 from apps.operations.views import (
@@ -48,8 +44,7 @@ from apps.access_management.services import (
 )
 
 __all__ = [
-    # Monitor
-    "AdminActivityLogListView",
+
     # Operations
     "AdminPaymentApprovalListView",
     "AdminPaymentApprovalActionView",

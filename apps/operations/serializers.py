@@ -14,7 +14,7 @@ from apps.payments.payments import (
     approve_payment_submission,
     reject_payment_submission,
 )
-from apps.access_management.utils import log_admin_activity
+from apps.monitor.utils import log_admin_activity
 
 
 def get_user_avatar_url(user, request=None):

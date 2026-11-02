@@ -13,6 +13,7 @@ from apps.operations.views import (
     AdminStudentSearchListView,
 )
 from apps.courses.views import StudentCourseListView
+
 app_name = "operations"
 
 urlpatterns = [
@@ -33,5 +34,7 @@ urlpatterns = [
     # Lookups (Figma: Seaching Student #1027:6493, course selected #1027:6043)
     path("operations/students/search/", AdminStudentSearchListView.as_view(), name="operations_students_search"),
     path("operations/courses/", StudentCourseListView.as_view(), name="operations_courses_lookup"),
-]
+    path("operations/courses/lookup/", StudentCourseListView.as_view(), name="operations_courses_lookup_alias"),
 
+    
+]

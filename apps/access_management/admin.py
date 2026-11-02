@@ -1,7 +1,7 @@
 from django.contrib import admin
 from unfold.admin import ModelAdmin
 
-from apps.access_management.models import AdminActivityLog, SystemPermission, UserSystemPermission, ManagerProfile
+from apps.access_management.models import SystemPermission, UserSystemPermission, ManagerProfile
 
 
 @admin.register(ManagerProfile)
@@ -13,40 +13,22 @@ class ManagerProfileAdmin(ModelAdmin):
 
 @admin.register(SystemPermission)
 class SystemPermissionAdmin(ModelAdmin):
-    list_display = ("name", "codename", "resource_name", "action_type", "module", "is_active")
-    list_filter = ("module", "action_type", "is_active")
-    search_fields = ("name", "codename", "resource_name", "description")
-    ordering = ("module", "resource_name", "action_type")
+    list_display = ("name", "codename", "resource_name", "created_at")
+    list_filter = ("resource_name",)
+    search_fields = ("name", "codename", "resource_name")
+    ordering = ("resource_name", "codename")
 
 
 @admin.register(UserSystemPermission)
 class UserSystemPermissionAdmin(ModelAdmin):
     list_display = ("user", "permission", "granted_by", "granted_at")
-    list_filter = ("permission__module", "granted_at")
+    list_filter = ("permission__resource_name",)
     search_fields = (
         "user__email",
-        "user__phone_number",
         "user__student_profile__full_name",
         "user__teacher_profile__full_name",
-        "permission__name",
         "permission__codename",
+        "permission__name",
     )
-    autocomplete_fields = ("user", "permission", "granted_by")
+    readonly_fields = ("granted_at",)
     ordering = ("-granted_at",)
-
-
-@admin.register(AdminActivityLog)
-class AdminActivityLogAdmin(ModelAdmin):
-    list_display = ("created_at", "actor", "action", "resource", "ip_address")
-    list_filter = ("resource", "action", "created_at")
-    search_fields = (
-        "actor__email",
-        "actor__student_profile__full_name",
-        "actor__teacher_profile__full_name",
-        "action",
-        "resource",
-        "description",
-        "ip_address",
-    )
-    readonly_fields = ("actor", "action", "resource", "description", "details", "ip_address", "created_at")
-    ordering = ("-created_at",)

@@ -2,7 +2,8 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from apps.authentication.models import User, UserRole
-from apps.access_management.models import AdminActivityLog, SystemPermission, UserSystemPermission
+from apps.access_management.models import SystemPermission, UserSystemPermission
+from apps.monitor.models import ActivityLog
 from apps.access_management.default_permissions import seed_default_permissions
 from django.core.cache import cache
 from apps.access_management.permissions import (
@@ -83,20 +84,20 @@ class CustomPermissionSystemTests(TestCase):
         self.assertTrue(has_custom_permission(self.staff_user, "payment.edit"))
 
         # 3. Verify Activity Log was recorded
-        log_count = AdminActivityLog.objects.filter(action="permission.matrix_updated").count()
+        log_count = ActivityLog.objects.filter(action="permission.matrix_updated").count()
         self.assertEqual(log_count, 1)
 
     def test_activity_log_list_view(self):
         self.client.force_authenticate(self.super_admin)
 
-        AdminActivityLog.objects.create(
+        ActivityLog.objects.create(
             actor=self.super_admin,
             action="test.action",
             resource="TestResource",
             description="Testing log entry",
         )
 
-        response = self.client.get("/api/administrator/activity-logs/")
+        response = self.client.get("/api/monitor/activity-logs/")
         self.assertEqual(response.status_code, 200)
         self.assertGreater(response.data["pagination"]["total"], 0)
 
