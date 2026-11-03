@@ -21,8 +21,7 @@ urlpatterns = [
     path('api/', include(('apps.teacher_dashboard.urls', 'apps.teacher_dashboard'), namespace='teacher_dashboard')),
     path('api/', include(('apps.student_dashboard.urls', 'apps.student_dashboard'), namespace='student_dashboard')),
     path('api/', include(('apps.access_management.urls', 'access_management'), namespace='access_management')),
-    # path('api/access_management/', include(('apps.access_management.urls', 'access_management_alt'), namespace='access_management_alt')),
-    path('api/administrator/', include(('apps.access_management.urls', 'administrator'), namespace='administrator')),
+    
     path('api/', include(('apps.monitor.urls', 'monitor'), namespace='monitor')),
     path('api/', include(('apps.operations.urls', 'operations'), namespace='operations')),
     path('api/learning-management/', include(('apps.learning_management.urls', 'learning_management'), namespace='learning_management')),

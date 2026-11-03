@@ -17,6 +17,7 @@ from apps.access_management.default_permissions import (
     ROLE_DEFAULT_PERMISSIONS,
     get_role_permission_matrix,
     get_effective_role_permissions,
+    seed_default_permissions,
 )
 from apps.access_management.permissions import (
     IsAdmin,
