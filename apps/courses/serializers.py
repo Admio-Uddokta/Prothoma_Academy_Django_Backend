@@ -21,6 +21,135 @@ class CategorySerializer(serializers.ModelSerializer):
         model = Category
         fields = ("id", "name", "slug", "subcategories")
 
+class SubcategoryItemSerializer(serializers.ModelSerializer):
+    """
+    Subcategory representation for both flat listing and nested views.
+    Includes parent category details and courses count.
+    """
+    category_id = serializers.IntegerField(source="category.id", read_only=True)
+    category_name = serializers.CharField(source="category.name", read_only=True)
+    courses_count = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = Subcategory
+        fields = (
+            "id",
+            "name",
+            "slug",
+            "description",
+            "category",
+            "category_id",
+            "category_name",
+            "courses_count",
+            "created_at",
+        )
+
+    def get_courses_count(self, obj):
+        try:
+            return obj.courses.count()
+        except Exception:
+            return 0
+
+
+class CategorySubcategorySerializer(serializers.ModelSerializer):
+    """
+    Detailed Category serializer matching Figma Categories screen.
+    Includes subcategory count and nested list of subcategories.
+    """
+    subcategories_count = serializers.SerializerMethodField(read_only=True)
+    subcategories = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = Category
+        fields = (
+            "id",
+            "name",
+            "slug",
+            "description",
+            "subcategories_count",
+            "created_at",
+            "subcategories",
+        )
+
+    def get_subcategories_count(self, obj):
+        return obj.subcategories.count()
+
+    def get_subcategories(self, obj):
+        return SubcategoryItemSerializer(obj.subcategories.all(), many=True).data
+
+
+class CategoryCreateUpdateSerializer(serializers.ModelSerializer):
+    """
+    Serializer for creating and updating Categories (Figma: Add Category modal).
+    """
+    name = serializers.CharField(max_length=255, required=True)
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+
+    class Meta:
+        model = Category
+        fields = ("id", "name", "slug", "description", "created_at")
+        read_only_fields = ("id", "slug", "created_at")
+
+    def validate_name(self, value):
+        name = value.strip()
+        if not name:
+            raise serializers.ValidationError("Category name cannot be empty.")
+        qs = Category.objects.filter(name__iexact=name)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(f"A category named '{name}' already exists.")
+        return name
+
+
+class SubcategoryCreateUpdateSerializer(serializers.ModelSerializer):
+    """
+    Serializer for creating and updating Subcategories (Figma: Add Subcategory modal).
+    """
+    category = serializers.PrimaryKeyRelatedField(
+        queryset=Category.objects.all(),
+        required=True
+    )
+    name = serializers.CharField(max_length=255, required=True)
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+
+    class Meta:
+        model = Subcategory
+        fields = (
+            "id",
+            "name",
+            "slug",
+            "category",
+            "description",
+            "created_at",
+        )
+        read_only_fields = ("id", "slug", "created_at")
+
+    def validate(self, attrs):
+        category = attrs.get("category", getattr(self.instance, "category", None))
+        name = attrs.get("name", getattr(self.instance, "name", None))
+
+        if not category:
+            raise serializers.ValidationError({"category": "Category is required."})
+
+        if name:
+            name = name.strip()
+            attrs["name"] = name
+            qs = Subcategory.objects.filter(category=category, name__iexact=name)
+            if self.instance is not None:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError(
+                    {"name": f"A subcategory named '{name}' already exists in category '{category.name}'."}
+                )
+        return attrs
+
+
+# Backward compatibility aliases
+CategoryCreateSerializer = CategoryCreateUpdateSerializer
+SubcategorySerializer = SubcategoryCreateUpdateSerializer
+
+
 
 class CourseHighlightSerializer(serializers.ModelSerializer):
     class Meta:

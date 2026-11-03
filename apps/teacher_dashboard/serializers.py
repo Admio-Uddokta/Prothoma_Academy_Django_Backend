@@ -8,98 +8,15 @@ from apps.mcqs.models import CourseMCQ, CourseMCQQuestion
 from apps.teacher_dashboard.models import TeacherProfile
 
 
-# Category Subcategory Serializer
-class CategorySubcategorySerializer(serializers.ModelSerializer):
-    subcategories = serializers.SerializerMethodField()
-  
-    class Meta:
-        model = Category
-        fields = ("id", "name", "subcategories")
-  
-    def get_subcategories(self, obj):
-        subcategories = obj.subcategories.all()
-        return SubcategorySerializer(subcategories, many=True).data
-
-class CategoryCreateSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Category
-        fields = ("name", "description")
- 
-class SubcategorySerializer(serializers.ModelSerializer):
- 
-    class Meta:
-        model = Subcategory
-        fields = (
-            "id",
-            "name",
-            "category",
-            "description",
-            "created_at",
-        )
-        read_only_fields = ("created_at",)
- 
-    def get_unique_together_validators(self):
-        return []
- 
-    def validate_category(self, value):
-        request = self.context.get("request")
- 
-        teacher_profile = getattr(
-            getattr(request, "user", None),
-            "teacher_profile",
-            None
-        )
- 
-        if teacher_profile and not teacher_profile.assigned_categories.filter(
-            pk=value.pk
-        ).exists():
-            raise serializers.ValidationError(
-                "Selected category is not assigned to this teacher."
-            )
- 
-        return value
- 
-    def validate(self, attrs):
-        # PATCH/partial update এ category বা name না পাঠালে instance থেকে ফলব্যাক করা
-        category = attrs.get(
-            "category",
-            getattr(self.instance, "category", None)
-        )
-        name = attrs.get(
-            "name",
-            getattr(self.instance, "name", None)
-        )
- 
-        duplicate_qs = Subcategory.objects.filter(
-            category=category,
-            name__iexact=name
-        )
- 
-        # Update এর ক্ষেত্রে নিজেকে বাদ দিয়ে চেক করা, নাহলে নিজের নাম দিয়েই
-        # "already exists" এরর দেখাবে
-        if self.instance is not None:
-            duplicate_qs = duplicate_qs.exclude(pk=self.instance.pk)
- 
-        if duplicate_qs.exists():
-            raise serializers.ValidationError(
-                "subcategory already exist in this category"
-            )
- 
-        return attrs
- 
-    def create(self, validated_data):
-        return Subcategory.objects.create(**validated_data)
- 
-class CategorySimpleSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Category
-        fields = ("id", "name")
- 
-class SubcategorySimpleSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Subcategory
-        fields = ("id", "name")
-
+# Category & Subcategory Serializers (Imported from apps.courses.serializers)
+from apps.courses.serializers import (
+    CategorySubcategorySerializer,
+    CategoryCreateUpdateSerializer as CategoryCreateSerializer,
+    SubcategoryCreateUpdateSerializer as SubcategorySerializer,
+    CategorySimpleSerializer,
+    SubcategorySimpleSerializer,
+    SubcategoryItemSerializer,
+)
 
 # Course Serializer
 class CourseSerializer(serializers.ModelSerializer):

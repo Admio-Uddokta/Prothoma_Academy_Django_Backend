@@ -22,6 +22,7 @@ class Category(models.Model):
         )[0]
 
     def save(self, *args, **kwargs):
+        is_new = self._state.adding or not self.pk
         if not self.slug:
             base_slug = slugify(self.name, allow_unicode=True) or "category"
             slug = base_slug
@@ -31,7 +32,8 @@ class Category(models.Model):
                 counter += 1
             self.slug = slug
         super().save(*args, **kwargs)
-        self.ensure_default_subcategory()
+        if is_new:
+            self.ensure_default_subcategory()
 
 class Subcategory(models.Model):
     category = models.ForeignKey("Category", on_delete=models.CASCADE, related_name="subcategories")
