@@ -11,7 +11,6 @@ from apps.courses.views import (
     CategoryDetailUpdateDeleteView,
     SubcategoryListCreateView,
     SubcategoryDetailUpdateDeleteView,
-    StudentCategorySubCategoryListView,
 )
 
 app_name = "courses"
