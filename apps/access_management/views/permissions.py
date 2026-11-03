@@ -6,7 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.authentication.models import User
+from apps.authentication.models import User, UserRole
 from apps.access_management.models import (
     SystemPermission,
     UserSystemPermission,
@@ -51,9 +51,15 @@ class SystemPermissionListView(APIView):
 class RoleDefaultPermissionsView(APIView):
     """
     GET: List default preset permissions for each role or retrieve a single role.
-    POST: Save modified default permissions for a role (Figma: Modify Default Permission [Save Permission]).
+    POST/PUT/PATCH: Save modified default permissions for a role (Figma: Modify Default Permission [Save Permission]).
     """
     permission_classes = [IsAuthenticated, IsAdmin]
+
+    def put(self, request, role_name=None):
+        return self.post(request, role_name=role_name)
+
+    def patch(self, request, role_name=None):
+        return self.post(request, role_name=role_name)
 
     def get(self, request, role_name=None):
         target_role = (role_name or request.query_params.get("role") or "").strip().lower()
@@ -102,9 +108,9 @@ class RoleDefaultPermissionsView(APIView):
         )
 
     def post(self, request, role_name=None):
-        if not (is_super_admin(request.user) or has_custom_permission(request.user, "permission.edit")):
+        if not (is_super_admin(request.user) or getattr(request.user, "role", "") == UserRole.ADMIN or has_custom_permission(request.user, "permission.edit")):
             return api_error(
-                message="Super Admin access or 'permission.edit' required.",
+                message="Super Admin or Admin access or 'permission.edit' required.",
                 status_code=status.HTTP_403_FORBIDDEN,
             )
 
@@ -121,6 +127,10 @@ class RoleDefaultPermissionsView(APIView):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Ensure SystemPermission records exist in DB
+        if SystemPermission.objects.count() == 0:
+            seed_default_permissions()
+
         serializer = UserPermissionMatrixSaveSerializer(data=request.data)
         if not serializer.is_valid():
             return api_error(
@@ -134,6 +144,12 @@ class RoleDefaultPermissionsView(APIView):
             p.codename: p
             for p in SystemPermission.objects.filter(codename__in=target_codenames, is_active=True)
         }
+        if len(valid_perms) < len(target_codenames):
+            seed_default_permissions()
+            valid_perms = {
+                p.codename: p
+                for p in SystemPermission.objects.filter(codename__in=target_codenames, is_active=True)
+            }
 
         with transaction.atomic():
             RoleSystemPermission.objects.filter(role=target_role).delete()
@@ -147,6 +163,7 @@ class RoleDefaultPermissionsView(APIView):
             ]
             RoleSystemPermission.objects.bulk_create(new_objs, ignore_conflicts=True)
             cache.delete(f"system_perms:role:{target_role}")
+            cache.clear()
 
             log_admin_activity(
                 request=request,
@@ -180,12 +197,18 @@ class RoleDefaultPermissionsView(APIView):
 class UserPermissionMatrixView(APIView):
     """
     GET: Retrieve user's permission matrix matching Figma table.
-    POST/PUT: Update user's permissions via matrix checkboxes or flat codenames.
+    POST/PUT/PATCH: Update user's permissions via matrix checkboxes or flat codenames.
     """
     permission_classes = [IsAuthenticated]
 
+    def put(self, request, user_id):
+        return self.post(request, user_id=user_id)
+
+    def patch(self, request, user_id):
+        return self.post(request, user_id=user_id)
+
     def get(self, request, user_id):
-        if not (is_super_admin(request.user) or has_custom_permission(request.user, "permission.view")):
+        if not (is_super_admin(request.user) or getattr(request.user, "role", "") == UserRole.ADMIN or has_custom_permission(request.user, "permission.view")):
             return Response({"message": "Permission denied. 'permission.view' required."}, status=status.HTTP_403_FORBIDDEN)
 
         target_user = get_object_or_404(User, pk=user_id)
@@ -218,13 +241,17 @@ class UserPermissionMatrixView(APIView):
         )
 
     def post(self, request, user_id):
-        if not (is_super_admin(request.user) or has_custom_permission(request.user, "permission.edit")):
+        if not (is_super_admin(request.user) or getattr(request.user, "role", "") == UserRole.ADMIN or has_custom_permission(request.user, "permission.edit")):
             return api_error(
-                message="Super Admin access or 'permission.edit' required.",
+                message="Super Admin or Admin access or 'permission.edit' required.",
                 status_code=status.HTTP_403_FORBIDDEN,
             )
 
         target_user = get_object_or_404(User, pk=user_id)
+
+        if SystemPermission.objects.count() == 0:
+            seed_default_permissions()
+
         serializer = UserPermissionMatrixSaveSerializer(data=request.data)
         if not serializer.is_valid():
             return api_error(
@@ -238,6 +265,12 @@ class UserPermissionMatrixView(APIView):
             p.codename: p
             for p in SystemPermission.objects.filter(codename__in=target_codenames, is_active=True)
         }
+        if len(valid_perms) < len(target_codenames):
+            seed_default_permissions()
+            valid_perms = {
+                p.codename: p
+                for p in SystemPermission.objects.filter(codename__in=target_codenames, is_active=True)
+            }
 
         with transaction.atomic():
             UserSystemPermission.objects.filter(user=target_user).delete()

@@ -35,9 +35,12 @@ urlpatterns = [
     #=========================================#
     #          Settings (Figma Unified)       #
     #=========================================#
-    path("auth/settings/profile/", SettingsProfileView.as_view(), name="settings_profile"),
-    path("auth/settings/change-password/", ChangePasswordView.as_view(), name="settings_change_password"),
-    path("auth/settings/contact-otp/", SettingsContactOTPView.as_view(), name="settings_contact_otp"),
+    path("settings/profile/", SettingsProfileView.as_view(), name="settings_profile"),
+    path("settings/change-password/", ChangePasswordView.as_view(), name="settings_change_password"),
+    path("settings/contact-otp/", SettingsContactOTPView.as_view(), name="settings_contact_otp"),
+    path("auth/settings/profile/", SettingsProfileView.as_view(), name="settings_profile_alias"),
+    path("auth/settings/change-password/", ChangePasswordView.as_view(), name="settings_change_password_alias"),
+    path("auth/settings/contact-otp/", SettingsContactOTPView.as_view(), name="settings_contact_otp_alias"),
 
     #=========================================#
     #          JWT Token Refresh              #

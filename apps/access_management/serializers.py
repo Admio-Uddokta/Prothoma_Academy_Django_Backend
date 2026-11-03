@@ -47,6 +47,7 @@ class SystemPermissionSerializer(serializers.ModelSerializer):
 class UserSummarySerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
     avatar = serializers.SerializerMethodField()
+    profile_picture = serializers.SerializerMethodField()
     institution = serializers.SerializerMethodField()
     level = serializers.SerializerMethodField()
     group = serializers.SerializerMethodField()
@@ -66,6 +67,7 @@ class UserSummarySerializer(serializers.ModelSerializer):
             "full_name",
             "role",
             "avatar",
+            "profile_picture",
             "is_active",
             "is_staff",
             "is_superuser",
@@ -107,6 +109,9 @@ class UserSummarySerializer(serializers.ModelSerializer):
         if mp and mp.profile_picture:
             return req.build_absolute_uri(mp.profile_picture.url) if req else mp.profile_picture.url
         return None
+
+    def get_profile_picture(self, obj):
+        return self.get_avatar(obj)
 
     def get_institution(self, obj):
         sp = getattr(obj, "student_profile", None)
@@ -200,7 +205,10 @@ class UserPermissionMatrixResponseSerializer(serializers.Serializer):
 
 class UserPermissionMatrixSaveSerializer(serializers.Serializer):
     """
-    Accepts either a flat list of permission_codenames, or a structured matrix list.
+    Accepts:
+    - permissions / permission_codenames / codenames: list of strings (e.g. ['course.view', 'course.edit'])
+    - matrix: list of row dicts (e.g. [{'resource_slug': 'course', 'view': True, ...}])
+    - raw lists directly: ['course.view', ...] or [{'resource_slug': 'course', ...}]
     """
     permission_codenames = serializers.ListField(
         child=serializers.CharField(max_length=100, trim_whitespace=True),
@@ -213,6 +221,47 @@ class UserPermissionMatrixSaveSerializer(serializers.Serializer):
         allow_empty=True,
     )
 
+    def to_internal_value(self, data):
+        import json
+        if isinstance(data, list):
+            if data and isinstance(data[0], str):
+                data = {"permission_codenames": data}
+            elif data and isinstance(data[0], dict):
+                data = {"matrix": data}
+            else:
+                data = {"permission_codenames": []}
+        elif hasattr(data, "dict"):
+            data = data.dict()
+        elif hasattr(data, "copy"):
+            data = data.copy()
+        elif isinstance(data, dict):
+            data = dict(data)
+
+        if isinstance(data, dict):
+            if "data" in data and isinstance(data["data"], (dict, list)):
+                inner = data["data"]
+                if isinstance(inner, list):
+                    return self.to_internal_value(inner)
+                data = inner
+
+            if "permissions" in data and "permission_codenames" not in data:
+                data["permission_codenames"] = data.get("permissions")
+            elif "codenames" in data and "permission_codenames" not in data:
+                data["permission_codenames"] = data.get("codenames")
+
+            if isinstance(data.get("matrix"), str):
+                try:
+                    data["matrix"] = json.loads(data["matrix"])
+                except Exception:
+                    pass
+            if isinstance(data.get("permission_codenames"), str):
+                try:
+                    data["permission_codenames"] = json.loads(data["permission_codenames"])
+                except Exception:
+                    pass
+
+        return super().to_internal_value(data)
+
     def get_target_codenames(self):
         target_codenames = set()
         if "permission_codenames" in self.validated_data and self.validated_data["permission_codenames"] is not None:
@@ -223,14 +272,22 @@ class UserPermissionMatrixSaveSerializer(serializers.Serializer):
                 r_slug = row.get("resource_slug", "").strip().lower()
                 if not r_slug:
                     continue
-                if row.get("view"):
+                if row.get("view") or row.get("can_view"):
                     target_codenames.add(f"{r_slug}.view")
-                if row.get("edit") or row.get("add"):
+                if row.get("edit") or row.get("add") or row.get("can_edit") or row.get("can_add"):
                     target_codenames.add(f"{r_slug}.edit")
-                if row.get("delete"):
+                if row.get("delete") or row.get("can_delete"):
                     target_codenames.add(f"{r_slug}.delete")
-                if row.get("publish"):
+                if row.get("publish") or row.get("can_publish"):
                     target_codenames.add(f"{r_slug}.publish")
+
+                if "actions" in row and isinstance(row["actions"], list):
+                    for a in row["actions"]:
+                        if isinstance(a, str) and a.strip():
+                            action_name = a.strip().lower()
+                            if action_name == "add":
+                                action_name = "edit"
+                            target_codenames.add(f"{r_slug}.{action_name}")
 
         return target_codenames
 
@@ -300,6 +357,16 @@ class AdminUserManagementSerializer(serializers.ModelSerializer):
             "admin_access",
         )
         read_only_fields = ("date_joined", "is_superuser")
+
+    def to_internal_value(self, data):
+        mutable_data = data.copy() if hasattr(data, "copy") else dict(data)
+        if "avatar" in mutable_data and "profile_picture" not in mutable_data:
+            mutable_data["profile_picture"] = mutable_data["avatar"]
+        if "profile_picture" in mutable_data:
+            val = mutable_data["profile_picture"]
+            if isinstance(val, str) or val is None:
+                mutable_data.pop("profile_picture")
+        return super().to_internal_value(mutable_data)
 
     def validate(self, attrs):
         email = attrs.get("email")
@@ -449,17 +516,6 @@ class AdminOTPLogSerializer(serializers.ModelSerializer):
         return None
 
 
-# Re-exported from apps.operations.serializers for backward compatibility
-from apps.operations.serializers import (
-    AdminPaymentSubmissionSerializer,
-    AdminPaymentReviewActionSerializer,
-    AdminManualEnrollmentSerializer,
-    AdminCreateManualEnrollmentSerializer,
-)
-
-# ==============================================================================
-# Teacher Perspective: Manager Management Serializers (Figma #960:15709 & #960:19720)
-# ==============================================================================
 
 class TeacherManagerMatrixRowSerializer(serializers.Serializer):
     resource = serializers.CharField()

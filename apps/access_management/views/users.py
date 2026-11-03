@@ -55,7 +55,7 @@ class AdminUserManagementListView(APIView):
     def get(self, request):
         queryset = (
             User.objects.all()
-            .select_related("student_profile", "teacher_profile")
+            .select_related("student_profile", "teacher_profile", "manager_profile")
             .prefetch_related("teacher_accesses__teacher__user")
             .order_by("-date_joined")
         )
@@ -128,6 +128,7 @@ class AdminUserManagementListView(APIView):
                 | Q(phone_number__icontains=search)
                 | Q(student_profile__full_name__icontains=search)
                 | Q(teacher_profile__full_name__icontains=search)
+                | Q(manager_profile__full_name__icontains=search)
             )
 
         items, pagination = _paginate(request, queryset, default_limit=15)
@@ -167,8 +168,15 @@ class AdminUserManagementDetailView(APIView):
     permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
 
     def get(self, request, pk):
-        user = get_object_or_404(User, pk=pk)
+        user = get_object_or_404(
+            User.objects.select_related("student_profile", "teacher_profile", "manager_profile")
+            .prefetch_related("teacher_accesses__teacher__user"),
+            pk=pk,
+        )
         return Response({"data": UserSummarySerializer(user, context={"request": request}).data}, status=status.HTTP_200_OK)
+
+    def put(self, request, pk):
+        return self.patch(request, pk)
 
     def patch(self, request, pk):
         if not has_custom_permission(request.user, "user.edit"):

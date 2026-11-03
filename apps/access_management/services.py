@@ -24,6 +24,16 @@ from apps.access_management.common import _paginate
 from apps.authentication.utils.common import api_response
 
 
+def _is_valid_image_file(val):
+    if not val:
+        return False
+    if hasattr(val, "file") or hasattr(val, "chunks"):
+        return True
+    if isinstance(val, str) and not val.startswith("http") and val.strip():
+        return True
+    return False
+
+
 # ==============================================================================
 # USER MANAGEMENT SERVICES
 # ==============================================================================
@@ -46,7 +56,12 @@ def create_managed_user(validated_data, files=None, request=None):
     elif validated_data.get("account_verified") is not None:
         is_verified = bool(validated_data.get("account_verified"))
 
-    profile_pic = files.get("profile_picture") or validated_data.get("profile_picture")
+    profile_pic = (
+        files.get("profile_picture")
+        or files.get("avatar")
+        or validated_data.get("profile_picture")
+        or validated_data.get("avatar")
+    )
 
     with transaction.atomic():
         user = User.objects.create_user(
@@ -79,7 +94,7 @@ def create_managed_user(validated_data, files=None, request=None):
                 "bio": validated_data.get("bio", ""),
                 "quote": validated_data.get("quote", ""),
             }
-            if profile_pic:
+            if _is_valid_image_file(profile_pic):
                 tp_defaults["profile_picture"] = profile_pic
 
             TeacherProfile.objects.update_or_create(
@@ -94,7 +109,7 @@ def create_managed_user(validated_data, files=None, request=None):
                 "student_level": validated_data.get("class_level", ""),
                 "student_group": validated_data.get("group", ""),
             }
-            if profile_pic:
+            if _is_valid_image_file(profile_pic):
                 sp_defaults["profile_picture"] = profile_pic
 
             StudentProfile.objects.update_or_create(
@@ -102,20 +117,33 @@ def create_managed_user(validated_data, files=None, request=None):
                 defaults=sp_defaults,
             )
 
-        elif role == UserRole.MANAGER:
-            assigned_teacher_id = validated_data.get("assigned_teacher_id")
-            if assigned_teacher_id:
-                teacher = (
-                    TeacherProfile.objects.filter(pk=assigned_teacher_id).first()
-                    or TeacherProfile.objects.filter(user_id=assigned_teacher_id).first()
-                )
-                if teacher:
-                    TeacherAccess.objects.filter(grantee=user).delete()
-                    TeacherAccess.objects.create(
-                        grantee=user,
-                        teacher=teacher,
-                        granted_by=request.user if request else None,
+        elif role in (UserRole.MANAGER, UserRole.ADMIN, UserRole.SUPER_ADMIN, "manager", "admin", "super_admin"):
+            mp_defaults = {
+                "full_name": validated_data.get("full_name") or user.full_name or "",
+                "phone_number": user.phone_number or "",
+            }
+            if _is_valid_image_file(profile_pic):
+                mp_defaults["profile_picture"] = profile_pic
+
+            ManagerProfile.objects.update_or_create(
+                user=user,
+                defaults=mp_defaults,
+            )
+
+            if role in (UserRole.MANAGER, "manager"):
+                assigned_teacher_id = validated_data.get("assigned_teacher_id")
+                if assigned_teacher_id:
+                    teacher = (
+                        TeacherProfile.objects.filter(pk=assigned_teacher_id).first()
+                        or TeacherProfile.objects.filter(user_id=assigned_teacher_id).first()
                     )
+                    if teacher:
+                        TeacherAccess.objects.filter(grantee=user).delete()
+                        TeacherAccess.objects.create(
+                            grantee=user,
+                            teacher=teacher,
+                            granted_by=request.user if request else None,
+                        )
 
         if request:
             log_admin_activity(
@@ -128,7 +156,7 @@ def create_managed_user(validated_data, files=None, request=None):
 
     fresh_user = (
         User.objects.filter(pk=user.pk)
-        .select_related("student_profile", "teacher_profile")
+        .select_related("student_profile", "teacher_profile", "manager_profile")
         .prefetch_related("teacher_accesses__teacher__user")
         .first()
         or user
@@ -171,7 +199,12 @@ def update_managed_user(user, data, files=None, request=None):
 
         user.save()
 
-        profile_pic = files.get("profile_picture") or data.get("profile_picture")
+        profile_pic = (
+            files.get("profile_picture")
+            or files.get("avatar")
+            or data.get("profile_picture")
+            or data.get("avatar")
+        )
 
         # Update Student Profile
         if user.role == UserRole.STUDENT:
@@ -191,7 +224,7 @@ def update_managed_user(user, data, files=None, request=None):
             elif "student_group" in data:
                 sp_defaults["student_group"] = data["student_group"]
 
-            if profile_pic:
+            if _is_valid_image_file(profile_pic):
                 sp_defaults["profile_picture"] = profile_pic
             if "full_name" in data:
                 sp_defaults["full_name"] = data["full_name"]
@@ -230,7 +263,7 @@ def update_managed_user(user, data, files=None, request=None):
             if "quote" in data:
                 tp_defaults["quote"] = data["quote"]
 
-            if profile_pic:
+            if _is_valid_image_file(profile_pic):
                 tp_defaults["profile_picture"] = profile_pic
             if "full_name" in data:
                 tp_defaults["full_name"] = data["full_name"]
@@ -238,22 +271,41 @@ def update_managed_user(user, data, files=None, request=None):
             if tp_defaults:
                 TeacherProfile.objects.update_or_create(user=user, defaults=tp_defaults)
 
-        # Update Manager Assignment (Add or Remove)
-        elif user.role == UserRole.MANAGER:
-            if "assigned_teacher_id" in data:
-                assigned_id = data.get("assigned_teacher_id")
-                TeacherAccess.objects.filter(grantee=user).delete()
-                if assigned_id:
-                    teacher = (
-                        TeacherProfile.objects.filter(pk=assigned_id).first()
-                        or TeacherProfile.objects.filter(user_id=assigned_id).first()
-                    )
-                    if teacher and request:
-                        TeacherAccess.objects.create(
-                            grantee=user,
-                            teacher=teacher,
-                            granted_by=request.user,
+        # Update Manager, Admin, Super Admin Profile
+        elif user.role in (UserRole.MANAGER, UserRole.ADMIN, UserRole.SUPER_ADMIN, "manager", "admin", "super_admin"):
+            mp_defaults = {}
+            if "full_name" in data:
+                mp_defaults["full_name"] = data["full_name"]
+            elif user.full_name:
+                mp_defaults["full_name"] = user.full_name
+
+            if "phone_number" in data:
+                mp_defaults["phone_number"] = data["phone_number"]
+            elif user.phone_number:
+                mp_defaults["phone_number"] = user.phone_number
+
+            if _is_valid_image_file(profile_pic):
+                mp_defaults["profile_picture"] = profile_pic
+
+            if mp_defaults:
+                ManagerProfile.objects.update_or_create(user=user, defaults=mp_defaults)
+
+            # Update Manager Assignment (Add or Remove)
+            if user.role in (UserRole.MANAGER, "manager"):
+                if "assigned_teacher_id" in data:
+                    assigned_id = data.get("assigned_teacher_id")
+                    TeacherAccess.objects.filter(grantee=user).delete()
+                    if assigned_id:
+                        teacher = (
+                            TeacherProfile.objects.filter(pk=assigned_id).first()
+                            or TeacherProfile.objects.filter(user_id=assigned_id).first()
                         )
+                        if teacher and request:
+                            TeacherAccess.objects.create(
+                                grantee=user,
+                                teacher=teacher,
+                                granted_by=request.user,
+                            )
 
         if request:
             log_admin_activity(
@@ -266,7 +318,7 @@ def update_managed_user(user, data, files=None, request=None):
 
     fresh_user = (
         User.objects.filter(pk=user.pk)
-        .select_related("student_profile", "teacher_profile")
+        .select_related("student_profile", "teacher_profile", "manager_profile")
         .prefetch_related("teacher_accesses__teacher__user")
         .first()
         or user

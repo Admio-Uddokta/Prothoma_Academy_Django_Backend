@@ -1,4 +1,5 @@
 from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 
 from apps.authentication.models import User, UserRole
@@ -633,6 +634,97 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(tp.teacher_experience_years, 7)
         self.assertEqual(tp.bio, "Updated Teacher Bio")
 
+    def test_admin_create_and_update_manager_admin_superadmin_full_name_and_picture(self):
+        from apps.access_management.models import ManagerProfile
+
+        self.client.force_authenticate(self.super_admin)
+        gif_bytes = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+
+        # 1. Create Manager with full_name & profile_picture
+        mgr_pic = SimpleUploadedFile("mgr_avatar.gif", gif_bytes, content_type="image/gif")
+        mgr_payload = {
+            "email": "manager_full_test@example.com",
+            "phone_number": "01788880001",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+            "full_name": "Prothoma Manager User",
+            "role": "manager",
+            "profile_picture": mgr_pic,
+        }
+        res_mgr = self.client.post("/api/administrator/users/", mgr_payload, format="multipart")
+        self.assertEqual(res_mgr.status_code, 201)
+        mgr_data = res_mgr.data["data"]
+        self.assertEqual(mgr_data["full_name"], "Prothoma Manager User")
+        self.assertIsNotNone(mgr_data.get("profile_picture"))
+        self.assertIn("profile_pictures", mgr_data["profile_picture"])
+        mgr_id = mgr_data["id"]
+
+        # Check DB persistence
+        mgr_user = User.objects.get(pk=mgr_id)
+        self.assertEqual(mgr_user.full_name, "Prothoma Manager User")
+        self.assertEqual(mgr_user.get_full_name(), "Prothoma Manager User")
+        mp = ManagerProfile.objects.filter(user=mgr_user).first()
+        self.assertIsNotNone(mp)
+        self.assertEqual(mp.full_name, "Prothoma Manager User")
+        self.assertTrue(bool(mp.profile_picture))
+
+        # 2. PATCH Manager full_name & new profile_picture
+        mgr_pic_updated = SimpleUploadedFile("mgr_updated.gif", gif_bytes, content_type="image/gif")
+        patch_res = self.client.patch(
+            f"/api/administrator/users/{mgr_id}/",
+            {
+                "full_name": "Updated Manager Prothoma",
+                "profile_picture": mgr_pic_updated,
+            },
+            format="multipart",
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.data["data"]["full_name"], "Updated Manager Prothoma")
+        self.assertIn("profile_pictures", patch_res.data["data"]["profile_picture"])
+
+        mgr_user.refresh_from_db()
+        self.assertEqual(mgr_user.full_name, "Updated Manager Prothoma")
+
+        # 3. PUT Manager full_name
+        put_res = self.client.put(
+            f"/api/administrator/users/{mgr_id}/",
+            {"full_name": "Manager Full Name Via PUT"},
+            format="json",
+        )
+        self.assertEqual(put_res.status_code, 200)
+        self.assertEqual(put_res.data["data"]["full_name"], "Manager Full Name Via PUT")
+
+        # 4. Create Admin with full_name & profile_picture
+        admin_pic = SimpleUploadedFile("admin_avatar.gif", gif_bytes, content_type="image/gif")
+        admin_payload = {
+            "email": "admin_full_test@example.com",
+            "phone_number": "01788880002",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
+            "full_name": "Prothoma Admin User",
+            "role": "admin",
+            "profile_picture": admin_pic,
+        }
+        res_admin = self.client.post("/api/administrator/users/", admin_payload, format="multipart")
+        self.assertEqual(res_admin.status_code, 201)
+        admin_data = res_admin.data["data"]
+        self.assertEqual(admin_data["full_name"], "Prothoma Admin User")
+        self.assertIsNotNone(admin_data.get("profile_picture"))
+        admin_id = admin_data["id"]
+
+        admin_user = User.objects.get(pk=admin_id)
+        self.assertEqual(admin_user.full_name, "Prothoma Admin User")
+        admin_mp = ManagerProfile.objects.filter(user=admin_user).first()
+        self.assertIsNotNone(admin_mp)
+        self.assertEqual(admin_mp.full_name, "Prothoma Admin User")
+        self.assertTrue(bool(admin_mp.profile_picture))
+
+        # 5. GET User detail by ID returns full_name and profile_picture
+        get_res = self.client.get(f"/api/administrator/users/{admin_id}/")
+        self.assertEqual(get_res.status_code, 200)
+        self.assertEqual(get_res.data["data"]["full_name"], "Prothoma Admin User")
+        self.assertIsNotNone(get_res.data["data"]["profile_picture"])
+
     def test_role_default_permissions_save_and_dynamic_matrix(self):
         from apps.access_management.models import RoleSystemPermission
 
@@ -679,6 +771,41 @@ class CustomPermissionSystemTests(TestCase):
         self.assertTrue(t_course["publish"])
         self.assertTrue(t_course["edit"])
         self.assertFalse(t_course["delete"])
+
+        # 4. PUT with {"permissions": ["course.view", "course.edit"]}
+        put_resp = self.client.put(
+            "/api/administrator/roles/teacher/",
+            {"permissions": ["course.view", "course.edit"]},
+            format="json",
+        )
+        self.assertEqual(put_resp.status_code, 200)
+        self.assertEqual(put_resp.data["data"]["total_assigned"], 2)
+
+        # 5. PATCH with raw list
+        patch_resp = self.client.patch(
+            "/api/administrator/roles/teacher/",
+            ["course.view"],
+            format="json",
+        )
+        self.assertEqual(patch_resp.status_code, 200)
+        self.assertEqual(patch_resp.data["data"]["total_assigned"], 1)
+
+        # 6. Admin user can update permissions
+        admin_user = User.objects.create_user(
+            email="admin_role_updater@example.com",
+            password="AdminPassword123!",
+            role=UserRole.ADMIN,
+            is_staff=True,
+            is_active=True,
+        )
+        self.client.force_authenticate(admin_user)
+        admin_put_resp = self.client.put(
+            "/api/administrator/roles/teacher/",
+            {"permissions": ["course.view", "course.edit"]},
+            format="json",
+        )
+        self.assertEqual(admin_put_resp.status_code, 200)
+        self.assertEqual(admin_put_resp.data["data"]["total_assigned"], 2)
 
     def test_user_permission_matrix_with_publish_action(self):
         self.client.force_authenticate(self.super_admin)
