@@ -68,9 +68,13 @@ class AdminDeviceSessionListView(APIView):
             elif is_active.lower() in ["false", "0"]:
                 queryset = queryset.filter(is_active=False)
 
+        session_id = request.query_params.get("id") or request.query_params.get("session_id")
+        if session_id and str(session_id).isdigit():
+            queryset = queryset.filter(id=int(session_id))
+
         user_id = request.query_params.get("user_id")
-        if user_id:
-            queryset = queryset.filter(user_id=user_id)
+        if user_id and str(user_id).isdigit():
+            queryset = queryset.filter(user_id=int(user_id))
 
         items, pagination = _paginate(request, queryset, default_limit=15)
         return api_response(

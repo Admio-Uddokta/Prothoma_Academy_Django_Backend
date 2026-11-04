@@ -53,15 +53,26 @@ class TeacherManagerListCreateView(APIView):
             .distinct()
         )
 
+        manager_id = (
+            request.query_params.get("id")
+            or request.query_params.get("manager_id")
+            or request.query_params.get("user_id")
+        )
+        if manager_id and str(manager_id).isdigit():
+            queryset = queryset.filter(id=int(manager_id))
+
         search = request.query_params.get("search")
         if search:
             search = search.strip()
-            queryset = queryset.filter(
+            search_q = (
                 Q(email__icontains=search)
                 | Q(phone_number__icontains=search)
                 | Q(manager_profile__full_name__icontains=search)
                 | Q(_initial_full_name__icontains=search)
             )
+            if search.isdigit():
+                search_q |= Q(id=int(search))
+            queryset = queryset.filter(search_q)
 
         status_filter = request.query_params.get("status")
         if status_filter:

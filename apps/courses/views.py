@@ -64,12 +64,23 @@ class StudentCourseListView(APIView):
             .order_by("name")
         )
         # for filter gets params
+        course_id = request.query_params.get("id") or request.query_params.get("course_id")
+        if course_id and str(course_id).isdigit():
+            courses = courses.filter(id=int(course_id))
+
         category_id = request.query_params.get("category_id")
         subcategory_id = request.query_params.get("subcategory_id")
         if category_id:
             courses = courses.filter(subcategory__category_id=category_id)
         if subcategory_id:
             courses = courses.filter(subcategory_id=subcategory_id)
+
+        search = (request.query_params.get("search") or request.query_params.get("q") or "").strip()
+        if search:
+            search_q = Q(name__icontains=search) | Q(description__icontains=search)
+            if search.isdigit():
+                search_q |= Q(id=int(search))
+            courses = courses.filter(search_q)
 
         enrolled_ids = get_owned_course_ids(request.user)
         courses_data = CourseListSerializer(
@@ -780,12 +791,19 @@ class CategoryListCreateView(APIView):
             "subcategories"
         ).all()
 
+        cat_id = request.query_params.get("id") or request.query_params.get("category_id")
+        if cat_id and str(cat_id).isdigit():
+            categories = categories.filter(id=int(cat_id))
+
         if search_query:
-            categories = categories.filter(
+            filter_q = (
                 Q(name__icontains=search_query) |
                 Q(description__icontains=search_query) |
                 Q(subcategories__name__icontains=search_query)
-            ).distinct()
+            )
+            if search_query.isdigit():
+                filter_q |= Q(id=int(search_query))
+            categories = categories.filter(filter_q).distinct()
 
         serializer = CategorySubcategorySerializer(
             categories,
@@ -925,15 +943,22 @@ class SubcategoryListCreateView(APIView):
 
         subcategories = Subcategory.objects.select_related("category").prefetch_related("courses").all()
 
+        subcat_id = request.query_params.get("id") or request.query_params.get("subcategory_id")
+        if subcat_id and str(subcat_id).isdigit():
+            subcategories = subcategories.filter(id=int(subcat_id))
+
         if category_id:
             subcategories = subcategories.filter(category_id=category_id)
 
         if search_query:
-            subcategories = subcategories.filter(
+            filter_q = (
                 Q(name__icontains=search_query) |
                 Q(description__icontains=search_query) |
                 Q(category__name__icontains=search_query)
             )
+            if search_query.isdigit():
+                filter_q |= Q(id=int(search_query)) | Q(category_id=int(search_query))
+            subcategories = subcategories.filter(filter_q)
 
         serializer = SubcategoryItemSerializer(
             subcategories,

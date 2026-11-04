@@ -27,21 +27,23 @@ app_name = "access_management"
 
 urlpatterns = [
     # 1. Roles & Permissions (Matrix)
-    path("permissions/", SystemPermissionListView.as_view(), name="system_permissions_list"),
-    path("roles/", RoleDefaultPermissionsView.as_view(), name="role_default_permissions_list"),
-    path("roles/<str:role_name>/", RoleDefaultPermissionsView.as_view(), name="role_default_permissions_detail"),
-    path("users/<int:user_id>/permission-matrix/", UserPermissionMatrixView.as_view(), name="user_permission_matrix"),
+    path("administrator/permissions/", SystemPermissionListView.as_view(), name="system_permissions_list"),
+    path("administrator/roles/", RoleDefaultPermissionsView.as_view(), name="role_default_permissions_list"),
+    path("administrator/roles/<str:role_name>/", RoleDefaultPermissionsView.as_view(), name="role_default_permissions_detail"),
+    path("administrator/users/<int:user_id>/permission-matrix/", UserPermissionMatrixView.as_view(), name="user_permission_matrix"),
 
 
     # 3. User Management
-    path("users/", AdminUserManagementListView.as_view(), name="admin_users_list_create"),
-    path("users/stats/", AdminUserStatsView.as_view(), name="admin_users_stats"),
-    path("users/institution-list/", AdminInstitutionListView.as_view(), name="admin_institution_list"),
-    path("users/level-list/", AdminLevelListView.as_view(), name="admin_level_list"),
-    path("users/group-list/", AdminGroupListView.as_view(), name="admin_group_list"),
-    path("users/teachers-search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search"),
-    path("teachers/search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search_alias"),
-    path("users/<int:pk>/", AdminUserManagementDetailView.as_view(), name="admin_user_detail_update_delete"),
+    path("administrator/users/", AdminUserManagementListView.as_view(), name="admin_users_list_create"),
+    path("administrator/users/stats/", AdminUserStatsView.as_view(), name="admin_users_stats"),
+    path("administrator/users/institution-list/", AdminInstitutionListView.as_view(), name="admin_institution_list"),
+    path("administrator/users/level-list/", AdminLevelListView.as_view(), name="admin_level_list"),
+    path("administrator/users/group-list/", AdminGroupListView.as_view(), name="admin_group_list"),
+    path("administrator/users/teachers-search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search"),
+    path("users/teachers-search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search_alias"),
+    path("administrator/teachers/search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search_alias2"),
+    path("teachers/search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search_alias3"),
+    path("administrator/users/<int:pk>/", AdminUserManagementDetailView.as_view(), name="admin_user_detail_update_delete"),
 
     # 3.1. Teacher Perspective: Manager Management (Figma #960:15709 & #960:19720)
     path("access-management/teacher-managers/", TeacherManagerListCreateView.as_view(), name="teacher_managers_list_create"),
@@ -61,5 +63,5 @@ urlpatterns = [
     path("enrollments/", AdminManualEnrollmentListView.as_view(), name="admin_enrollments"),
 
     # 7. Sidebar Navigation Menu
-    path("navigation/", AdminNavigationMenuView.as_view(), name="admin_navigation_menu"),
+    path("administrator/navigation/", AdminNavigationMenuView.as_view(), name="admin_navigation_menu_admin"),
 ]

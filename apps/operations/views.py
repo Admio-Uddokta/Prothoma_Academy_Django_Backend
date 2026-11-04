@@ -102,11 +102,19 @@ class AdminPaymentApprovalListView(APIView):
         if date_to:
             queryset = queryset.filter(submitted_at__date__lte=date_to)
 
-        # Search: Name, Email, Phone number, Transaction ID, Sender phone
+        payment_id = request.query_params.get("id") or request.query_params.get("payment_id")
+        if payment_id and str(payment_id).isdigit():
+            queryset = queryset.filter(id=int(payment_id))
+
+        user_id = request.query_params.get("user_id")
+        if user_id and str(user_id).isdigit():
+            queryset = queryset.filter(user_id=int(user_id))
+
+        # Search: Name, Email, Phone number, Transaction ID, Sender phone, ID
         search_query = request.query_params.get("search") or request.query_params.get("q")
         if search_query:
             q_clean = search_query.strip()
-            queryset = queryset.filter(
+            search_q = (
                 Q(user__email__icontains=q_clean)
                 | Q(user__phone_number__icontains=q_clean)
                 | Q(user__student_profile__full_name__icontains=q_clean)
@@ -114,6 +122,10 @@ class AdminPaymentApprovalListView(APIView):
                 | Q(transaction_id__icontains=q_clean)
                 | Q(bkash_phone_number__icontains=q_clean)
             )
+            if q_clean.isdigit():
+                q_id = int(q_clean)
+                search_q |= Q(id=q_id) | Q(user_id=q_id)
+            queryset = queryset.filter(search_q)
 
         items, pagination = _paginate(request, queryset, default_limit=15)
         return api_response(
@@ -376,17 +388,28 @@ class AdminManualEnrollmentListView(APIView):
                 except Exception:
                     pass
 
+        enrollment_id = request.query_params.get("id") or request.query_params.get("enrollment_id")
+        if enrollment_id and str(enrollment_id).isdigit():
+            queryset = queryset.filter(id=int(enrollment_id))
+
+        user_id = request.query_params.get("user_id")
+        if user_id and str(user_id).isdigit():
+            queryset = queryset.filter(user_id=int(user_id))
+
         # Search: Student ID, Student name, email, phone number, or course name
         search_query = request.query_params.get("search") or request.query_params.get("q")
         if search_query:
             q_clean = search_query.strip()
-            queryset = queryset.filter(
+            search_q = (
                 Q(user__email__icontains=q_clean)
                 | Q(user__phone_number__icontains=q_clean)
                 | Q(user__student_profile__full_name__icontains=q_clean)
                 | Q(course__name__icontains=q_clean)
-                | Q(user__id__icontains=q_clean)
             )
+            if q_clean.isdigit():
+                q_id = int(q_clean)
+                search_q |= Q(id=q_id) | Q(user_id=q_id) | Q(course_id=q_id)
+            queryset = queryset.filter(search_q)
 
         items, pagination = _paginate(request, queryset, default_limit=15)
         return api_response(
@@ -688,19 +711,33 @@ class AdminApprovalListView(APIView):
         if date_to:
             queryset = queryset.filter(submitted_at__date__lte=date_to)
 
-        # 6. Global Search (by name, email, phone, title)
+        review_id = (
+            request.query_params.get("id")
+            or request.query_params.get("approval_id")
+            or request.query_params.get("review_id")
+        )
+        if review_id and str(review_id).isdigit():
+            queryset = queryset.filter(id=int(review_id))
+
+        # 6. Global Search (by name, email, phone, title, ID)
         search = request.query_params.get("search")
         if search:
             search = search.strip()
-            queryset = queryset.filter(
+            search_q = (
                 Q(title__icontains=search)
                 | Q(subtitle__icontains=search)
                 | Q(course_name__icontains=search)
                 | Q(category_name__icontains=search)
                 | Q(submitted_by__email__icontains=search)
                 | Q(submitted_by__phone_number__icontains=search)
+                | Q(submitted_by__student_profile__full_name__icontains=search)
+                | Q(submitted_by__teacher_profile__full_name__icontains=search)
                 | Q(reviewer__email__icontains=search)
             )
+            if search.isdigit():
+                s_id = int(search)
+                search_q |= Q(id=s_id) | Q(submitted_by_id=s_id) | Q(reviewer_id=s_id)
+            queryset = queryset.filter(search_q)
 
         items, pagination = _paginate(request, queryset, default_limit=15)
         serializer = ApprovalRequestListSerializer(items, many=True, context={"request": request})

@@ -6,7 +6,7 @@ Matches the frontend NAV_GROUPS structure (groupTitle, items: name, path, icon, 
 """
 
 from apps.access_management.permissions import has_custom_permission
-
+from apps.payments.models import CourseEnrollment, EnrollmentStatus, PaymentSubmission, PaymentSubmissionStatus
 
 NAV_GROUPS_CONFIG = [
     {
@@ -51,6 +51,13 @@ NAV_GROUPS_CONFIG = [
                 "icon": "Users",
                 "permission": "user.view",
                 "badge_key": "teachers",
+            },
+            {
+                "name": "Course Insights",
+                "path": "/course-insights",
+                "icon": "BookOpen",
+                "permission": "course.view",
+                "badge_key": None,
             },
         ],
     },
@@ -230,53 +237,52 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
     except Exception:
         pass
 
-    try:
-        from apps.reviews.models import Review
-        rev_count = Review.objects.count()
-        if rev_count > 0:
-            badges["reviews"] = str(rev_count)
-    except Exception:
-        pass
+    # try:
+    #     from apps.reviews.models import Review
+    #     rev_count = Review.objects.count()
+    #     if rev_count > 0:
+    #         badges["reviews"] = str(rev_count)
+    # except Exception:
+    #     pass
+
+    # try:
+    #     from apps.authentication.models import User, UserRole
+    #     user_count = User.objects.filter(is_active=True).count()
+    #     if user_count > 0:
+    #         badges["users"] = str(user_count)
+
+    #     student_count = User.objects.filter(role=UserRole.STUDENT, is_active=True).count()
+    #     if student_count > 0:
+    #         badges["students"] = str(student_count)
+
+    #     teacher_count = User.objects.filter(role=UserRole.TEACHER, is_active=True).count()
+    #     if teacher_count > 0:
+    #         badges["teachers"] = str(teacher_count)
+    # except Exception:
+    #     pass
+
+    # try:
+    #     from apps.student_dashboard.models import StudentDeviceSession
+    #     from django.utils import timezone
+    #     session_count = StudentDeviceSession.objects.filter(expires_at__gt=timezone.now()).count()
+    #     if session_count > 0:
+    #         badges["sessions"] = str(session_count)
+    # except Exception:
+    #     pass
+
+    # try:
+    #     from apps.authentication.models import OTP
+    #     from django.utils import timezone
+    #     otp_count = OTP.objects.filter(is_used=False, expires_at__gt=timezone.now()).count()
+    #     if otp_count > 0:
+    #         badges["otps"] = str(otp_count)
+    # except Exception:
+    #     pass
 
     try:
-        from apps.authentication.models import User, UserRole
-        user_count = User.objects.filter(is_active=True).count()
-        if user_count > 0:
-            badges["users"] = str(user_count)
-
-        student_count = User.objects.filter(role=UserRole.STUDENT, is_active=True).count()
-        if student_count > 0:
-            badges["students"] = str(student_count)
-
-        teacher_count = User.objects.filter(role=UserRole.TEACHER, is_active=True).count()
-        if teacher_count > 0:
-            badges["teachers"] = str(teacher_count)
-    except Exception:
-        pass
-
-    try:
-        from apps.student_dashboard.models import StudentDeviceSession
-        from django.utils import timezone
-        session_count = StudentDeviceSession.objects.filter(expires_at__gt=timezone.now()).count()
-        if session_count > 0:
-            badges["sessions"] = str(session_count)
-    except Exception:
-        pass
-
-    try:
-        from apps.authentication.models import OTP
-        from django.utils import timezone
-        otp_count = OTP.objects.filter(is_used=False, expires_at__gt=timezone.now()).count()
-        if otp_count > 0:
-            badges["otps"] = str(otp_count)
-    except Exception:
-        pass
-
-    try:
-        from apps.payments.models import CourseEnrollment, EnrollmentStatus, PaymentSubmission, PaymentSubmissionStatus
-        enroll_count = CourseEnrollment.objects.filter(status=EnrollmentStatus.ACTIVE).count()
-        if enroll_count > 0:
-            badges["enrollments"] = str(enroll_count)
+        # enroll_count = CourseEnrollment.objects.filter(status=EnrollmentStatus.ACTIVE).count()
+        # if enroll_count > 0:
+        #     badges["enrollments"] = str(enroll_count)
 
         pending_approvals = PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.SUBMITTED).count()
         if pending_approvals > 0:

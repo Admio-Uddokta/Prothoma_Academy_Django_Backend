@@ -116,10 +116,17 @@ class AdminNotificationListView(APIView):
             if parsed:
                 qs = qs.filter(created_at__date=parsed)
 
+        notif_id = request.query_params.get("id") or request.query_params.get("notification_id")
+        if notif_id and str(notif_id).isdigit():
+            qs = qs.filter(id=int(notif_id))
+
         # Filter by Search term
         search = (request.query_params.get("search") or "").strip()
         if search:
-            qs = qs.filter(Q(title__icontains=search) | Q(message__icontains=search))
+            search_q = Q(title__icontains=search) | Q(message__icontains=search)
+            if search.isdigit():
+                search_q |= Q(id=int(search))
+            qs = qs.filter(search_q)
 
         # Filter by Tab
         tab = (request.query_params.get("tab") or "all").strip().lower()
@@ -197,9 +204,17 @@ class AnnouncementListCreateView(APIView):
         if category:
             qs = qs.filter(category=category)
 
+        announcement_id = request.query_params.get("id") or request.query_params.get("announcement_id")
+        if announcement_id and str(announcement_id).isdigit():
+            qs = qs.filter(id=int(announcement_id))
+
         search = request.query_params.get("search")
         if search:
-            qs = qs.filter(Q(title__icontains=search) | Q(description__icontains=search))
+            search = search.strip()
+            search_q = Q(title__icontains=search) | Q(description__icontains=search)
+            if search.isdigit():
+                search_q |= Q(id=int(search))
+            qs = qs.filter(search_q)
 
         items, pagination = _paginate(request, qs, default_limit=15)
         return api_response(

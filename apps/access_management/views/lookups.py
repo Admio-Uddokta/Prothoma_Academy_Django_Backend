@@ -75,13 +75,26 @@ class AdminTeacherSearchListView(APIView):
 
         queryset = TeacherProfile.objects.select_related("user").filter(user__role=UserRole.TEACHER)
 
+        teacher_id = (
+            request.query_params.get("id")
+            or request.query_params.get("teacher_id")
+            or request.query_params.get("user_id")
+        )
+        if teacher_id and str(teacher_id).isdigit():
+            t_id = int(teacher_id)
+            queryset = queryset.filter(Q(id=t_id) | Q(user_id=t_id))
+
         if search:
-            queryset = queryset.filter(
+            search_q = (
                 Q(full_name__icontains=search)
                 | Q(user__email__icontains=search)
                 | Q(user__phone_number__icontains=search)
                 | Q(teacher_institution__icontains=search)
             )
+            if search.isdigit():
+                s_id = int(search)
+                search_q |= Q(id=s_id) | Q(user_id=s_id)
+            queryset = queryset.filter(search_q)
 
         queryset = queryset.order_by("full_name")[:limit]
 

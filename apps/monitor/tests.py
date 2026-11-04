@@ -146,6 +146,24 @@ class MonitorEndpointsTestCase(TestCase):
         self.assertEqual(response_title.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response_title.data["data"]), 1)
 
+        # Search by log ID in search query
+        response_log_id = self.client.get(f"/api/monitor/activity-logs/?search={self.log_payment.id}")
+        self.assertEqual(response_log_id.status_code, status.HTTP_200_OK)
+        matched_ids = [row["id"] for row in response_log_id.data["data"]]
+        self.assertIn(self.log_payment.id, matched_ids)
+
+        # Search by actor / user ID in actor_id query param
+        response_actor = self.client.get(f"/api/monitor/activity-logs/?actor_id={self.teacher_user.id}")
+        self.assertEqual(response_actor.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response_actor.data["data"]), 1)
+        self.assertEqual(response_actor.data["data"][0]["id"], self.log_teacher.id)
+
+        # Search by specific log id query param
+        response_by_id = self.client.get(f"/api/monitor/activity-logs/?id={self.log_enroll.id}")
+        self.assertEqual(response_by_id.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response_by_id.data["data"]), 1)
+        self.assertEqual(response_by_id.data["data"][0]["id"], self.log_enroll.id)
+
     def test_activity_stats_endpoint(self):
         response = self.client.get("/api/monitor/activity-logs/stats/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)

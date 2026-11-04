@@ -60,15 +60,19 @@ class ActivityLogListView(APIView):
         if action:
             logs = logs.filter(action__icontains=action)
 
-        actor_id = request.query_params.get("actor_id")
-        if actor_id:
-            logs = logs.filter(actor_id=actor_id)
+        actor_id = request.query_params.get("actor_id") or request.query_params.get("user_id")
+        if actor_id and str(actor_id).isdigit():
+            logs = logs.filter(actor_id=int(actor_id))
 
-        # 5. Global Search (Figma: 'Search by name, email or phone')
+        log_id = request.query_params.get("id") or request.query_params.get("log_id")
+        if log_id and str(log_id).isdigit():
+            logs = logs.filter(id=int(log_id))
+
+        # 5. Global Search (Figma: 'Search by name, email or phone' + ID support)
         search = request.query_params.get("search")
         if search:
             search = search.strip()
-            logs = logs.filter(
+            search_query = (
                 Q(title__icontains=search)
                 | Q(subtitle__icontains=search)
                 | Q(description__icontains=search)
@@ -77,7 +81,15 @@ class ActivityLogListView(APIView):
                 | Q(actor__email__icontains=search)
                 | Q(actor__phone_number__icontains=search)
                 | Q(actor_role__icontains=search)
+                | Q(actor__student_profile__full_name__icontains=search)
+                | Q(actor__teacher_profile__full_name__icontains=search)
+                | Q(actor__manager_profile__full_name__icontains=search)
             )
+            if search.isdigit():
+                search_id = int(search)
+                search_query |= Q(id=search_id) | Q(actor_id=search_id)
+
+            logs = logs.filter(search_query)
 
         items, pagination = _paginate(request, logs, default_limit=15)
         serializer = ActivityLogSerializer(items, many=True, context={"request": request})

@@ -120,16 +120,23 @@ class AdminUserManagementListView(APIView):
                 except Exception:
                     pass
 
+        user_id = request.query_params.get("id") or request.query_params.get("user_id")
+        if user_id and str(user_id).isdigit():
+            queryset = queryset.filter(id=int(user_id))
+
         search = request.query_params.get("search")
         if search:
             search = search.strip()
-            queryset = queryset.filter(
+            search_q = (
                 Q(email__icontains=search)
                 | Q(phone_number__icontains=search)
                 | Q(student_profile__full_name__icontains=search)
                 | Q(teacher_profile__full_name__icontains=search)
                 | Q(manager_profile__full_name__icontains=search)
             )
+            if search.isdigit():
+                search_q |= Q(id=int(search))
+            queryset = queryset.filter(search_q)
 
         items, pagination = _paginate(request, queryset, default_limit=15)
         data = UserSummarySerializer(items, many=True, context={"request": request}).data

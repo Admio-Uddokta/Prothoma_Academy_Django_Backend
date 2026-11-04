@@ -154,13 +154,23 @@ class AdminUserListView(APIView):
 
         queryset = User.objects.all()
 
+        user_id = request.query_params.get("id") or request.query_params.get("user_id")
+        if user_id and str(user_id).isdigit():
+            queryset = queryset.filter(id=int(user_id))
+
         search = request.query_params.get("search")
         if search:
-            queryset = queryset.filter(
+            search = search.strip()
+            search_q = (
                 Q(email__icontains=search)
-                | Q(full_name__icontains=search)
                 | Q(phone_number__icontains=search)
+                | Q(student_profile__full_name__icontains=search)
+                | Q(teacher_profile__full_name__icontains=search)
+                | Q(manager_profile__full_name__icontains=search)
             )
+            if search.isdigit():
+                search_q |= Q(id=int(search))
+            queryset = queryset.filter(search_q)
 
         role = request.query_params.get("role")
         if role:
@@ -413,15 +423,28 @@ class AdminDeviceSessionListView(APIView):
 
         queryset = StudentDeviceSession.objects.select_related("user").all()
 
+        session_id = request.query_params.get("id") or request.query_params.get("session_id")
+        if session_id and str(session_id).isdigit():
+            queryset = queryset.filter(id=int(session_id))
+
+        user_id = request.query_params.get("user_id")
+        if user_id and str(user_id).isdigit():
+            queryset = queryset.filter(user_id=int(user_id))
+
         search = request.query_params.get("search")
         if search:
-            queryset = queryset.filter(
+            search = search.strip()
+            search_q = (
                 Q(user__email__icontains=search)
                 | Q(user__student_profile__full_name__icontains=search)
                 | Q(user__teacher_profile__full_name__icontains=search)
                 | Q(jti__icontains=search)
                 | Q(ip_address__icontains=search)
             )
+            if search.isdigit():
+                s_id = int(search)
+                search_q |= Q(id=s_id) | Q(user_id=s_id)
+            queryset = queryset.filter(search_q)
 
         items, total, page, limit = _paginate(request, queryset)
         serializer = AdminDeviceSessionSerializer(items, many=True)
@@ -450,14 +473,27 @@ class AdminOTPListView(APIView):
 
         queryset = OTP.objects.select_related("user").all()
 
+        otp_id = request.query_params.get("id") or request.query_params.get("otp_id")
+        if otp_id and str(otp_id).isdigit():
+            queryset = queryset.filter(id=int(otp_id))
+
+        user_id = request.query_params.get("user_id")
+        if user_id and str(user_id).isdigit():
+            queryset = queryset.filter(user_id=int(user_id))
+
         search = request.query_params.get("search")
         if search:
-            queryset = queryset.filter(
+            search = search.strip()
+            search_q = (
                 Q(user__email__icontains=search)
                 | Q(user__student_profile__full_name__icontains=search)
                 | Q(user__teacher_profile__full_name__icontains=search)
                 | Q(code__icontains=search)
             )
+            if search.isdigit():
+                s_id = int(search)
+                search_q |= Q(id=s_id) | Q(user_id=s_id)
+            queryset = queryset.filter(search_q)
 
         channel = request.query_params.get("channel")
         if channel:
