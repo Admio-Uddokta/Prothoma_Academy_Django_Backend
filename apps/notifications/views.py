@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -70,7 +71,7 @@ class AdminNotificationListView(APIView):
     Matches Figma Frame: 'Notifications' (#1259:2505).
 
     Supports Query Parameters:
-      - tab: 'all' (default) | 'announcement' | 'unread'
+      - tab: 'all' (default) | 'announcement' | 'unread' | 'my-assignments'
       - category: 'payment' | 'system' | 'academic' | 'assessment' | 'certificate' | 'announcement'
       - date: YYYY-MM-DD (matches 'Select Date' or 'Date Range' filter in Figma)
       - search: string search across title and message
@@ -134,6 +135,9 @@ class AdminNotificationListView(APIView):
             qs = qs.filter(Q(announcement__isnull=False) | Q(category=NotificationCategory.ANNOUNCEMENT))
         elif tab == "unread":
             qs = qs.filter(is_read=False)
+        elif tab == "my-assignments":
+            # Assignment-related notifications are categorized as assessments.
+            qs = qs.filter(category=NotificationCategory.ASSESSMENT)
         # 'all' shows all without extra filter
 
         items, pagination = _paginate(request, qs, default_limit=15)
@@ -278,6 +282,23 @@ class AnnouncementDetailView(APIView):
 
         announcement.delete()
         return api_response(message="Announcement deleted successfully.")
+
+    def patch(self, request, pk):
+        if request.user.role not in [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.MANAGER]:
+            return api_error("Permission denied.", status_code=status.HTTP_403_FORBIDDEN)
+
+        announcement = get_object_or_404(Announcement, pk=pk)
+
+        serializer = AnnouncementCreateSerializer(announcement, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return api_error(
+                "Invalid data for updating announcement.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=serializer.errors,
+            )
+
+        serializer.save()
+        return api_response(message="Announcement updated successfully.", data=AnnouncementSerializer(announcement).data)
 
 
 class AnnouncementMetaView(APIView):

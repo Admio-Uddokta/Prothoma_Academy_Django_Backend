@@ -34,6 +34,6 @@ urlpatterns = [
     # =========================================#
     #          JWT Token Refresh              #
     # =========================================#
-    path("auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh_alias"),
 ]
