@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.db import IntegrityError
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -10,6 +10,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.views import APIView
 
 from apps.access_management.models import ManagerProfile
+from apps.courses.models import Course
 from apps.authentication.models import UserRole, OTP, PasswordResetSession, User
 from apps.authentication.google import authenticate_google_user
 from apps.authentication.serializers import (
@@ -167,7 +168,9 @@ class TeacherDirectoryView(APIView):
             if not profile:
                 return api_error("Teacher profile not found.", status.HTTP_404_NOT_FOUND)
             data = TeacherProfileSerializer(profile, context={"request": request}).data
-            courses = profile.teacher_courses.filter(is_published=True).select_related(
+            courses = Course.objects.filter(
+                Q(teacher=profile) | Q(teachers=profile), is_published=True
+            ).distinct().select_related(
                 "subcategory__category"
             ).annotate(
                 modules_count=Count("modules", distinct=True),

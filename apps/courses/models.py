@@ -65,8 +65,16 @@ class Course(models.Model):
     subcategory = models.ForeignKey("Subcategory", on_delete=models.CASCADE, related_name="courses")
     teacher = models.ForeignKey(
         "teacher_dashboard.TeacherProfile",
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         related_name="teacher_courses",
+        blank=True,
+        null=True,
+        limit_choices_to={"user__role": UserRole.TEACHER},
+    )
+    teachers = models.ManyToManyField(
+        "teacher_dashboard.TeacherProfile",
+        blank=True,
+        related_name="assigned_courses",
         limit_choices_to={"user__role": UserRole.TEACHER},
     )
     name = models.CharField(max_length=255)
@@ -74,6 +82,8 @@ class Course(models.Model):
     description = models.TextField(blank=True)
     cover_image = models.ImageField(upload_to="course_covers/", blank=True, null=True)
     price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    regular_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discounted_price = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
     enrollment_count = models.PositiveIntegerField(default=0, blank=True, null=True)
     is_published = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -99,6 +109,10 @@ class Course(models.Model):
     @property
     def is_free(self):
         return (self.price or 0) == 0
+
+    @property
+    def effective_price(self):
+        return self.discounted_price if self.discounted_price is not None else self.regular_price
 
 class CourseHighlight(models.Model):
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="highlights")

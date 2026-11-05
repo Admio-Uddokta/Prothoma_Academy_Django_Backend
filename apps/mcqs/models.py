@@ -4,9 +4,14 @@ from django.db import models
 
 
 class CourseMCQ(models.Model):
+    class Mode(models.TextChoices):
+        PRACTICE = "practice", "Practice"
+        QUIZ = "quiz", "Quiz"
+
     module = models.ForeignKey("lessons.Module", on_delete=models.CASCADE, related_name="course_mcqs", blank=True, null=True)
     lesson = models.ForeignKey("lessons.Lesson", on_delete=models.SET_NULL, related_name="mcqs", blank=True, null=True)
     title = models.CharField(max_length=255)
+    mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.PRACTICE)
     pass_score = models.PositiveSmallIntegerField(default=50, validators=[MinValueValidator(0), MaxValueValidator(100)])
     order = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
@@ -39,6 +44,7 @@ class CourseMCQQuestion(models.Model):
     explanation_image = models.ImageField(upload_to="mcq_explanations/", blank=True, null=True)
     explanation_note = models.TextField(blank=True, default="")
     explanation_video_url = models.URLField(blank=True, default="")
+    explanation_audio = models.FileField(upload_to="mcq_explanations/audio/", blank=True, null=True)
 
     class Meta:
         db_table = "content_coursemcqquestion"
@@ -59,9 +65,15 @@ class MCQAttempt(models.Model):
 
 
 class CourseCQ(models.Model):
+    class Mode(models.TextChoices):
+        PRACTICE = "practice", "Practice"
+        EXAM = "exam", "Exam"
+
     module = models.ForeignKey("lessons.Module", on_delete=models.CASCADE, related_name="cqs", blank=True, null=True)
     lesson = models.ForeignKey("lessons.Lesson", on_delete=models.SET_NULL, related_name="cqs", blank=True, null=True)
     title = models.CharField(max_length=255)
+    mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.PRACTICE)
+    pass_score = models.PositiveSmallIntegerField(default=50, validators=[MinValueValidator(0), MaxValueValidator(100)])
     header_text = models.TextField(blank=True, default="")
     order = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)

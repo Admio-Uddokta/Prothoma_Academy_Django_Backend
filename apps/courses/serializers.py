@@ -1,7 +1,13 @@
+
+from django.utils.text import slugify
+from apps.teacher_dashboard.models import TeacherProfile
+from apps.lessons.models import Lesson, Module, ModuleVideoLecture
+from apps.lessons.serializers import LessonResourceSerializer, ModuleVideoLectureSerializer
+from apps.mcqs.models import CourseCQ, CourseMCQ
+from apps.mcqs.serializers import CourseCQSerializer, CourseMCQListSerializer
 from rest_framework import serializers
 from django.db.models import Q
 from apps.courses.models import Category, Subcategory, Course, Bundle, CourseHighlight
-from apps.mcqs.models import CourseCQ, CourseMCQ
 
 class CategorySimpleSerializer(serializers.ModelSerializer):
     class Meta:
@@ -177,6 +183,8 @@ class CourseListSerializer(serializers.ModelSerializer):
             "description",
             "cover_image_url",
             "price",
+            "regular_price",
+            "discounted_price",
             "is_free",
             "enrollment_count",
             "is_published",
@@ -236,7 +244,7 @@ class BundleCourseSimpleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Course
-        fields = ("id", "name", "slug", "description", "price", "cover_image_url")
+        fields = ("id", "name", "slug", "description", "price", "regular_price", "discounted_price", "cover_image_url")
 
     def get_cover_image_url(self, obj):
         if not obj.cover_image:
@@ -281,7 +289,7 @@ class StudentBundleSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-    
+
     def get_category(self, obj):
         first_course = obj.courses.first()
         if not first_course:
@@ -317,3 +325,291 @@ class StudentBundleSerializer(serializers.ModelSerializer):
         if request is not None:
             return request.build_absolute_uri(url)
         return url
+
+
+class CourseBundleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Bundle
+        fields = ("id", "name", "slug")
+        read_only_fields = fields
+
+
+class CourseSerializer(serializers.ModelSerializer):
+    bundles = CourseBundleSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Course
+        fields = ("id", "name", "slug", "bundles")
+        read_only_fields = fields
+
+
+class CourseWriteSerializer(serializers.ModelSerializer):
+    # --- write fields (accept IDs on POST/PATCH) ---
+    category = serializers.PrimaryKeyRelatedField(
+        queryset=Category.objects.all(),
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    subcategory = serializers.PrimaryKeyRelatedField(
+        queryset=Subcategory.objects.all(),
+        required=False,
+        allow_null=True,
+    )
+    teachers = serializers.PrimaryKeyRelatedField(
+        queryset=TeacherProfile.objects.select_related("user").all(),
+        many=True,
+        required=False,
+    )
+
+    slug = serializers.SlugField(read_only=True)
+    modules_count = serializers.IntegerField(source="modules.count", read_only=True)
+
+    class Meta:
+        model = Course
+        fields = (
+            "id",
+            "name",
+            "slug",
+            "category",
+            "subcategory",
+            "description",
+            "cover_image",
+            "price",
+            "regular_price",
+            "discounted_price",
+            "teachers",
+            "enrollment_count",
+            "is_published",
+            "created_at",
+            "modules_count",
+        )
+
+    def to_representation(self, instance):
+        """Return nested objects on read instead of plain IDs."""
+        data = super().to_representation(instance)
+        # subcategory → nested object
+        if instance.subcategory:
+            data["subcategory"] = SubcategorySimpleSerializer(instance.subcategory).data
+        else:
+            data["subcategory"] = None
+        # category → derived from subcategory
+        if instance.subcategory and instance.subcategory.category_id:
+            cat = instance.subcategory.category
+            data["category"] = {"id": cat.id, "name": cat.name}
+        else:
+            data["category"] = None
+        return data
+
+    def _get_teacher_profile(self):
+        request = self.context.get("request")
+        return getattr(getattr(request, "user", None), "teacher_profile", None)
+
+    def _is_admin_user(self):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        return bool(user and (getattr(user, "is_staff", False) or getattr(user, "is_superuser", False)))
+
+    def validate(self, attrs):
+        is_admin_user = self._is_admin_user()
+        teacher_profile = self._get_teacher_profile()
+        category = attrs.get("category")
+        subcategory = attrs.get("subcategory")
+        selected_teachers = attrs.get("teachers")
+
+        if selected_teachers is not None and teacher_profile and not is_admin_user:
+            if any(profile.pk != teacher_profile.pk for profile in selected_teachers):
+                raise serializers.ValidationError({"teachers": "Teachers can only manage courses assigned to them."})
+
+        regular_price = attrs.get("regular_price", getattr(self.instance, "regular_price", None))
+        discounted_price = attrs.get("discounted_price", getattr(self.instance, "discounted_price", None))
+        legacy_price = attrs.get("price")
+        if self.instance is None and legacy_price is not None and "regular_price" not in self.initial_data:
+            regular_price = legacy_price
+        if regular_price is None and legacy_price is not None:
+            regular_price = legacy_price
+        if regular_price is not None and discounted_price is not None and discounted_price > regular_price:
+            raise serializers.ValidationError({"discounted_price": "Discounted price cannot exceed regular price."})
+
+        if subcategory and not category:
+            category = subcategory.category
+            attrs["category"] = category
+
+        if category and teacher_profile and not is_admin_user:
+            if not teacher_profile.assigned_categories.filter(pk=category.pk).exists():
+                raise serializers.ValidationError({"category": "Selected category is not assigned to this teacher."})
+
+        if subcategory:
+            if category and subcategory.category_id != category.pk:
+                raise serializers.ValidationError({"subcategory": "Selected subcategory must belong to the selected category."})
+
+            if teacher_profile and not is_admin_user and not teacher_profile.assigned_categories.filter(pk=subcategory.category_id).exists():
+                raise serializers.ValidationError({"subcategory": "Selected subcategory is not assigned to this teacher."})
+
+        if not category:
+            if teacher_profile and not is_admin_user:
+                category = teacher_profile.assigned_categories.order_by("name").first()
+                if not category:
+                    raise serializers.ValidationError({"category": "At least one assigned category is required."})
+                attrs["category"] = category
+            else:
+                raise serializers.ValidationError({"category": "Category is required."})
+
+        if not subcategory:
+            subcategory = category.subcategories.filter(slug="all").first()
+            if subcategory is None:
+                subcategory = category.ensure_default_subcategory()
+            attrs["subcategory"] = subcategory
+
+        return attrs
+
+    def _generate_unique_slug(self, name):
+        base_slug = slugify(name) or "course"
+        slug = base_slug
+        counter = 2
+        while Course.objects.filter(slug=slug).exists():
+            slug = f"{base_slug}-{counter}"
+            counter += 1
+        return slug
+
+    def create(self, validated_data):
+        user = self.context["request"].user
+        teacher_profile = getattr(user, "teacher_profile", None)
+        selected_teachers = validated_data.pop("teachers", None)
+        if selected_teachers is None:
+            selected_teachers = [teacher_profile] if teacher_profile else []
+        if not selected_teachers and (user.is_staff or user.is_superuser):
+            fallback = TeacherProfile.objects.order_by("id").first()
+            selected_teachers = [fallback] if fallback else []
+        if teacher_profile is None and selected_teachers:
+            teacher_profile = selected_teachers[0]
+        if teacher_profile is None:
+            raise serializers.ValidationError({"teacher": "A teacher profile is required to create a course."})
+        validated_data.pop("category", None)
+        subcategory = validated_data.pop("subcategory")
+        validated_data["slug"] = self._generate_unique_slug(validated_data["name"])
+        legacy_price = validated_data.pop("price", None)
+        if "regular_price" in self.initial_data:
+            regular_price = validated_data.pop("regular_price", 0)
+        else:
+            validated_data.pop("regular_price", None)
+            regular_price = legacy_price if legacy_price is not None else 0
+        discounted_price = validated_data.get("discounted_price")
+        validated_data["regular_price"] = regular_price
+        effective_price = discounted_price if discounted_price is not None else regular_price
+        course = Course.objects.create(
+            teacher=teacher_profile,
+            subcategory=subcategory,
+            price=effective_price,
+            **validated_data
+        )
+        course.teachers.set(selected_teachers)
+        return course
+
+    def update(self, instance, validated_data):
+        validated_data.pop("category", None)
+        selected_teachers = validated_data.pop("teachers", None)
+        if "name" in validated_data:
+            instance.slug = self._generate_unique_slug(validated_data["name"])
+        legacy_price = validated_data.pop("price", None)
+        regular_price = validated_data.get("regular_price", instance.regular_price)
+        discounted_price = validated_data.get("discounted_price", instance.discounted_price)
+        if legacy_price is not None and "regular_price" not in validated_data and "discounted_price" not in validated_data:
+            if instance.discounted_price is not None and legacy_price <= instance.regular_price:
+                discounted_price = legacy_price
+                validated_data["discounted_price"] = legacy_price
+            else:
+                regular_price = legacy_price
+                validated_data["regular_price"] = legacy_price
+                discounted_price = None
+                validated_data["discounted_price"] = None
+        validated_data["price"] = discounted_price if discounted_price is not None else regular_price
+        course = super().update(instance, validated_data)
+        if selected_teachers is not None:
+            if not selected_teachers:
+                raise serializers.ValidationError({"teachers": "At least one teacher must be assigned."})
+            course.teacher = selected_teachers[0]
+            course.save(update_fields=["teacher"])
+            course.teachers.set(selected_teachers)
+        return course
+
+
+class CourseLessonDetailSerializer(serializers.ModelSerializer):
+    resources = LessonResourceSerializer(many=True, read_only=True)
+    mcqs = CourseMCQListSerializer(many=True, read_only=True)
+    cqs = CourseCQSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Lesson
+        fields = (
+            "id", "title", "description", "body_content", "order",
+            "is_preview", "is_published", "resources", "mcqs", "cqs",
+        )
+
+
+class CourseModuleDetailSerializer(serializers.ModelSerializer):
+    lessons = CourseLessonDetailSerializer(many=True, read_only=True)
+    videos = ModuleVideoLectureSerializer(source="video_lectures", many=True, read_only=True)
+    mcqs = CourseMCQListSerializer(source="course_mcqs", many=True, read_only=True)
+    cqs = CourseCQSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Module
+        fields = (
+            "id", "title", "description", "body_content", "order", "is_published", "slug",
+            "lessons", "videos", "mcqs", "cqs",
+        )
+
+
+class CourseDetailSerializer(serializers.ModelSerializer):
+    category = serializers.SerializerMethodField()
+    subcategory = SubcategorySimpleSerializer(read_only=True)
+    cover_image_url = serializers.SerializerMethodField()
+    teachers = serializers.SerializerMethodField()
+    modules = CourseModuleDetailSerializer(many=True, read_only=True)
+    bundles = CourseBundleSerializer(many=True, read_only=True)
+    modules_count = serializers.IntegerField(source="modules.count", read_only=True)
+
+    class Meta:
+        model = Course
+        fields = (
+            "id", "name", "slug", "category", "subcategory", "description",
+            "cover_image_url", "price", "regular_price", "discounted_price",
+            "teachers", "is_published", "enrollment_count", "modules_count",
+            "modules", "bundles", "created_at",
+        )
+
+    def get_category(self, obj):
+        category = getattr(obj.subcategory, "category", None)
+        if not category:
+            return None
+        return {"id": category.id, "name": category.name, "slug": category.slug}
+
+    def get_cover_image_url(self, obj):
+        if not obj.cover_image:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(obj.cover_image.url) if request else obj.cover_image.url
+
+    def get_teachers(self, obj):
+            request = self.context.get("request")
+            profiles = list(obj.teachers.select_related("user").all())
+            if not profiles and obj.teacher_id:
+                profiles = [obj.teacher]
+            return [
+                {
+                    "id": profile.id,
+                    "full_name": profile.full_name,
+                    "bio": profile.bio,
+                    "qualification": profile.teacher_qualification,
+                    "institution": profile.teacher_institution,
+                    "subjects": profile.teacher_subject,
+                    "experience_years": profile.teacher_experience_years,
+                    "profile_picture_url": (
+                        request.build_absolute_uri(profile.profile_picture.url)
+                        if request and profile.profile_picture else None
+                    ),
+                }
+                for profile in profiles
+            ]
+

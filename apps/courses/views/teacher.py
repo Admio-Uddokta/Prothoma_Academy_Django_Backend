@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -13,6 +14,8 @@ from apps.courses.serializers import (
     SubcategoryCreateUpdateSerializer,
     SubcategoryItemSerializer,
 )
+from apps.courses.serializers import CourseDetailSerializer, CourseListSerializer, CourseWriteSerializer
+from apps.courses.models import Course
 
 # ==============================================================================
 # Category & Subcategory Management Views (Admin / Teacher Dashboard)
@@ -318,3 +321,122 @@ class SubcategoryDetailUpdateDeleteView(APIView):
             status=status.HTTP_200_OK,
         )
 
+
+
+class CourseListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        profile = getattr(user, "teacher_profile", None)
+        if user.is_staff:
+            courses = Course.objects.select_related("subcategory__category")
+        elif profile:
+            courses = Course.objects.filter(Q(teacher=profile) | Q(teachers=profile)).select_related("subcategory__category").distinct()
+        else:
+            return Response(
+                {"message": "Teacher profile not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        search = request.query_params.get("search", "").strip()
+        if search:
+            courses = courses.filter(
+                Q(name__icontains=search) | Q(slug__icontains=search) |
+                Q(description__icontains=search) | Q(subcategory__name__icontains=search) |
+                Q(subcategory__category__name__icontains=search)
+            ).distinct()
+        category_id = request.query_params.get("category_id")
+        if category_id:
+            courses = courses.filter(subcategory__category_id=category_id)
+        subcategory_id = request.query_params.get("subcategory_id")
+        if subcategory_id:
+            courses = courses.filter(subcategory_id=subcategory_id)
+        metrics = {
+            "total": courses.count(),
+            "active": courses.filter(is_published=True).count(),
+            "draft": courses.filter(is_published=False).count(),
+        }
+        status_filter = request.query_params.get("status", "").lower()
+        if status_filter in ("active", "published"):
+            courses = courses.filter(is_published=True)
+        elif status_filter in ("draft", "unpublished"):
+            courses = courses.filter(is_published=False)
+
+        serializer = CourseListSerializer(courses, context={"request": request}, many=True)
+
+        return Response(
+            {
+                "message": "Course list retrieved successfully",
+                "metrics": metrics,
+                "data": serializer.data
+            },
+            status=status.HTTP_200_OK
+        )
+
+    def post(self, request):
+        user = request.user
+        profile = getattr(user, "teacher_profile", None)
+
+        if not profile and not (user.is_staff or user.is_superuser):
+            return Response(
+                {"message": "Teacher profile not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        serializer = CourseWriteSerializer(data=request.data, context={"request": request})
+
+        if serializer.is_valid():
+            course = serializer.save()
+            data = CourseDetailSerializer(course, context={"request": request}).data
+            return Response(
+                {
+                    "message": "Course created successfully",
+                    "data": data
+                },
+                status=status.HTTP_201_CREATED
+            )
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class CourseDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_object(self, request, course_id):
+        user = request.user
+        courses = Course.objects.select_related("subcategory__category").prefetch_related(
+            "teachers__user", "bundles", "modules__lessons__resources",
+            "modules__lessons__mcqs__questions", "modules__lessons__cqs__questions",
+            "modules__video_lectures", "modules__course_mcqs__questions", "modules__cqs__questions",
+        )
+        if user.is_staff:
+            return get_object_or_404(courses, pk=course_id)
+        profile = getattr(user, "teacher_profile", None)
+        if not profile:
+            raise Http404
+        return get_object_or_404(courses.filter(Q(teacher=profile) | Q(teachers=profile)).distinct(), pk=course_id)
+
+    def get(self, request, course_id):
+        course = self.get_object(request, course_id)
+        return Response({
+            "message": "Course details retrieved successfully",
+            "data": CourseDetailSerializer(course, context={"request": request}).data,
+        }, status=status.HTTP_200_OK)
+
+    def patch(self, request, course_id):
+        course = self.get_object(request, course_id)
+        serializer = CourseWriteSerializer(course, data=request.data, partial=True, context={"request": request})
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        course = serializer.save()
+        return Response({
+            "message": "Course updated successfully",
+            "data": CourseDetailSerializer(course, context={"request": request}).data,
+        }, status=status.HTTP_200_OK)
+
+    def delete(self, request, course_id):
+        course = self.get_object(request, course_id)
+        course_name = course.name
+        course.delete()
+        return Response({"message": f'"{course_name}" deleted successfully'}, status=status.HTTP_200_OK)

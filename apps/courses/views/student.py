@@ -249,7 +249,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
                     "data": {
                         "type": "course",
                         "course": course_data,
-                        "teacher": self._teacher_dict(course.teacher, request),
+                        "teacher": self._teacher_dict(course.teacher, request) if course.teacher_id else None,
                         "has_access": has_course_access(request.user, course),
                         "free_module": next(
                             (m for m in modules_data if m["is_free_preview"]), None
@@ -303,7 +303,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
         seen_teacher_ids = set()
         teachers_data = []
         for c in bundle_courses:
-            if c.teacher_id not in seen_teacher_ids:
+            if c.teacher_id and c.teacher_id not in seen_teacher_ids:
                 seen_teacher_ids.add(c.teacher_id)
                 teachers_data.append(self._teacher_dict(c.teacher, request))
 

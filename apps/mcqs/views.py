@@ -4,12 +4,23 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework import viewsets
+from rest_framework.exceptions import ValidationError
+from django.db.models import Prefetch, Q
 
 from apps.courses.services import get_module_access, has_course_access
 from apps.mcqs.models import (
     CQAttempt, CQQuestionAnswer, CourseCQ, CourseMCQ, MCQAttempt,
 )
 from apps.mcqs.serializers import StudentCQAttemptSerializer
+from apps.mcqs.serializers import (
+    CourseCQQuestionSerializer, CourseCQSerializer, CourseMCQCreateSerializer,
+    CourseMCQListSerializer, CourseMCQQuestionCreateSerializer, CQAttemptSerializer,
+)
+from apps.mcqs.models import CourseCQQuestion, CourseMCQQuestion
+from apps.courses.models import Course
+from apps.lessons.models import Lesson, Module, ModuleVideoLecture
+from apps.lessons.serializers import ModuleVideoLectureSerializer
 from apps.student_dashboard.models import PointTransaction
 from apps.student_dashboard.services.learning import (
     record_learning_activity,
@@ -129,7 +140,7 @@ class SubmitMCQView(APIView):
             )
 
         # Only duration-enabled MCQs can be submitted through this endpoint
-        if not mcq.is_duration_enabled:
+        if not (mcq.is_duration_enabled or mcq.mode == CourseMCQ.Mode.QUIZ):
             return Response(
                 {"message": "This MCQ does not have duration enabled. Use the regular attempt endpoint."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -183,6 +194,10 @@ class SubmitMCQView(APIView):
                     ),
                     "explanation_note": question.explanation_note,
                     "explanation_video_url": question.explanation_video_url,
+                    "explanation_audio": (
+                        request.build_absolute_uri(question.explanation_audio.url)
+                        if question.explanation_audio else None
+                    ),
                     "options": {
                         "A": question.option_a,
                         "B": question.option_b,
@@ -246,3 +261,325 @@ class SubmitMCQView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class MCQListView(APIView):
+    """
+    Single view backing mcq-list / mcq-detail / create-mcq / update-mcq / delete-mcq.
+
+    GET    -> list (optionally filtered by course_id/module_id/lesson_id), or a single
+              mcq when mcq_id is given
+    POST   -> create a mcq (module_id/lesson_id may come from query params or the body)
+    PATCH  -> mcq_id query param required, partial update
+    DELETE -> mcq_id query param required
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def _base_queryset(self, profile, user=None):
+        if user and user.is_staff:
+            return (
+                CourseMCQ.objects.all()
+                .select_related(
+                    "lesson", "lesson__module", "lesson__module__course",
+                    "module", "module__course",
+                )
+                .prefetch_related(
+                    Prefetch("questions", queryset=CourseMCQQuestion.objects.order_by("order", "id"))
+                )
+                .distinct()
+            )
+        return (
+            CourseMCQ.objects.filter(
+                Q(lesson__module__course__teacher=profile)
+                | Q(lesson__module__course__teachers=profile)
+                | Q(module__course__teacher=profile)
+                | Q(module__course__teachers=profile)
+            )
+            .select_related(
+                "lesson", "lesson__module", "lesson__module__course",
+                "module", "module__course",
+            )
+            .prefetch_related(
+                Prefetch("questions", queryset=CourseMCQQuestion.objects.order_by("order", "id"))
+            )
+            .distinct()
+        )
+
+    def get(self, request):
+        user = request.user
+        profile = getattr(user, "teacher_profile", None)
+        if not profile and not user.is_staff:
+            return Response(
+                {"message": "Teacher profile not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        course_id = request.query_params.get("course_id")
+        module_id = request.query_params.get("module_id")
+        lesson_id = request.query_params.get("lesson_id")
+        mcq_id = request.query_params.get("mcq_id")
+
+        queryset = self._base_queryset(profile, user=user)
+
+        if mcq_id:
+            try:
+                mcq = queryset.get(id=mcq_id)
+            except CourseMCQ.DoesNotExist:
+                return Response(
+                    {"message": "MCQ not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            serializer = CourseMCQListSerializer(mcq, context={"request": request})
+            return Response(
+                {"message": "MCQ retrieved successfully", "data": serializer.data},
+                status=status.HTTP_200_OK,
+            )
+
+        if course_id:
+            queryset = queryset.filter(
+                Q(lesson__module__course_id=course_id) | Q(module__course_id=course_id)
+            )
+        if module_id:
+            queryset = queryset.filter(
+                Q(lesson__module_id=module_id) | Q(module_id=module_id)
+            )
+        if lesson_id:
+            queryset = queryset.filter(lesson_id=lesson_id)
+
+        serializer = CourseMCQListSerializer(
+            queryset.order_by("order", "-created_at"), many=True, context={"request": request}
+        )
+
+        return Response(
+            {"message": "MCQ list retrieved successfully", "data": serializer.data},
+            status=status.HTTP_200_OK,
+        )
+
+    def post(self, request):
+        user = request.user
+        profile = getattr(user, "teacher_profile", None)
+        if not profile and not user.is_staff:
+            return Response(
+                {"message": "Teacher profile not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        payload = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+
+        # Allow module_id/lesson_id to be supplied as query params too,
+        # mirroring the lesson-creation flow (?module_id=...).
+        module_id = request.query_params.get("module_id")
+        lesson_id = request.query_params.get("lesson_id")
+        if module_id and not payload.get("module"):
+            payload["module"] = module_id
+        if lesson_id and not payload.get("lesson"):
+            payload["lesson"] = lesson_id
+
+        serializer = CourseMCQCreateSerializer(data=payload, context={"request": request})
+
+        if serializer.is_valid():
+            mcq = serializer.save()
+            return Response(
+                {
+                    "message": "MCQ created successfully",
+                    "data": CourseMCQListSerializer(mcq, context={"request": request}).data,
+                },
+                status=status.HTTP_201_CREATED,
+            )
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def patch(self, request):
+        user = request.user
+        profile = getattr(user, "teacher_profile", None)
+        if not profile and not user.is_staff:
+            return Response(
+                {"message": "Teacher profile not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        mcq_id = request.query_params.get("mcq_id")
+        if not mcq_id:
+            return Response(
+                {"mcq_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            mcq = self._base_queryset(profile, user=user).get(id=mcq_id)
+        except CourseMCQ.DoesNotExist:
+            return Response(
+                {"message": "MCQ not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        serializer = CourseMCQCreateSerializer(
+            mcq, data=request.data, partial=True, context={"request": request}
+        )
+
+        if serializer.is_valid():
+            updated = serializer.save()
+            return Response(
+                {
+                    "message": "MCQ updated successfully",
+                    "data": CourseMCQListSerializer(updated, context={"request": request}).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request):
+        user = request.user
+        profile = getattr(user, "teacher_profile", None)
+        if not profile and not user.is_staff:
+            return Response(
+                {"message": "Teacher profile not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        mcq_id = request.query_params.get("mcq_id")
+        if not mcq_id:
+            return Response(
+                {"mcq_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            mcq = self._base_queryset(profile, user=user).get(id=mcq_id)
+        except CourseMCQ.DoesNotExist:
+            return Response(
+                {"message": "MCQ not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        title = mcq.title
+        mcq.delete()
+
+        return Response(
+            {"message": f'"{title}" deleted successfully'},
+            status=status.HTTP_200_OK,
+        )
+
+
+class CourseCQViewSet(viewsets.ModelViewSet):
+    serializer_class = CourseCQSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.is_staff:
+            queryset = CourseCQ.objects.all().prefetch_related('questions').distinct()
+        else:
+            queryset = CourseCQ.objects.filter(
+                Q(module__course__teacher__user=user) |
+                Q(module__course__teachers__user=user) |
+                Q(lesson__module__course__teacher__user=user) |
+                Q(lesson__module__course__teachers__user=user) |
+                (
+                    (Q(module__course__enrollments__user=user) | Q(lesson__module__course__enrollments__user=user)) &
+                    Q(is_active=True)
+                )
+            ).prefetch_related('questions').distinct()
+
+        course = self.request.query_params.get('course') or self.request.query_params.get('course_id')
+        course_slug = self.request.query_params.get('course_slug')
+        module = self.request.query_params.get('module') or self.request.query_params.get('module_id')
+        lesson = self.request.query_params.get('lesson') or self.request.query_params.get('lesson_id')
+
+        if course:
+            queryset = queryset.filter(
+                Q(module__course_id=course) | Q(lesson__module__course_id=course)
+            )
+        if course_slug:
+            queryset = queryset.filter(
+                Q(module__course__slug=course_slug) | Q(lesson__module__course__slug=course_slug)
+            )
+        if module:
+            queryset = queryset.filter(
+                Q(module_id=module) | Q(lesson__module_id=module)
+            )
+        if lesson:
+            queryset = queryset.filter(lesson_id=lesson)
+
+        return queryset
+
+
+class CourseCQQuestionViewSet(viewsets.ModelViewSet):
+    serializer_class = CourseCQQuestionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.is_staff:
+            return CourseCQQuestion.objects.all().distinct()
+        return CourseCQQuestion.objects.filter(
+            Q(cq__module__course__teacher__user=user)
+            | Q(cq__module__course__teachers__user=user)
+            | Q(cq__lesson__module__course__teacher__user=user)
+            | Q(cq__lesson__module__course__teachers__user=user)
+        ).distinct()
+
+    def perform_create(self, serializer):
+        cq_id = self.request.data.get('cq')
+        serializer.save(cq_id=cq_id)
+
+
+class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = CQAttemptSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.is_staff:
+            return CQAttempt.objects.all().prefetch_related('answers__question').distinct()
+        return CQAttempt.objects.filter(
+            Q(cq__module__course__teacher__user=user)
+            | Q(cq__module__course__teachers__user=user)
+            | Q(cq__lesson__module__course__teacher__user=user)
+            | Q(cq__lesson__module__course__teachers__user=user)
+        ).prefetch_related('answers__question').distinct()
+
+
+class GradeCQAttemptView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk):
+        if request.user.is_staff:
+            try:
+                attempt = CQAttempt.objects.get(pk=pk)
+            except CQAttempt.DoesNotExist:
+                return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            try:
+                attempt = CQAttempt.objects.get(
+                    (Q(cq__module__course__teacher__user=request.user) |
+                     Q(cq__module__course__teachers__user=request.user)), pk=pk
+                )
+            except CQAttempt.DoesNotExist:
+                try:
+                    attempt = CQAttempt.objects.get(
+                        (Q(cq__lesson__module__course__teacher__user=request.user) |
+                         Q(cq__lesson__module__course__teachers__user=request.user)), pk=pk
+                    )
+                except CQAttempt.DoesNotExist:
+                    return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        if attempt.is_retake:
+            return Response(
+                {'error': 'Retake submissions cannot be graded. The first exam score is retained.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        score = request.data.get('score')
+        feedback = request.data.get('feedback', '')
+
+        if score is not None:
+            attempt.total_marks = score
+            attempt.feedback = feedback
+            attempt.status = CQAttempt.StatusChoices.GRADED
+            attempt.save()
+            return Response(CQAttemptSerializer(attempt).data)
+        return Response({'error': 'Score is required'}, status=status.HTTP_400_BAD_REQUEST)

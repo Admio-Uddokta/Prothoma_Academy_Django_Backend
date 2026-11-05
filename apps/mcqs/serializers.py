@@ -1,3 +1,7 @@
+
+from django.db import transaction
+from apps.lessons.models import Lesson, Module
+from apps.teacher_dashboard.models import TeacherProfile
 from rest_framework import serializers
 
 from apps.mcqs.models import (
@@ -13,6 +17,7 @@ from apps.mcqs.models import (
 
 class MCQQuestionPublicSerializer(serializers.ModelSerializer):
     explanation_image = serializers.SerializerMethodField()
+    explanation_audio = serializers.SerializerMethodField()
     correct_option = serializers.SerializerMethodField()
 
     class Meta:
@@ -20,7 +25,7 @@ class MCQQuestionPublicSerializer(serializers.ModelSerializer):
         fields = (
             "id", "question", "option_a", "option_b", "option_c", "option_d",
             "order", "explanation", "explanation_image", "explanation_note",
-            "explanation_video_url", "correct_option",
+            "explanation_video_url", "explanation_audio", "correct_option",
         )
 
     def get_explanation_image(self, obj):
@@ -28,6 +33,12 @@ class MCQQuestionPublicSerializer(serializers.ModelSerializer):
         if obj.explanation_image and request:
             return request.build_absolute_uri(obj.explanation_image.url)
         return None
+
+    def get_explanation_audio(self, obj):
+        request = self.context.get("request")
+        if obj.explanation_audio and request:
+            return request.build_absolute_uri(obj.explanation_audio.url)
+        return obj.explanation_audio.url if obj.explanation_audio else None
 
     def get_correct_option(self, obj):
         """Return correct_option only when duration is disabled (no timed exam)."""
@@ -47,7 +58,7 @@ class MCQPublicSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseMCQ
         fields = (
-            "id", "title", "pass_score", "order", "is_active", "lesson_title",
+            "id", "title", "mode", "pass_score", "order", "is_active", "lesson_title",
             "module_title", "course_title", "question_count", "questions",
             "duration_minutes", "is_duration_enabled", "is_retake",
         )
@@ -90,7 +101,7 @@ class StudentCourseCQSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CourseCQ
-        fields = ["id", "title", "header_text", "order", "questions", "duration_minutes", "is_duration_enabled", "is_retake"]
+        fields = ["id", "title", "mode", "pass_score", "header_text", "order", "questions", "duration_minutes", "is_duration_enabled", "is_retake"]
 
     def get_is_retake(self, obj):
         request = self.context.get("request")
@@ -121,3 +132,404 @@ class StudentCQAttemptSerializer(serializers.ModelSerializer):
         fields = ["id", "cq", "total_marks", "feedback", "status", "is_retake", "submitted_at", "answers"]
         read_only_fields = ["total_marks", "feedback", "status", "submitted_at"]
 
+
+
+class CourseMCQQuestionSerializer(serializers.ModelSerializer):
+    """Read-only representation of a question, used when returning mcq detail."""
+    image = serializers.SerializerMethodField()
+    explanation_image = serializers.SerializerMethodField()
+    explanation_audio = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CourseMCQQuestion
+        fields = (
+            "id",
+            "question",
+            "option_a",
+            "option_b",
+            "option_c",
+            "option_d",
+            "correct_option",
+            "order",
+            "image",
+            "explanation",
+            "explanation_image",
+            "explanation_note",
+            "explanation_video_url",
+            "explanation_audio",
+        )
+
+    def get_image(self, obj):
+        if not obj.image:
+            return ""
+        request = self.context.get("request")
+        url = obj.image.url
+        if request is not None:
+            return request.build_absolute_uri(url)
+        return url
+
+    def get_explanation_image(self, obj):
+        if not obj.explanation_image:
+            return ""
+        request = self.context.get("request")
+        url = obj.explanation_image.url
+        if request is not None:
+            return request.build_absolute_uri(url)
+        return url
+
+    def get_explanation_audio(self, obj):
+        if not obj.explanation_audio:
+            return None
+        request = self.context.get("request")
+        url = obj.explanation_audio.url
+        return request.build_absolute_uri(url) if request else url
+
+
+class CourseMCQQuestionCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CourseMCQQuestion
+        fields = (
+            "id",
+            "mcq",
+            "question",
+            "option_a",
+            "option_b",
+            "option_c",
+            "option_d",
+            "correct_option",
+            "order",
+            "image",
+            "explanation",
+            "explanation_image",
+            "explanation_note",
+            "explanation_video_url",
+            "explanation_audio",
+        )
+        read_only_fields = ("id",)
+
+
+class CourseMCQListSerializer(serializers.ModelSerializer):
+    """Read serializer — used for list, detail, and as the response after create/update."""
+
+    questions = CourseMCQQuestionSerializer(many=True, read_only=True)
+    lesson_title = serializers.CharField(
+        source="lesson.title", read_only=True, default=None
+    )
+    module_title = serializers.CharField(
+        source="module.title", read_only=True, default=None
+    )
+    course_title = serializers.SerializerMethodField()
+    question_count = serializers.SerializerMethodField()
+    attempts_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CourseMCQ
+        fields = (
+            "id",
+            "module",
+            "module_title",
+            "lesson",
+            "lesson_title",
+            "course_title",
+            "title",
+            "mode",
+            "pass_score",
+            "order",
+            "is_active",
+            "created_at",
+            "question_count",
+            "attempts_count",
+            "questions",
+            "duration_minutes",
+            "is_duration_enabled",
+        )
+
+    def get_course_title(self, obj):
+        course = None
+        if obj.lesson_id and obj.lesson.module_id:
+            course = obj.lesson.module.course
+        elif obj.module_id:
+            course = obj.module.course
+
+        if course is None:
+            return None
+
+        # tolerate either `.name` or `.title` depending on your Course model
+        return getattr(course, "name", None) or getattr(course, "title", None)
+
+    def get_question_count(self, obj):
+        # obj.questions is prefetched in the view, so this doesn't re-hit the DB
+        return len(obj.questions.all())
+
+    def get_attempts_count(self, obj):
+        return obj.attempts.count()
+
+
+class CourseMCQCreateSerializer(serializers.ModelSerializer):
+    """Write serializer for create/update, accepts nested questions as JSON."""
+
+    questions = serializers.JSONField(required=False, default=list)
+
+    class Meta:
+        model = CourseMCQ
+        fields = (
+            "id",
+            "module",
+            "lesson",
+            "title",
+            "mode",
+            "pass_score",
+            "order",
+            "is_active",
+            "duration_minutes",
+            "is_duration_enabled",
+            "questions",
+        )
+        read_only_fields = ("id",)
+
+    # ---- ownership checks ----
+
+    def _teacher_profile(self):
+        request = self.context.get("request")
+        return getattr(getattr(request, "user", None), "teacher_profile", None)
+
+    def validate_module(self, value):
+        teacher_profile = self._teacher_profile()
+        if teacher_profile and value and not (
+            value.course.teacher_id == teacher_profile.id
+            or value.course.teachers.filter(pk=teacher_profile.pk).exists()
+        ):
+            raise serializers.ValidationError(
+                "You can only attach mcqs to your own modules."
+            )
+        return value
+
+    def validate_lesson(self, value):
+        teacher_profile = self._teacher_profile()
+        if (
+            teacher_profile
+            and value
+            and value.module.course.teacher_id != teacher_profile.id
+            and not value.module.course.teachers.filter(pk=teacher_profile.pk).exists()
+        ):
+            raise serializers.ValidationError(
+                "You can only attach mcqs to your own lessons."
+            )
+        return value
+
+    def validate_questions(self, value):
+        if value in (None, ""):
+            return []
+
+        if not isinstance(value, list):
+            raise serializers.ValidationError("questions must be a list of question objects.")
+
+        required_fields = (
+            "question",
+            "option_a",
+            "option_b",
+            "option_c",
+            "option_d",
+            "correct_option",
+        )
+
+        for index, item in enumerate(value, start=1):
+            if not isinstance(item, dict):
+                raise serializers.ValidationError(f"Question #{index} must be an object.")
+
+            missing = [field for field in required_fields if not str(item.get(field, "")).strip()]
+            if missing:
+                raise serializers.ValidationError(
+                    f"Question #{index} is missing: {', '.join(missing)}."
+                )
+
+            correct_option = str(item.get("correct_option")).strip().upper()
+            if correct_option not in {"A", "B", "C", "D"}:
+                raise serializers.ValidationError(
+                    f"Question #{index} has an invalid correct_option; must be A, B, C, or D."
+                )
+
+        return value
+
+    def validate(self, attrs):
+        module = attrs.get("module", getattr(self.instance, "module", None))
+        lesson = attrs.get("lesson", getattr(self.instance, "lesson", None))
+
+        if not module and not lesson:
+            raise serializers.ValidationError(
+                "A mcq must be linked to either a module or a lesson."
+            )
+
+        mode = attrs.get("mode")
+        if mode is not None:
+            attrs["is_duration_enabled"] = mode == CourseMCQ.Mode.QUIZ
+
+        return attrs
+
+    # ---- persistence ----
+
+    def _save_questions(self, mcq, questions):
+        from django.conf import settings
+        request = self.context.get("request")
+        files = getattr(request, "FILES", {}) if request else {}
+
+        def clean_media_path(url):
+            if not url:
+                return None
+            media_url = getattr(settings, "MEDIA_URL", "/media/")
+            if "://" in url:
+                url = url.split("://", 1)[1]
+                if "/" in url:
+                    url = "/" + url.split("/", 1)[1]
+            if url.startswith(media_url):
+                return url[len(media_url):]
+            return url
+
+        for index, item in enumerate(questions, start=1):
+            image_key = item.get("image_key")
+            explanation_image_key = item.get("explanation_image_key")
+
+            uploaded_image = files.get(image_key) if image_key else None
+            uploaded_explanation_image = files.get(explanation_image_key) if explanation_image_key else None
+            explanation_audio_key = item.get("explanation_audio_key")
+            uploaded_explanation_audio = files.get(explanation_audio_key) if explanation_audio_key else None
+
+            question_obj = CourseMCQQuestion.objects.create(
+                mcq=mcq,
+                question=item.get("question", "").strip(),
+                option_a=item.get("option_a", "").strip(),
+                option_b=item.get("option_b", "").strip(),
+                option_c=item.get("option_c", "").strip(),
+                option_d=item.get("option_d", "").strip(),
+                correct_option=str(item.get("correct_option")).strip().upper(),
+                order=int(item.get("order") or index),
+                explanation=item.get("explanation", "").strip(),
+                explanation_note=item.get("explanation_note", "").strip(),
+                explanation_video_url=item.get("explanation_video_url", "").strip(),
+            )
+
+            if uploaded_image:
+                question_obj.image = uploaded_image
+            elif item.get("image"):
+                question_obj.image = clean_media_path(item.get("image"))
+
+            if uploaded_explanation_image:
+                question_obj.explanation_image = uploaded_explanation_image
+            elif item.get("explanation_image"):
+                question_obj.explanation_image = clean_media_path(item.get("explanation_image"))
+
+            if uploaded_explanation_audio:
+                question_obj.explanation_audio = uploaded_explanation_audio
+            elif item.get("explanation_audio"):
+                question_obj.explanation_audio = clean_media_path(item.get("explanation_audio"))
+
+            question_obj.save()
+
+    @transaction.atomic
+    def create(self, validated_data):
+        questions = validated_data.pop("questions", [])
+        mcq = CourseMCQ.objects.create(**validated_data)
+        self._save_questions(mcq, questions)
+        return mcq
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        # questions is popped separately so "not provided at all" (PATCH without
+        # touching questions) is distinguishable from "provided as an empty list"
+        questions = validated_data.pop("questions", None)
+
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+
+        if questions is not None:
+            instance.questions.all().delete()
+            self._save_questions(instance, questions)
+
+        return instance
+
+
+class CourseCQQuestionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CourseCQQuestion
+        fields = ['id', 'cq', 'question', 'order', 'marks', 'image', 'answer_text', 'answer_attachment']
+
+    def validate_cq(self, value):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        profile = getattr(user, "teacher_profile", None)
+        if profile and not (user.is_staff or user.is_superuser):
+            course = value.module.course if value.module_id else value.lesson.module.course if value.lesson_id else None
+            if course and course.teacher_id != profile.id and not course.teachers.filter(pk=profile.pk).exists():
+                raise serializers.ValidationError("You can only manage questions for your assigned courses.")
+        return value
+
+
+class CourseCQSerializer(serializers.ModelSerializer):
+    questions = CourseCQQuestionSerializer(many=True, read_only=True)
+    course_title = serializers.SerializerMethodField()
+    module_title = serializers.SerializerMethodField()
+    lesson_title = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CourseCQ
+        fields = ['id', 'module', 'lesson', 'title', 'mode', 'pass_score', 'header_text', 'order', 'is_active', 'created_at', 'questions', 'course_title', 'module_title', 'lesson_title', 'duration_minutes', 'is_duration_enabled']
+        read_only_fields = ['created_at', 'questions', 'course_title', 'module_title', 'lesson_title']
+
+    def validate(self, attrs):
+        mode = attrs.get("mode")
+        if mode is not None:
+            attrs["is_duration_enabled"] = mode == CourseCQ.Mode.EXAM
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        profile = getattr(user, "teacher_profile", None)
+        if profile and not (user.is_staff or user.is_superuser):
+            module = attrs.get("module", getattr(self.instance, "module", None))
+            lesson = attrs.get("lesson", getattr(self.instance, "lesson", None))
+            course = module.course if module else lesson.module.course if lesson else None
+            if course and course.teacher_id != profile.id and not course.teachers.filter(pk=profile.pk).exists():
+                raise serializers.ValidationError("You can only manage assessments for your assigned courses.")
+        return attrs
+
+    def get_course_title(self, obj):
+        if obj.lesson_id and obj.lesson:
+            module = getattr(obj.lesson, "module", None)
+            course = getattr(module, "course", None) if module else None
+            return getattr(course, "name", None) if course else None
+        if obj.module_id and obj.module:
+            course = getattr(obj.module, "course", None)
+            return getattr(course, "name", None) if course else None
+        return None
+
+    def get_module_title(self, obj):
+        if obj.lesson_id and obj.lesson:
+            module = getattr(obj.lesson, "module", None)
+            return getattr(module, "title", None) if module else None
+        if obj.module_id and obj.module:
+            return obj.module.title
+        return None
+
+    def get_lesson_title(self, obj):
+        if obj.lesson_id and obj.lesson:
+            return obj.lesson.title
+        return None
+
+
+class CQQuestionAnswerSerializer(serializers.ModelSerializer):
+    question_text = serializers.CharField(source='question.question', read_only=True)
+    question_order = serializers.IntegerField(source='question.order', read_only=True)
+
+    class Meta:
+        model = CQQuestionAnswer
+        fields = ['id', 'question', 'question_text', 'question_order', 'submitted_text', 'submitted_file', 'marks_obtained']
+
+
+class CQAttemptSerializer(serializers.ModelSerializer):
+    answers = CQQuestionAnswerSerializer(many=True, read_only=True)
+    user_email = serializers.CharField(source='user.email', read_only=True)
+    cq_title = serializers.CharField(source='cq.title', read_only=True)
+
+    class Meta:
+        model = CQAttempt
+        fields = ['id', 'user', 'user_email', 'cq', 'cq_title', 'total_marks', 'feedback', 'status', 'is_retake', 'submitted_at', 'answers']
+        read_only_fields = ['user', 'cq', 'submitted_at', 'answers']
