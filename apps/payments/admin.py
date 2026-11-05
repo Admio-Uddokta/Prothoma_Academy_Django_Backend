@@ -2,11 +2,8 @@ from django import forms
 from django.contrib import admin, messages
 from unfold.admin import ModelAdmin
 
-from apps.content.admin_utils import RelatedCourseCategoryFilter, tone_badge
 from apps.payments.models import (
     CourseEnrollment,
-    EnrollmentStatus,
-    PaymentInstruction,
     PaymentSubmission,
     PaymentSubmissionStatus,
 )
@@ -19,13 +16,13 @@ from apps.payments.payments import (
 @admin.register(CourseEnrollment)
 class CourseEnrollmentAdmin(ModelAdmin):
     list_display = ("user", "course", "status_badge", "granted_by", "granted_at")
-    list_filter = ("status", RelatedCourseCategoryFilter, "granted_at")
+    list_filter = ("status", "granted_at")
     search_fields = ("user__email", "course__name")
     autocomplete_fields = ("user", "course", "granted_by")
 
     @admin.display(description="Status", ordering="status")
     def status_badge(self, obj):
-        return tone_badge(obj.get_status_display(), "emerald" if obj.status == EnrollmentStatus.ACTIVE else "rose")
+        return obj.get_status_display()
 
 
 @admin.action(description="Approve selected payment submissions")
@@ -49,7 +46,7 @@ def reject_submissions(modeladmin, request, queryset):
 @admin.register(PaymentSubmission)
 class PaymentSubmissionAdmin(ModelAdmin):
     list_display = ("user", "course", "payment_method", "bkash_phone_number", "transaction_id", "status_badge", "submitted_at", "reviewed_at")
-    list_filter = ("status", "payment_method", RelatedCourseCategoryFilter, "submitted_at")
+    list_filter = ("status", "payment_method", "submitted_at")
     search_fields = ("user__email", "course__name", "transaction_id", "bkash_phone_number", "note")
     autocomplete_fields = ("user", "course", "reviewed_by")
     readonly_fields = ("submitted_at", "updated_at", "reviewed_at")
@@ -68,7 +65,7 @@ class PaymentSubmissionAdmin(ModelAdmin):
             PaymentSubmissionStatus.APPROVED: "emerald",
             PaymentSubmissionStatus.REJECTED: "rose",
         }.get(obj.status, "slate")
-        return tone_badge(obj.get_status_display(), tone)
+        return obj.get_status_display()
 
     def save_model(self, request, obj, form, change):
         """Admin panel এ status approved করলে enrollment ও automatically active হয়ে যাবে।"""
@@ -87,24 +84,5 @@ class PaymentSubmissionAdmin(ModelAdmin):
             reject_payment_submission(obj, reviewed_by=request.user, rejection_reason=obj.rejection_reason)
 
 
-@admin.register(PaymentInstruction)
-class PaymentInstructionAdmin(ModelAdmin):
-    list_display = ("id", "payment_method_name", "has_image", "created_at")
-    search_fields = ("payment_method_name", "details")
 
-    class PaymentInstructionForm(forms.ModelForm):
-        class Meta:
-            model = PaymentInstruction
-            fields = "__all__"
-            widgets = {"details": forms.Textarea(attrs={"class": "rte-enabled", "rows": 8})}
-
-    form = PaymentInstructionForm
-
-    class Media:
-        js = ("js/admin_rte.js",)
-        css = {"all": ("css/admin_rte.css",)}
-
-    @admin.display(description="Image")
-    def has_image(self, obj):
-        return tone_badge("Uploaded", "emerald") if obj.image else tone_badge("Missing", "amber")
 

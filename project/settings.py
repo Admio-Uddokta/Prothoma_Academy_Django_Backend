@@ -64,7 +64,6 @@ INSTALLED_APPS = [
     'apps.payments',
     'apps.notifications',
     'apps.support',
-    'apps.content',
     'apps.reviews',
     'apps.teacher_dashboard',
     'apps.student_dashboard',
@@ -72,8 +71,6 @@ INSTALLED_APPS = [
     'apps.access_management',
     'apps.monitor',
     'apps.operations',
-    'apps.learning_management',
-    'apps.content_management',
 ]
 
 

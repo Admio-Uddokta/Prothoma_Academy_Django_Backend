@@ -125,7 +125,7 @@ class NotificationServicesAndViewsTestCase(TestCase):
         self.client.force_authenticate(user=self.admin)
 
         # GET all notifications via unified endpoint /api/notifications/
-        res = self.client.get("/api/notifications/")
+        res = self.client.get("/api/teacher/notifications/")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         body = res.json()
         self.assertIn("counts", body)
@@ -134,17 +134,17 @@ class NotificationServicesAndViewsTestCase(TestCase):
         self.assertEqual(body["counts"]["unread"], 2)
 
         # Filter by Tab 'announcement'
-        res_ann = self.client.get("/api/notifications/?tab=announcement")
+        res_ann = self.client.get("/api/teacher/notifications/?tab=announcement")
         self.assertEqual(res_ann.status_code, status.HTTP_200_OK)
         self.assertEqual(len(res_ann.json()["data"]), 1)
 
         # Filter by Tab 'unread'
-        res_unread = self.client.get("/api/notifications/?tab=unread")
+        res_unread = self.client.get("/api/teacher/notifications/?tab=unread")
         self.assertEqual(res_unread.status_code, status.HTTP_200_OK)
         self.assertEqual(len(res_unread.json()["data"]), 2)
 
         # Filter by Category 'payment'
-        res_cat = self.client.get("/api/notifications/?category=payment")
+        res_cat = self.client.get("/api/teacher/notifications/?category=payment")
         self.assertEqual(res_cat.status_code, status.HTTP_200_OK)
         self.assertEqual(len(res_cat.json()["data"]), 1)
 
@@ -156,7 +156,7 @@ class NotificationServicesAndViewsTestCase(TestCase):
             category=NotificationCategory.ASSESSMENT,
         )
         self.client.force_authenticate(user=self.teacher)
-        res_teacher = self.client.get("/api/notifications/")
+        res_teacher = self.client.get("/api/teacher/notifications/")
         self.assertEqual(res_teacher.status_code, status.HTTP_200_OK)
         teacher_body = res_teacher.json()
         # Teacher received the broadcast announcement (since send_to="all") + CQ attempt = 2 notifications
@@ -171,12 +171,12 @@ class NotificationServicesAndViewsTestCase(TestCase):
             "title": "HSC 27 Biology Class",
             "description": "Please prepare chapter 4 before class.",
         }
-        res = self.client.post("/api/notifications/announcements/", data=payload)
+        res = self.client.post("/api/teacher/notifications/announcements/", data=payload)
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
         self.assertEqual(res.json()["notified_count"], 2)
 
         # Non-admin / student shouldn't be allowed to create announcement
         self.client.force_authenticate(user=self.student1)
-        res_fail = self.client.post("/api/notifications/announcements/", data=payload)
+        res_fail = self.client.post("/api/teacher/notifications/announcements/", data=payload)
         self.assertEqual(res_fail.status_code, status.HTTP_403_FORBIDDEN)
 

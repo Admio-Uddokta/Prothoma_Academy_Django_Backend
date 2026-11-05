@@ -5,7 +5,6 @@ from django.utils import timezone
 from unfold.admin import ModelAdmin
 
 from apps.authentication.models import UserRole
-from apps.content.admin_utils import tone_badge
 from .models import StudentDeviceSession, StudentProfile
 
 
@@ -80,4 +79,4 @@ class StudentDeviceSessionAdmin(ModelAdmin):
 
     @admin.display(description="State")
     def session_state(self, obj):
-        return tone_badge("Active", "emerald") if obj.is_active and obj.expires_at > timezone.now() else tone_badge("Inactive", "rose")
+        return "Active" if obj.is_active and obj.expires_at > timezone.now() else "Inactive"

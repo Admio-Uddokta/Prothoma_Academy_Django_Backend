@@ -138,10 +138,11 @@ def create_managed_user(validated_data, files=None, request=None):
                         or TeacherProfile.objects.filter(user_id=assigned_teacher_id).first()
                     )
                     if teacher:
+                        teacher_user = teacher.user if hasattr(teacher, "user") else teacher
                         TeacherAccess.objects.filter(grantee=user).delete()
                         TeacherAccess.objects.create(
                             grantee=user,
-                            teacher=teacher,
+                            teacher=teacher_user,
                             granted_by=request.user if request else None,
                         )
 
@@ -157,7 +158,7 @@ def create_managed_user(validated_data, files=None, request=None):
     fresh_user = (
         User.objects.filter(pk=user.pk)
         .select_related("student_profile", "teacher_profile", "manager_profile")
-        .prefetch_related("teacher_accesses__teacher__user")
+        .prefetch_related("teacher_accesses__teacher__teacher_profile")
         .first()
         or user
     )
@@ -301,9 +302,10 @@ def update_managed_user(user, data, files=None, request=None):
                             or TeacherProfile.objects.filter(user_id=assigned_id).first()
                         )
                         if teacher and request:
+                            teacher_user = teacher.user if hasattr(teacher, "user") else teacher
                             TeacherAccess.objects.create(
                                 grantee=user,
-                                teacher=teacher,
+                                teacher=teacher_user,
                                 granted_by=request.user,
                             )
 
@@ -319,7 +321,7 @@ def update_managed_user(user, data, files=None, request=None):
     fresh_user = (
         User.objects.filter(pk=user.pk)
         .select_related("student_profile", "teacher_profile", "manager_profile")
-        .prefetch_related("teacher_accesses__teacher__user")
+        .prefetch_related("teacher_accesses__teacher__teacher_profile")
         .first()
         or user
     )

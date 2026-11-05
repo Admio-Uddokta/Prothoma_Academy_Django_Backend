@@ -1,10 +1,6 @@
 from rest_framework import serializers
 
-from apps.content.models import (
-    CourseCertificate,
-    Lesson,
-    LessonResource,
-)
+from apps.lessons.models import Lesson, LessonResource
 
 
 class LessonResourceSerializer(serializers.ModelSerializer):
@@ -50,10 +46,3 @@ class LessonSimpleSerializer(serializers.ModelSerializer):
         fields = ("id", "title", "slug", "is_preview", "is_published")
 
 
-class CertificateSerializer(serializers.ModelSerializer):
-    course_name = serializers.CharField(source="course.name", read_only=True)
-    issued_at = serializers.DateTimeField(read_only=True)
-
-    class Meta:
-        model = CourseCertificate
-        fields = ("id", "course", "course_name", "certificate_code", "issued_at")

@@ -6,7 +6,7 @@ from rest_framework.test import APIClient
 
 from apps.authentication.models import User, UserRole, UserStreak
 from apps.notifications.models import Notification
-from apps.student_dashboard.models import PointTransaction
+from apps.student_dashboard.models import PointTransaction, StudentProfile
 from apps.student_dashboard.services.learning import (
     award_daily_login_points,
     record_learning_activity,
@@ -110,6 +110,7 @@ class StudentDashboardViewTests(TestCase):
             role=UserRole.STUDENT,
             is_active=True,
         )
+        StudentProfile.objects.create(user=self.user, full_name="Dashboard Student")
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 

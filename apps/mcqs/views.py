@@ -5,7 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.content.services import get_module_access, has_course_access
+from apps.courses.services import get_module_access, has_course_access
 from apps.mcqs.models import (
     CQAttempt, CQQuestionAnswer, CourseCQ, CourseMCQ, MCQAttempt,
 )

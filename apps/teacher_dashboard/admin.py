@@ -15,16 +15,16 @@ class TeacherProfileForm(forms.ModelForm):
             "phone_number",
             "profile_picture",
             "bio",
-            "quote",
-            "teacher_institution",
-            "teacher_qualification",
-            "teacher_subject",
-            "teacher_experience_years",
-            "address",
+            "institution",
+            "designation",
+            "preferred_level",
+            "preferred_group",
+            "is_active",
             "assigned_categories",
         )
         widgets = {
-            "teacher_institution": forms.TextInput(attrs={"class": "w-full"}),
+            "institution": forms.TextInput(attrs={"class": "w-full"}),
+            "designation": forms.TextInput(attrs={"class": "w-full"}),
         }
 
     def __init__(self, *args, **kwargs):
@@ -33,22 +33,23 @@ class TeacherProfileForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        if self.instance and self.instance.pk and self.instance.role != UserRole.TEACHER:
-            self.add_error(None, "This profile is not a teacher profile.")
+        user = cleaned.get("user") or getattr(self.instance, "user", None)
+        if user and user.role != UserRole.TEACHER:
+            self.add_error(None, "This profile's user is not a teacher.")
         return cleaned
 
 
 @admin.register(TeacherProfile)
 class TeacherProfileAdmin(ModelAdmin):
     form = TeacherProfileForm
-    list_display = ("user", "full_name", "category_total", "assigned_category_list")
-    search_fields = ("user__email", "full_name", "teacher_institution")
-    list_filter = ("assigned_categories",)
+    list_display = ("user", "full_name", "institution", "designation", "category_total", "assigned_category_list")
+    search_fields = ("user__email", "full_name", "institution", "designation")
+    list_filter = ("is_active", "assigned_categories")
     autocomplete_fields = ("user", "assigned_categories")
 
     fieldsets = (
-        ("Teacher", {"fields": ("user", "full_name", "phone_number", "profile_picture", "bio", "quote", "address")}),
-        ("Professional Info", {"fields": ("teacher_institution", "teacher_subject", "teacher_experience_years")}),
+        ("Teacher", {"fields": ("user", "full_name", "phone_number", "profile_picture", "bio", "is_active")}),
+        ("Professional Info", {"fields": ("institution", "designation", "preferred_level", "preferred_group")}),
         ("Access", {"fields": ("assigned_categories",)}),
     )
 

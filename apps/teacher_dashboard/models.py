@@ -19,109 +19,104 @@ class TeacherProfile(models.Model):
         on_delete=models.CASCADE,
         related_name="teacher_profile",
     )
+    full_name = models.CharField(max_length=255, blank=True)
+    phone_number = models.CharField(max_length=20, blank=True)
+    bio = models.TextField(blank=True)
+    institution = models.CharField(max_length=255, blank=True)
+    designation = models.CharField(max_length=255, blank=True)
+    preferred_level = models.CharField(max_length=100, blank=True)
+    preferred_group = models.CharField(max_length=100, blank=True)
     profile_picture = models.ImageField(upload_to="profile_pictures/", blank=True, null=True)
-    full_name = models.CharField(max_length=160, blank=True, default="")
-    phone_number = models.CharField(max_length=20, blank=True, default="")
     address = models.TextField(blank=True, default="")
-    bio = models.TextField(blank=True, default="")
     quote = models.TextField(blank=True, default="")
-
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
     teacher_qualification = models.CharField(max_length=180, blank=True, default="")
     teacher_institution = models.CharField(max_length=180, blank=True, default="")
-    teacher_subject = models.JSONField(
-        default=list,
-        blank=True,
-        help_text="A list of subjects taught by this teacher.",
-    )
+    teacher_subject = models.JSONField(default=list, blank=True)
     teacher_experience_years = models.PositiveSmallIntegerField(blank=True, null=True)
     assigned_categories = models.ManyToManyField(
         "courses.Category",
-        blank=True,
         related_name="assigned_teachers",
-        help_text="Categories that this teacher is allowed to manage.",
+        blank=True,
     )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     objects = TeacherProfileManager()
 
-    class Meta:
-        ordering = ["-created_at"]
-        verbose_name = "Teacher profile"
-        verbose_name_plural = "Teacher profiles"
-
-    @property
-    def role(self):
-        return UserRole.TEACHER
-
-    @property
-    def avatar(self):
-        return self.profile_picture
-
-    @property
-    def institution(self):
-        return self.teacher_institution
+    def __str__(self):
+        return f"{self.user.email} (Teacher Profile)"
 
     def save(self, *args, **kwargs):
-        is_new = self._state.adding
-        if self.user_id:
-            user = self.user
-            updated_fields = []
-
-            if is_new:
-                if not self.full_name and getattr(user, "_initial_full_name", ""):
-                    self.full_name = getattr(user, "_initial_full_name", "")
-                if not self.phone_number and user.phone_number:
-                    self.phone_number = user.phone_number
-
-            if self.phone_number != user.phone_number:
-                user.phone_number = self.phone_number
-                updated_fields.append("phone_number")
-
-            if is_new and user.role not in [
-                UserRole.SUPER_ADMIN,
-                UserRole.ADMIN,
-                UserRole.MANAGER,
-            ]:
-                if user.role != UserRole.TEACHER:
-                    user.role = UserRole.TEACHER
-                    updated_fields.append("role")
-
-            if updated_fields:
-                user.save(update_fields=updated_fields)
+        if not self.full_name and self.user:
+            self.full_name = self.user.get_full_name()
+        if not self.phone_number and self.user:
+            self.phone_number = self.user.phone_number or ""
+        if self.teacher_institution:
+            self.institution = self.teacher_institution
+        elif self.institution:
+            self.teacher_institution = self.institution
+        if self.teacher_qualification:
+            self.designation = self.teacher_qualification
+        elif self.designation:
+            self.teacher_qualification = self.designation
         super().save(*args, **kwargs)
 
-    @property
-    def assigned_subcategories(self):
-        from apps.courses.models import Subcategory
 
-        if not self.pk:
-            return Subcategory.objects.none()
-        return Subcategory.objects.filter(category__in=self.assigned_categories.all()).select_related("category")
+class TeacherAccessManager(models.Manager):
+    def grants_for_teacher(self, teacher_user):
+        return self.filter(teacher=teacher_user).select_related("grantee")
+
+    def teachers_for_grantee(self, grantee_user):
+        return self.filter(grantee=grantee_user).select_related("teacher")
+
+    def has_access(self, grantee_user, teacher_user):
+        if grantee_user.role == UserRole.SUPER_ADMIN:
+            return True
+        if grantee_user == teacher_user:
+            return True
+        return self.filter(grantee=grantee_user, teacher=teacher_user).exists()
 
 
 class TeacherAccess(models.Model):
-    """Access grant used by admin and manager users without changing teacher APIs."""
+    """Explicit access grant permitting a Manager or Admin to act on behalf of a Teacher.
+
+    Role Constraints:
+    - Grantee MUST be `admin` or `manager`.
+    - Teacher MUST be `teacher`.
+    - If grantee is `manager`: can have at most ONE active grant (one teacher per manager).
+    - If grantee is `admin`: can have multiple grants (assigned to multiple teachers).
+    - Super admins bypass this table entirely (implicit global access).
+    """
 
     grantee = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="teacher_accesses",
+        help_text="The manager or admin user receiving access to the teacher's data.",
     )
     teacher = models.ForeignKey(
-        TeacherProfile,
+        settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
-        related_name="access_grants",
+        related_name="assigned_managers",
+        help_text="The teacher whose data the grantee can manage.",
     )
     granted_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="granted_teacher_accesses",
+        related_name="delegated_teacher_accesses",
+        help_text="The user (teacher or superadmin) who created this grant.",
     )
+    can_manage_courses = models.BooleanField(default=True)
+    can_manage_payments = models.BooleanField(default=True)
+    can_manage_students = models.BooleanField(default=True)
+    can_view_analytics = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TeacherAccessManager()
 
     class Meta:
         constraints = [
@@ -129,8 +124,6 @@ class TeacherAccess(models.Model):
         ]
 
     def clean(self):
-        from apps.authentication.models import UserRole
-
         if self.grantee.role not in (UserRole.ADMIN, UserRole.MANAGER):
             raise ValidationError("Only Admin or Manager users can receive a teacher access grant.")
         if self.grantee.role == UserRole.MANAGER:

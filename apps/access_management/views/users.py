@@ -56,7 +56,7 @@ class AdminUserManagementListView(APIView):
         queryset = (
             User.objects.all()
             .select_related("student_profile", "teacher_profile", "manager_profile")
-            .prefetch_related("teacher_accesses__teacher__user")
+            .prefetch_related("teacher_accesses__teacher__teacher_profile")
             .order_by("-date_joined")
         )
 
@@ -177,7 +177,7 @@ class AdminUserManagementDetailView(APIView):
     def get(self, request, pk):
         user = get_object_or_404(
             User.objects.select_related("student_profile", "teacher_profile", "manager_profile")
-            .prefetch_related("teacher_accesses__teacher__user"),
+            .prefetch_related("teacher_accesses__teacher__teacher_profile"),
             pk=pk,
         )
         return Response({"data": UserSummarySerializer(user, context={"request": request}).data}, status=status.HTTP_200_OK)

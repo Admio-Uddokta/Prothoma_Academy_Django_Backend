@@ -74,7 +74,7 @@ class OperationsEndpointsTestCase(TestCase):
         )
 
     def test_operations_payments_list_endpoint(self):
-        response = self.client.get("/api/operations/payments/")
+        response = self.client.get("/api/teacher/payments/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("data", response.data)
         self.assertIn("pagination", response.data)
@@ -90,7 +90,7 @@ class OperationsEndpointsTestCase(TestCase):
         self.assertEqual(item["status"], PaymentSubmissionStatus.PENDING)
 
     def test_operations_payments_stats_endpoint(self):
-        response = self.client.get("/api/operations/payments/stats/")
+        response = self.client.get("/api/teacher/payments/stats/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         stats = response.data.get("data", response.data)
         self.assertIn("total_payments", stats)
@@ -103,14 +103,14 @@ class OperationsEndpointsTestCase(TestCase):
         self.assertEqual(stats["rejected_payments"]["count"], 0)
 
     def test_operations_payment_detail_view(self):
-        response = self.client.get(f"/api/operations/payments/{self.submission.id}/")
+        response = self.client.get(f"/api/teacher/payments/{self.submission.id}/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["data"]["id"], self.submission.id)
         self.assertEqual(response.data["data"]["transaction_id"], "ahdnsll3r3rn")
 
     def test_operations_payment_approve_flow(self):
         # Test direct approve endpoint
-        response = self.client.post(f"/api/operations/payments/{self.submission.id}/approve/")
+        response = self.client.post(f"/api/teacher/payments/{self.submission.id}/approve/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.submission.refresh_from_db()
         self.assertEqual(self.submission.status, PaymentSubmissionStatus.APPROVED)
@@ -125,7 +125,7 @@ class OperationsEndpointsTestCase(TestCase):
         # Test direct reject endpoint with reason
         reason = "Transaction ID did not match bank record."
         response = self.client.post(
-            f"/api/operations/payments/{self.submission.id}/reject/",
+            f"/api/teacher/payments/{self.submission.id}/reject/",
             {"rejection_reason": reason},
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -136,16 +136,16 @@ class OperationsEndpointsTestCase(TestCase):
 
     def test_cannot_modify_already_reviewed_submission(self):
         # 1. Approve first
-        res = self.client.post(f"/api/operations/payments/{self.submission.id}/approve/")
+        res = self.client.post(f"/api/teacher/payments/{self.submission.id}/approve/")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
 
         # 2. Try to re-approve -> Should fail (400)
-        re_approve_res = self.client.post(f"/api/operations/payments/{self.submission.id}/approve/")
+        re_approve_res = self.client.post(f"/api/teacher/payments/{self.submission.id}/approve/")
         self.assertEqual(re_approve_res.status_code, status.HTTP_400_BAD_REQUEST)
 
         # 3. Try to reject an already approved submission -> Should fail (400)
         reject_res = self.client.post(
-            f"/api/operations/payments/{self.submission.id}/reject/",
+            f"/api/teacher/payments/{self.submission.id}/reject/",
             {"rejection_reason": "Change my mind"},
         )
         self.assertEqual(reject_res.status_code, status.HTTP_400_BAD_REQUEST)
@@ -153,30 +153,30 @@ class OperationsEndpointsTestCase(TestCase):
     def test_reject_without_reason_fails(self):
         # Rejection reason is required
         response = self.client.post(
-            f"/api/operations/payments/{self.submission.id}/reject/",
+            f"/api/teacher/payments/{self.submission.id}/reject/",
             {"rejection_reason": ""},
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_operations_payment_search_and_filter(self):
         # Filter by status
-        res = self.client.get("/api/operations/payments/?status=pending")
+        res = self.client.get("/api/teacher/payments/?status=pending")
         self.assertEqual(len(res.data["data"]), 1)
 
-        res_approved = self.client.get("/api/operations/payments/?status=approved")
+        res_approved = self.client.get("/api/teacher/payments/?status=approved")
         self.assertEqual(len(res_approved.data["data"]), 0)
 
         # Search by transaction ID
-        res_search = self.client.get("/api/operations/payments/?search=ahdnsll3r3rn")
+        res_search = self.client.get("/api/teacher/payments/?search=ahdnsll3r3rn")
         self.assertEqual(len(res_search.data["data"]), 1)
 
         # Search by nonexistent
-        res_none = self.client.get("/api/operations/payments/?search=nonexistent_trx")
+        res_none = self.client.get("/api/teacher/payments/?search=nonexistent_trx")
         self.assertEqual(len(res_none.data["data"]), 0)
 
     def test_operations_enrollments_list_and_create(self):
         # Create manual enrollment
-        response = self.client.post("/api/operations/enrollments/", {
+        response = self.client.post("/api/teacher/payments/enrollments/", {
             "user_id": self.student_user.id,
             "course_id": self.course.id,
             "enrollment_reason": "Special scholarship enrollment",
@@ -192,17 +192,17 @@ class OperationsEndpointsTestCase(TestCase):
         self.assertEqual(response.data["data"]["category_name"], "HSC")
 
         # List enrollments
-        list_res = self.client.get("/api/operations/enrollments/")
+        list_res = self.client.get("/api/teacher/payments/enrollments/")
         self.assertEqual(list_res.status_code, status.HTTP_200_OK)
         self.assertGreaterEqual(len(list_res.data["data"]), 1)
 
         # Filter by status
-        list_active = self.client.get("/api/operations/enrollments/?status=active")
+        list_active = self.client.get("/api/teacher/payments/enrollments/?status=active")
         self.assertEqual(list_active.status_code, status.HTTP_200_OK)
         self.assertEqual(len(list_active.data["data"]), 1)
 
         # Search by student email
-        search_res = self.client.get(f"/api/operations/enrollments/?search={self.student_user.email}")
+        search_res = self.client.get(f"/api/teacher/payments/enrollments/?search={self.student_user.email}")
         self.assertEqual(search_res.status_code, status.HTTP_200_OK)
         self.assertEqual(len(search_res.data["data"]), 1)
 
@@ -214,7 +214,7 @@ class OperationsEndpointsTestCase(TestCase):
             status=EnrollmentStatus.ACTIVE,
             granted_by=self.admin_user,
         )
-        response = self.client.get("/api/operations/enrollments/stats/")
+        response = self.client.get("/api/teacher/payments/enrollments/stats/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         stats = response.data.get("data", response.data)
         self.assertIn("total_enrollments", stats)
@@ -233,20 +233,20 @@ class OperationsEndpointsTestCase(TestCase):
         )
 
         # Direct Activate
-        act_res = self.client.post(f"/api/operations/enrollments/{enrollment.id}/activate/")
+        act_res = self.client.post(f"/api/teacher/payments/enrollments/{enrollment.id}/activate/")
         self.assertEqual(act_res.status_code, status.HTTP_200_OK)
         enrollment.refresh_from_db()
         self.assertEqual(enrollment.status, EnrollmentStatus.ACTIVE)
 
         # Direct Revoke
-        rev_res = self.client.post(f"/api/operations/enrollments/{enrollment.id}/revoke/")
+        rev_res = self.client.post(f"/api/teacher/payments/enrollments/{enrollment.id}/revoke/")
         self.assertEqual(rev_res.status_code, status.HTTP_200_OK)
         enrollment.refresh_from_db()
         self.assertEqual(enrollment.status, EnrollmentStatus.REVOKED)
 
         # PATCH endpoint
         patch_res = self.client.patch(
-            f"/api/operations/enrollments/{enrollment.id}/",
+            f"/api/teacher/payments/enrollments/{enrollment.id}/",
             {"status": "active"},
         )
         self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
@@ -254,7 +254,7 @@ class OperationsEndpointsTestCase(TestCase):
         self.assertEqual(enrollment.status, EnrollmentStatus.ACTIVE)
 
     def test_operations_student_search(self):
-        response = self.client.get("/api/operations/students/search/?search=student_test")
+        response = self.client.get("/api/teacher/payments/students/search/?search=student_test")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("data", response.data)
         self.assertEqual(len(response.data["data"]), 1)
@@ -263,7 +263,7 @@ class OperationsEndpointsTestCase(TestCase):
         self.assertEqual(student_data["user_id"], self.student_user.id)
 
     def test_operations_course_lookup(self):
-        response = self.client.get(f"/api/operations/courses/lookup/?category_id={self.category.id}")
+        response = self.client.get(f"/api/teacher/payments/courses/?category_id={self.category.id}")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("data", response.data)
         data = response.data["data"]
@@ -391,7 +391,7 @@ class ApprovalsEndpointsTestCase(TestCase):
         )
 
     def test_approvals_list_endpoint(self):
-        response = self.client.get("/api/operations/approvals/")
+        response = self.client.get("/api/teacher/operations/approvals/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("data", response.data)
         data = response.data["data"]
@@ -411,29 +411,29 @@ class ApprovalsEndpointsTestCase(TestCase):
 
     def test_approvals_filtering_by_status_and_type(self):
         # Filter by pending status
-        resp_pending = self.client.get("/api/operations/approvals/?status=pending")
+        resp_pending = self.client.get("/api/teacher/operations/approvals/?status=pending")
         self.assertEqual(resp_pending.status_code, status.HTTP_200_OK)
         for row in resp_pending.data["data"]:
             self.assertEqual(row["status"], "pending")
 
         # Filter by type
-        resp_mcq = self.client.get("/api/operations/approvals/?type=mcq")
+        resp_mcq = self.client.get("/api/teacher/operations/approvals/?type=mcq")
         self.assertEqual(resp_mcq.status_code, status.HTTP_200_OK)
         self.assertEqual(len(resp_mcq.data["data"]), 1)
         self.assertEqual(resp_mcq.data["data"][0]["type"], "mcq")
 
     def test_approvals_filtering_by_course_and_search(self):
-        resp_course = self.client.get("/api/operations/approvals/?course=Chemistry")
+        resp_course = self.client.get("/api/teacher/operations/approvals/?course=Chemistry")
         self.assertEqual(resp_course.status_code, status.HTTP_200_OK)
         self.assertGreaterEqual(len(resp_course.data["data"]), 3)
 
-        resp_search = self.client.get("/api/operations/approvals/?search=Nadia")
+        resp_search = self.client.get("/api/teacher/operations/approvals/?search=Nadia")
         self.assertEqual(resp_search.status_code, status.HTTP_200_OK)
         self.assertEqual(len(resp_search.data["data"]), 1)
         self.assertEqual(resp_search.data["data"][0]["request"]["title"], "Nadia Islam — Profile Update")
 
     def test_approvals_stats_kpi_cards(self):
-        response = self.client.get("/api/operations/approvals/stats/")
+        response = self.client.get("/api/teacher/operations/approvals/stats/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         stats = response.data["data"]
 
@@ -446,7 +446,7 @@ class ApprovalsEndpointsTestCase(TestCase):
         self.assertGreaterEqual(stats["rejected_approvals"]["value"], 1)
 
     def test_review_approval_detail_modal(self):
-        response = self.client.get(f"/api/operations/approvals/{self.req_mcq.id}/")
+        response = self.client.get(f"/api/teacher/operations/approvals/{self.req_mcq.id}/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         item = response.data["data"]
 
@@ -456,7 +456,7 @@ class ApprovalsEndpointsTestCase(TestCase):
         self.assertEqual(len(item["content_payload"]["questions"]), 1)
 
     def test_view_approval_detail_with_review_feedback(self):
-        response = self.client.get(f"/api/operations/approvals/{self.req_course_rejected.id}/")
+        response = self.client.get(f"/api/teacher/operations/approvals/{self.req_course_rejected.id}/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         item = response.data["data"]
 
@@ -466,7 +466,7 @@ class ApprovalsEndpointsTestCase(TestCase):
 
     def test_approval_approve_action(self):
         response = self.client.post(
-            f"/api/operations/approvals/{self.req_mcq.id}/action/",
+            f"/api/teacher/operations/approvals/{self.req_mcq.id}/action/",
             data={"action": "approve"},
             format="json",
         )
@@ -483,7 +483,7 @@ class ApprovalsEndpointsTestCase(TestCase):
     def test_approval_reject_action_with_reason(self):
         # 1. Missing rejection reason should fail
         resp_fail = self.client.post(
-            f"/api/operations/approvals/{self.req_lesson.id}/action/",
+            f"/api/teacher/operations/approvals/{self.req_lesson.id}/action/",
             data={"action": "reject", "rejection_reason": ""},
             format="json",
         )
@@ -492,7 +492,7 @@ class ApprovalsEndpointsTestCase(TestCase):
         # 2. Valid rejection reason succeeds
         feedback_text = "The article needs clearer examples in section 3."
         resp_ok = self.client.post(
-            f"/api/operations/approvals/{self.req_lesson.id}/action/",
+            f"/api/teacher/operations/approvals/{self.req_lesson.id}/action/",
             data={"action": "reject", "rejection_reason": feedback_text},
             format="json",
         )

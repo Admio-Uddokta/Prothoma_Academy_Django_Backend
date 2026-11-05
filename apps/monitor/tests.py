@@ -88,7 +88,7 @@ class MonitorEndpointsTestCase(TestCase):
         )
 
     def test_monitor_activity_logs_endpoint(self):
-        response = self.client.get("/api/monitor/activity-logs/")
+        response = self.client.get("/api/teacher/monitor/activity-logs/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("data", response.data)
         data = response.data["data"]
@@ -106,7 +106,7 @@ class MonitorEndpointsTestCase(TestCase):
 
     def test_activity_logs_filtering_by_role(self):
         # Filter by student role
-        response = self.client.get("/api/monitor/activity-logs/?role=student")
+        response = self.client.get("/api/teacher/monitor/activity-logs/?role=student")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         data = response.data["data"]
         self.assertEqual(len(data), 2)
@@ -114,7 +114,7 @@ class MonitorEndpointsTestCase(TestCase):
             self.assertEqual(row["actor_role"], "student")
 
         # Filter by teacher role
-        response_teacher = self.client.get("/api/monitor/activity-logs/?role=teacher")
+        response_teacher = self.client.get("/api/teacher/monitor/activity-logs/?role=teacher")
         self.assertEqual(response_teacher.status_code, status.HTTP_200_OK)
         data_teacher = response_teacher.data["data"]
         self.assertEqual(len(data_teacher), 1)
@@ -122,7 +122,7 @@ class MonitorEndpointsTestCase(TestCase):
 
     def test_activity_logs_filtering_by_category_and_date(self):
         # Category filter
-        response = self.client.get("/api/monitor/activity-logs/?category=payment")
+        response = self.client.get("/api/teacher/monitor/activity-logs/?category=payment")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         data = response.data["data"]
         self.assertEqual(len(data), 1)
@@ -130,42 +130,42 @@ class MonitorEndpointsTestCase(TestCase):
 
         # Date filter
         today_str = timezone.localdate().isoformat()
-        response_date = self.client.get(f"/api/monitor/activity-logs/?date={today_str}")
+        response_date = self.client.get(f"/api/teacher/monitor/activity-logs/?date={today_str}")
         self.assertEqual(response_date.status_code, status.HTTP_200_OK)
         self.assertGreaterEqual(len(response_date.data["data"]), 4)
 
     def test_activity_logs_search(self):
         # Search by phone number
-        response = self.client.get("/api/monitor/activity-logs/?search=01811113333")
+        response = self.client.get("/api/teacher/monitor/activity-logs/?search=01811113333")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data["data"]), 1)
         self.assertEqual(response.data["data"][0]["title"], "Applied to teach Biology")
 
         # Search by title
-        response_title = self.client.get("/api/monitor/activity-logs/?search=bKash")
+        response_title = self.client.get("/api/teacher/monitor/activity-logs/?search=bKash")
         self.assertEqual(response_title.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response_title.data["data"]), 1)
 
         # Search by log ID in search query
-        response_log_id = self.client.get(f"/api/monitor/activity-logs/?search={self.log_payment.id}")
+        response_log_id = self.client.get(f"/api/teacher/monitor/activity-logs/?search={self.log_payment.id}")
         self.assertEqual(response_log_id.status_code, status.HTTP_200_OK)
         matched_ids = [row["id"] for row in response_log_id.data["data"]]
         self.assertIn(self.log_payment.id, matched_ids)
 
         # Search by actor / user ID in actor_id query param
-        response_actor = self.client.get(f"/api/monitor/activity-logs/?actor_id={self.teacher_user.id}")
+        response_actor = self.client.get(f"/api/teacher/monitor/activity-logs/?actor_id={self.teacher_user.id}")
         self.assertEqual(response_actor.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response_actor.data["data"]), 1)
         self.assertEqual(response_actor.data["data"][0]["id"], self.log_teacher.id)
 
         # Search by specific log id query param
-        response_by_id = self.client.get(f"/api/monitor/activity-logs/?id={self.log_enroll.id}")
+        response_by_id = self.client.get(f"/api/teacher/monitor/activity-logs/?id={self.log_enroll.id}")
         self.assertEqual(response_by_id.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response_by_id.data["data"]), 1)
         self.assertEqual(response_by_id.data["data"][0]["id"], self.log_enroll.id)
 
     def test_activity_stats_endpoint(self):
-        response = self.client.get("/api/monitor/activity-logs/stats/")
+        response = self.client.get("/api/teacher/monitor/activity-logs/stats/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         stats = response.data["data"]
 
@@ -179,7 +179,7 @@ class MonitorEndpointsTestCase(TestCase):
         self.assertEqual(stats["today_activities"]["label"], "Today's Activities")
 
     def test_activity_detail_endpoint(self):
-        response = self.client.get(f"/api/monitor/activity-logs/{self.log_payment.id}/")
+        response = self.client.get(f"/api/teacher/monitor/activity-logs/{self.log_payment.id}/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         item = response.data["data"]
         self.assertEqual(item["id"], self.log_payment.id)

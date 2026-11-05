@@ -1,45 +1,43 @@
+from django.db.models import Count, Prefetch, Q
+from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from django.db.models import Prefetch, Count, Q
 
-from apps.courses.models import Course, Bundle, CourseCertificate, Category, Subcategory
-from apps.courses.serializers import (
-    CourseListSerializer,
-    CertificateSerializer,
-    StudentBundleSerializer,
-    CategorySimpleSerializer,
-    CategorySerializer,
-)
-from apps.lessons.models import Lesson, Module, ModuleVideoLecture
-from apps.mcqs.models import CourseCQ, CourseMCQ
-from apps.student_dashboard.models import (
-    CourseProgress, LessonProgress, ModuleVideoProgress, ProgressStatus,
-)
-from apps.mcqs.models import CQAttempt, MCQAttempt
-from apps.payments.models import (
-    PaymentInstruction,
-    PaymentSubmission,
-    PaymentSubmissionStatus,
-    CourseEnrollment,
-    EnrollmentStatus,
-)
-from apps.content.services import (
-    create_or_update_payment_submission,
-    ensure_enrollment,
-    get_owned_course_ids,
-    get_module_access,
-    has_course_access,
-)
-
-from django.shortcuts import get_object_or_404
+from apps.courses.models import Bundle, Category, Course, Subcategory
 from apps.courses.permissions import CategoryPermission, SubcategoryPermission
 from apps.courses.serializers import (
-    CategorySubcategorySerializer,
     CategoryCreateUpdateSerializer,
-    SubcategoryItemSerializer,
+    CategorySerializer,
+    CategorySubcategorySerializer,
+    CourseListSerializer,
+    StudentBundleSerializer,
     SubcategoryCreateUpdateSerializer,
+    SubcategoryItemSerializer,
+)
+from apps.courses.services import (
+    get_module_access,
+    get_owned_course_ids,
+    has_course_access,
+)
+from apps.lessons.models import Lesson, Module, ModuleVideoLecture
+from apps.mcqs.models import CourseCQ, CourseMCQ, CQAttempt, MCQAttempt
+from apps.payments.models import (
+    CourseEnrollment,
+    EnrollmentStatus,
+    PaymentSubmission,
+    PaymentSubmissionStatus,
+)
+from apps.payments.payments import (
+    create_or_update_payment_submission,
+    ensure_enrollment,
+)
+from apps.student_dashboard.models import (
+    CourseProgress,
+    LessonProgress,
+    ModuleVideoProgress,
+    ProgressStatus,
 )
 
 class StudentCategorySubCategoryListView(APIView):
@@ -672,12 +670,7 @@ class StudentMyCoursesView(APIView):
             status__in=[EnrollmentStatus.ACTIVE, EnrollmentStatus.PENDING],
         ).select_related("course")
 
-        certificate_map = {
-            certificate.course_id: CertificateSerializer(certificate).data
-            for certificate in CourseCertificate.objects.filter(user=request.user).select_related(
-                "course"
-            )
-        }
+        
 
         enrollment_status_map = {
             enrollment.course_id: enrollment.status for enrollment in enrollments
@@ -702,7 +695,6 @@ class StudentMyCoursesView(APIView):
             data.append(
                 {
                     "course": course,
-                    "certificate": certificate_map.get(course["id"]),
                     "status": enrollment_status_map[course["id"]],
                     "progress_percent": progress_map.get(course["id"], 0),
                 }
@@ -724,25 +716,7 @@ class StudentPurchaseInfoView(APIView):
                 {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
             )
 
-        payment_instructions = PaymentInstruction.objects.order_by(
-            "payment_method_name"
-        ).all()
-        latest_submission = (
-            PaymentSubmission.objects.filter(user=request.user, course=course)
-            .order_by("-submitted_at")
-            .first()
-        )
-
-        instructions_data = [
-            {
-                "id": pi.id,
-                "payment_method_name": pi.payment_method_name,
-                "details": pi.instruction,
-                "image": request.build_absolute_uri(pi.image.url) if pi.image else None,
-            }
-            for pi in payment_instructions
-        ]
-
+        
         return Response(
             {
                 "message": "Purchase info retrieved successfully",
@@ -755,14 +729,7 @@ class StudentPurchaseInfoView(APIView):
                         },
                     ).data,
                     "has_access": has_course_access(request.user, course),
-                    "payment_instructions": instructions_data,
-                    "latest_submission": {
-                        "status": latest_submission.status if latest_submission else None,
-                        "transaction_id": latest_submission.transaction_id if latest_submission else None,
-                        "rejection_reason": latest_submission.rejection_reason if latest_submission else "",
-                    }
-                    if latest_submission
-                    else None,
+                    
                 },
             },
             status=status.HTTP_200_OK,

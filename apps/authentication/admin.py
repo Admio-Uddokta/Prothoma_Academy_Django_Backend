@@ -6,7 +6,6 @@ from django.utils import timezone
 from unfold.admin import ModelAdmin
 
 from apps.authentication.models import OTP, UserRole
-from apps.content.admin import tone_badge
 
 
 User = get_user_model()
@@ -92,10 +91,10 @@ class UserAdmin(DjangoUserAdmin, ModelAdmin):
     def profile_role(self, obj):
         role = getattr(obj, "role", None)
         if role == UserRole.TEACHER:
-            return tone_badge("Teacher", "blue")
+            return "Teacher"
         if role == UserRole.STUDENT:
-            return tone_badge("Student", "teal")
-        return tone_badge("No profile", "amber")
+            return "Student"
+        return "No profile"
 
     @admin.display(description="Enrollments", ordering="active_enrollment_total")
     def active_enrollments(self, obj):
@@ -116,7 +115,7 @@ class OtpAdmin(ModelAdmin):
     @admin.display(description="State")
     def otp_state(self, obj):
         if obj.is_used:
-            return tone_badge("Used", "emerald")
+            return "Used"
         if obj.expires_at <= timezone.now():
-            return tone_badge("Expired", "rose")
-        return tone_badge("Available", "amber")
+            return "Expired"
+        return "Available"

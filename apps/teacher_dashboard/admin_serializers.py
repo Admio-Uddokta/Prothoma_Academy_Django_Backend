@@ -3,8 +3,8 @@ from rest_framework import serializers
 from apps.authentication.models import OTP, User
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile
-from apps.courses.models import Category, Course, CourseCertificate, Bundle, BundleCourse
-from apps.payments.models import CourseEnrollment, PaymentInstruction, PaymentSubmission
+from apps.courses.models import Category, Course, Bundle, BundleCourse
+from apps.payments.models import CourseEnrollment, PaymentSubmission
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -199,48 +199,6 @@ class AdminEnrollmentSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = fields
-
-
-class AdminCertificateSerializer(serializers.ModelSerializer):
-    user = UserNestedSerializer(read_only=True)
-    course = CourseNestedSerializer(read_only=True)
-
-    class Meta:
-        model = CourseCertificate
-        fields = (
-            "id",
-            "user",
-            "course",
-            "certificate_code",
-            "issued_at",
-        )
-        read_only_fields = fields
-
-
-class AdminPaymentInstructionSerializer(serializers.ModelSerializer):
-    details = serializers.SerializerMethodField()
-    image = serializers.SerializerMethodField()
-
-    class Meta:
-        model = PaymentInstruction
-        fields = (
-            "id",
-            "payment_method_name",
-            "details",
-            "image",
-            "created_at",
-        )
-        read_only_fields = fields
-
-    def get_details(self, obj):
-        return getattr(obj, "instruction", "")
-
-    def get_image(self, obj):
-        request = self.context.get("request")
-        picture = getattr(obj, "image", None)
-        if picture:
-            return request.build_absolute_uri(picture.url) if request else picture.url
-        return None
 
 
 class CourseSimpleSerializer(serializers.ModelSerializer):

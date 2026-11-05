@@ -1,41 +1,40 @@
 from django.conf import settings
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework import status
+from django.db.models import Max, Prefetch, Q
+from django.shortcuts import get_object_or_404
+from rest_framework import status, viewsets
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
-from apps.content import models
-from apps.courses.models import Course
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.authentication.serializers import TeacherProfileSerializer
+from apps.courses.models import Category, Course, Subcategory
+from apps.courses.views import (
+    CategoryDetailUpdateDeleteView as CategoryUpdateDeleteView,
+    CategoryListCreateView as CategoryCreateView,
+    CategoryListCreateView as CategorySubcategoryListView,
+    SubcategoryDetailUpdateDeleteView,
+    SubcategoryListCreateView as SubcategoryCreateView,
+)
 from apps.lessons.models import Lesson, LessonResource, Module, ModuleVideoLecture
 from apps.lessons.serializers import ModuleVideoLectureSerializer
-from apps.mcqs.models import CourseMCQ, CourseMCQQuestion
+from apps.mcqs.models import CourseCQ, CourseCQQuestion, CourseMCQ, CourseMCQQuestion, CQAttempt
+
 from .models import TeacherProfile
-from apps.courses.models import Category, Subcategory
-from django.db.models import Q, Prefetch
-from apps.authentication.serializers import TeacherProfileSerializer
-from rest_framework import viewsets, status
-from apps.mcqs.models import CourseCQ, CourseCQQuestion, CQAttempt
-from .serializers import CourseCQSerializer, CourseCQQuestionSerializer, CQAttemptSerializer
 from .serializers import (
     CategoryCreateSerializer,
     CategorySubcategorySerializer,
+    CourseCQQuestionSerializer,
+    CourseCQSerializer,
+    CourseMCQCreateSerializer,
+    CourseMCQListSerializer,
+    CourseMCQQuestionCreateSerializer,
     CourseSerializer,
+    CQAttemptSerializer,
     LessonCreateSerializer,
     LessonSerializer,
     ModuleSerializer,
     SubcategorySerializer,
-    CourseMCQListSerializer,
-    CourseMCQCreateSerializer,
-    CourseMCQQuestionCreateSerializer,
-)
-from django.shortcuts import get_object_or_404
-from django.db.models import Max
-# -------------------------------- Category Subcategory Views (Forwarded to apps.courses.views) --------------------------------
-from apps.courses.views import (
-    CategoryListCreateView as CategorySubcategoryListView,
-    CategoryListCreateView as CategoryCreateView,
-    CategoryDetailUpdateDeleteView as CategoryUpdateDeleteView,
-    SubcategoryListCreateView as SubcategoryCreateView,
-    SubcategoryDetailUpdateDeleteView,
 )
 
 # -------------------------------- Course Views--------------------------------
@@ -810,7 +809,6 @@ class ModuleVideoLectureView(APIView):
     def _get_lecture(self, request):
         lecture_id = request.query_params.get("lecture_id")
         if not lecture_id:
-            from rest_framework.exceptions import ValidationError
             raise ValidationError({"lecture_id": "This query parameter is required."})
         lecture = get_object_or_404(
             ModuleVideoLecture.objects.select_related("module__course"), id=lecture_id
@@ -818,7 +816,6 @@ class ModuleVideoLectureView(APIView):
         if not request.user.is_staff and lecture.module.course.teacher_id != getattr(
             getattr(request.user, "teacher_profile", None), "id", None
         ):
-            from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("You can only manage your own course content.")
         return lecture
 

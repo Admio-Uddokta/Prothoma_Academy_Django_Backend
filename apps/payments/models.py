@@ -37,16 +37,6 @@ class CourseEnrollment(models.Model):
         indexes = [models.Index(fields=["user", "status"]), models.Index(fields=["course", "status"])]
 
 
-class PaymentInstruction(models.Model):
-    payment_method_name = models.CharField(max_length=20, choices=PaymentMethod.choices, default=PaymentMethod.OTHER)
-    instruction = models.TextField(blank=True, default="")
-    image = models.ImageField(upload_to="payment_instructions/", blank=True, null=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        db_table = "content_paymentinstruction"
-        ordering = ["payment_method_name", "-created_at"]
-
 
 class PaymentSubmission(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="payment_submissions")

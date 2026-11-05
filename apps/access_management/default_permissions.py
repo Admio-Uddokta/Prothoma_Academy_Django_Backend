@@ -6,7 +6,7 @@ Access Management -> Roles & Permissions Matrix.
 Each resource defines View, Edit, and Delete actions.
 """
 
-from apps.access_management.models import ActionType, PermissionModule, SystemPermission
+from apps.access_management.models import PermissionModule, RoleSystemPermission, SystemPermission, UserSystemPermission
 
 # Standard resources matching Figma table matrix rows:
 FIGMA_RESOURCE_MATRIX = [
@@ -308,7 +308,6 @@ def get_effective_role_permissions(role_name: str) -> set[str]:
         return {"*"}
 
     try:
-        from apps.access_management.models import RoleSystemPermission
         db_perms = list(
             RoleSystemPermission.objects.filter(role=role_name, permission__is_active=True)
             .values_list("permission__codename", flat=True)
@@ -412,7 +411,6 @@ def get_teacher_manager_permission_matrix(user=None, granted_codenames: set[str]
     Default state: view=True, edit=True, publish=True, delete=False.
     """
     if granted_codenames is None and user is not None:
-        from apps.access_management.models import UserSystemPermission
         granted_codenames = set(
             UserSystemPermission.objects.filter(user=user, permission__is_active=True)
             .values_list("permission__codename", flat=True)

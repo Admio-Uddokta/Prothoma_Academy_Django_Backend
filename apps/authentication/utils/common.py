@@ -4,6 +4,8 @@ import random
 from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
+from rest_framework.response import Response
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.authentication.models import OTP, User
 
@@ -31,51 +33,60 @@ def _resolve_contact(contact):
 
 
 def _rate_limit_key(user, kind, suffix):
-    return f"auth:otp:{kind}:{user.pk}:{suffix}"
+    identifier = getattr(user, "email", None) or getattr(user, "phone_number", None) or str(getattr(user, "pk", user))
+    return f"otp_{kind}_{str(identifier).lower().strip()}_{suffix}"
 
 
-def _rate_limit_config(kind):
-    if kind == "verify":
-        return (
-            getattr(settings, "OTP_ATTEMPT_WINDOW", 300),
-            getattr(settings, "OTP_ATTEMPT_LIMIT", 5),
-            getattr(settings, "OTP_LOCKOUT_SECONDS", 600),
-        )
-    return (
-        getattr(settings, "OTP_RESEND_WINDOW", 900),
-        getattr(settings, "OTP_RESEND_LIMIT", 3),
-        getattr(settings, "OTP_LOCKOUT_SECONDS", 600),
-    )
+def _otp_lock_key(contact):
+    return f"otp_lock_{str(contact).lower().strip()}"
 
 
-def _is_otp_locked(user, kind):
-    return bool(cache.get(_rate_limit_key(user, kind, "lock")))
+def _otp_window_key(contact):
+    return f"otp_window_{str(contact).lower().strip()}"
 
 
-def _register_otp_event(user, kind):
-    window, limit, lockout = _rate_limit_config(kind)
-    lock_key = _rate_limit_key(user, kind, "lock")
-    count_key = _rate_limit_key(user, kind, "count")
+def _is_otp_locked(user_or_contact, kind="send"):
+    if isinstance(user_or_contact, str):
+        return bool(cache.get(_otp_lock_key(user_or_contact)))
+    return bool(cache.get(_rate_limit_key(user_or_contact, kind, "lock")))
 
-    if cache.get(lock_key):
-        return False
 
-    count = int(cache.get(count_key) or 0) + 1
-    cache.set(count_key, count, timeout=window)
-    if count > limit:
-        cache.set(lock_key, True, timeout=lockout)
-        cache.delete(count_key)
+def _register_otp_event(user_or_contact, kind="send"):
+    window_timeout = getattr(settings, "OTP_WINDOW_SECONDS", getattr(settings, "OTP_ATTEMPT_WINDOW", 300))
+    max_attempts = getattr(settings, "OTP_MAX_ATTEMPTS", getattr(settings, "OTP_ATTEMPT_LIMIT", 5))
+    lock_timeout = getattr(settings, "OTP_LOCK_SECONDS", getattr(settings, "OTP_LOCKOUT_SECONDS", 600))
+
+    if isinstance(user_or_contact, str):
+        window_key = _otp_window_key(user_or_contact)
+        lock_key = _otp_lock_key(user_or_contact)
+        attempts = cache.get(window_key, 0) + 1
+        cache.set(window_key, attempts, timeout=window_timeout)
+        if attempts >= max_attempts:
+            cache.set(lock_key, True, timeout=lock_timeout)
+            return False
+        return True
+
+    count_key = _rate_limit_key(user_or_contact, kind, "count")
+    lock_key = _rate_limit_key(user_or_contact, kind, "lock")
+    attempts = cache.get(count_key, 0) + 1
+    cache.set(count_key, attempts, timeout=window_timeout)
+    if attempts >= max_attempts:
+        cache.set(lock_key, True, timeout=lock_timeout)
         return False
     return True
 
 
-def _clear_otp_limits(user, *kinds):
-    for kind in kinds:
-        cache.delete(_rate_limit_key(user, kind, "count"))
-        cache.delete(_rate_limit_key(user, kind, "lock"))
+def _clear_otp_limits(user_or_contact, *kinds):
+    if isinstance(user_or_contact, str):
+        cache.delete(_otp_window_key(user_or_contact))
+        cache.delete(_otp_lock_key(user_or_contact))
+        return
+    for kind in (kinds or ["send", "verify"]):
+        cache.delete(_rate_limit_key(user_or_contact, kind, "count"))
+        cache.delete(_rate_limit_key(user_or_contact, kind, "lock"))
 
 
-def can_attempt_otp(user, kind):
+def can_attempt_otp(user, kind="send"):
     """
     Check if user is allowed to perform OTP event ('send' or 'verify').
     Registers the attempt and returns True if allowed, False if locked or limit reached.
@@ -87,24 +98,72 @@ def can_attempt_otp(user, kind):
 
 def get_tokens_for_user(user):
     """Generate refresh and access tokens with expiration metadata."""
-    from rest_framework_simplejwt.tokens import RefreshToken
-
     refresh = RefreshToken.for_user(user)
     access = refresh.access_token
     return {
         "refresh_token": str(refresh),
         "access_token": str(access),
         "access_token_expires_at": timezone.now() + access.lifetime,
-        "access_token_expires_seconds": int(access.lifetime.total_seconds()),
-        "refresh_token_expires_at": timezone.now() + refresh.lifetime,
+        "expires_in": int(access.lifetime.total_seconds()),
+    }
+
+
+def _phone_otp_daily_key(phone):
+    today = timezone.localdate().isoformat()
+    return f"otp_phone_daily_{phone.strip()}_{today}"
+
+
+def _phone_otp_hourly_key(phone):
+    current_hour = timezone.localtime().strftime("%Y-%m-%d-%H")
+    return f"otp_phone_hourly_{phone.strip()}_{current_hour}"
+
+
+def _phone_otp_cooldown_key(phone):
+    return f"otp_phone_cooldown_{phone.strip()}"
+
+
+def _check_phone_sms_rate_limit(phone):
+    """
+    Validates Bangladesh SMS safety guards:
+    - Cooldown between requests: 60s
+    - Hourly limit: 5 SMS / hour
+    - Daily limit: 10 SMS / day
+    Returns: (is_allowed: bool, error_message: str or None)
+    """
+    phone = phone.strip()
+    if cache.get(_phone_otp_cooldown_key(phone)):
+        return False, "অনুগ্রহ করে ১ মিনিট অপেক্ষা করে পুনরায় চেষ্টা করুন।"
+
+    hourly_count = cache.get(_phone_otp_hourly_key(phone), 0)
+    if hourly_count >= 5:
+        return False, "এক ঘণ্টায় সর্বোচ্চ ৫টি OTP পাঠানো সম্ভব। অনুগ্রহ করে পরে চেষ্টা করুন।"
+
+    daily_count = cache.get(_phone_otp_daily_key(phone), 0)
+    if daily_count >= 10:
+        return False, "আজকের জন্য OTP সীমা শেষ হয়ে গেছে। অনুগ্রহ করে ২৪ ঘণ্টা পর চেষ্টা করুন।"
+
+    return True, None
+
+
+def _register_phone_sms_sent(phone):
+    """Tracks sent SMS counts across cooldown, hourly, and daily windows."""
+    phone = phone.strip()
+    cache.set(_phone_otp_cooldown_key(phone), True, timeout=60)
+    cache.set(_phone_otp_hourly_key(phone), cache.get(_phone_otp_hourly_key(phone), 0) + 1, timeout=3600)
+    cache.set(_phone_otp_daily_key(phone), cache.get(_phone_otp_daily_key(phone), 0) + 1, timeout=86400)
+
+
+def build_jwt_payload(user, refresh):
+    return {
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+        "access_token_expires_seconds": int(settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"].total_seconds()),
         "refresh_token_expires_seconds": int(refresh.lifetime.total_seconds()),
     }
 
 
 def api_response(message="Success", status_code=200, success=True, **kwargs):
     """Standardized API response helper."""
-    from rest_framework.response import Response
-
     payload = {"status": success, "status_code": status_code, "message": message}
     payload.update(kwargs)
     return Response(payload, status=status_code)
@@ -112,8 +171,6 @@ def api_response(message="Success", status_code=200, success=True, **kwargs):
 
 def api_error(message, status_code=400, errors=None, **kwargs):
     """Standardized API error response helper."""
-    from rest_framework.response import Response
-
     payload = {"status": False, "status_code": status_code, "message": message}
     if errors is not None:
         if isinstance(errors, dict):
@@ -133,12 +190,7 @@ def api_error(message, status_code=400, errors=None, **kwargs):
 
 def msg_response(message, status_code=200, **kwargs):
     """Simple message response helper {"message": message, **kwargs}."""
-    from rest_framework.response import Response
-
     return Response({"message": message, **kwargs}, status=status_code)
-
-
-
 
 
 #====================================#

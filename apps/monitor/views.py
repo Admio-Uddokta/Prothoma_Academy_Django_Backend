@@ -1,16 +1,17 @@
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from apps.access_management.common import _paginate
+from apps.access_management.permissions import HasCustomPermission
 from apps.authentication.models import User
 from apps.authentication.utils.common import api_response
-from apps.access_management.permissions import HasCustomPermission
-from apps.access_management.common import _paginate
 from apps.monitor.models import ActivityLog
 from apps.monitor.serializers import ActivityLogSerializer
+from apps.student_dashboard.models import DailyLearningActivity
 
 
 class ActivityLogListView(APIView):
@@ -132,8 +133,6 @@ class ActivityStatsView(APIView):
         # 3. Lessons Watched (Lessons completed/viewed today from DailyLearningActivity)
         lessons_watched_count = 0
         try:
-            from django.db.models import Sum
-            from apps.student_dashboard.models import DailyLearningActivity
             res = DailyLearningActivity.objects.filter(activity_date=today).aggregate(
                 total=Sum("lessons_completed")
             )

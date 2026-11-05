@@ -4,7 +4,7 @@ from rest_framework import serializers
 from apps.courses.models import Category, Course, Subcategory
 from apps.lessons.models import Lesson, LessonResource, LessonResourceType, Module, ModuleVideoLecture
 from apps.lessons.serializers import ModuleVideoLectureSerializer
-from apps.mcqs.models import CourseMCQ, CourseMCQQuestion
+from apps.mcqs.models import CourseCQ, CourseCQQuestion, CourseMCQ, CourseMCQQuestion, CQAttempt, CQQuestionAnswer
 from apps.teacher_dashboard.models import TeacherProfile
 
 
@@ -732,7 +732,6 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
         return instance
 
 
-from apps.mcqs.models import CourseCQ, CourseCQQuestion, CQAttempt, CQQuestionAnswer
 
 class CourseCQQuestionSerializer(serializers.ModelSerializer):
     class Meta:

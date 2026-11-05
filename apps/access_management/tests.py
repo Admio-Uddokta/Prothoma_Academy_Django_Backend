@@ -3,7 +3,9 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 
 from apps.authentication.models import User, UserRole
-from apps.access_management.models import SystemPermission, UserSystemPermission
+from apps.access_management.models import ManagerProfile, RoleSystemPermission, SystemPermission, UserSystemPermission
+from apps.student_dashboard.models import StudentProfile
+from apps.teacher_dashboard.models import TeacherAccess, TeacherProfile
 from apps.monitor.models import ActivityLog
 from apps.access_management.default_permissions import seed_default_permissions
 from django.core.cache import cache
@@ -59,7 +61,7 @@ class CustomPermissionSystemTests(TestCase):
         self.client.force_authenticate(self.super_admin)
 
         # 1. GET Matrix
-        get_resp = self.client.get(f"/api/administrator/users/{self.staff_user.pk}/permission-matrix/")
+        get_resp = self.client.get(f"/api/teacher/access-management/users/{self.staff_user.pk}/permission-matrix/")
         self.assertEqual(get_resp.status_code, 200)
         resp_data = get_resp.data.get("data", get_resp.data)
         self.assertIn("matrix", resp_data)
@@ -67,7 +69,7 @@ class CustomPermissionSystemTests(TestCase):
 
         # 2. POST Matrix update
         post_resp = self.client.post(
-            f"/api/administrator/users/{self.staff_user.pk}/permission-matrix/",
+            f"/api/teacher/access-management/users/{self.staff_user.pk}/permission-matrix/",
             {
                 "matrix": [
                     {"resource_slug": "course", "view": True, "edit": True, "delete": False},
@@ -98,7 +100,7 @@ class CustomPermissionSystemTests(TestCase):
             description="Testing log entry",
         )
 
-        response = self.client.get("/api/monitor/activity-logs/")
+        response = self.client.get("/api/teacher/monitor/activity-logs/")
         self.assertEqual(response.status_code, 200)
         self.assertGreater(response.data["pagination"]["total"], 0)
 
@@ -106,7 +108,7 @@ class CustomPermissionSystemTests(TestCase):
         self.client.force_authenticate(self.super_admin)
 
         # 1. Test roles list
-        response = self.client.get("/api/administrator/roles/")
+        response = self.client.get("/api/teacher/access-management/roles/")
         self.assertEqual(response.status_code, 200)
         self.assertIn("roles", response.data["data"])
         self.assertIn("admin", response.data["data"]["roles"])
@@ -115,7 +117,7 @@ class CustomPermissionSystemTests(TestCase):
         self.assertGreater(admin_data["total_assigned"], 0)
 
         # 2. Test admin role detail
-        detail_resp = self.client.get("/api/administrator/roles/admin/")
+        detail_resp = self.client.get("/api/teacher/access-management/roles/admin/")
         self.assertEqual(detail_resp.status_code, 200)
         admin_detail = detail_resp.data["data"]
         self.assertEqual(admin_detail["role"], "admin")
@@ -151,7 +153,7 @@ class CustomPermissionSystemTests(TestCase):
         self.assertFalse(perm_row["view"])
 
         # 3. Test teacher role detail
-        teacher_resp = self.client.get("/api/administrator/roles/teacher/")
+        teacher_resp = self.client.get("/api/teacher/access-management/roles/teacher/")
         self.assertEqual(teacher_resp.status_code, 200)
         teacher_detail = teacher_resp.data["data"]
         self.assertEqual(teacher_detail["role"], "teacher")
@@ -165,7 +167,7 @@ class CustomPermissionSystemTests(TestCase):
 
     def test_navigation_menu_super_admin(self):
         self.client.force_authenticate(self.super_admin)
-        response = self.client.get("/api/administrator/navigation/")
+        response = self.client.get("/api/teacher/access-management/navigation/")
         self.assertEqual(response.status_code, 200)
         self.assertIsInstance(response.data, list)
         access_mgmt = next((g for g in response.data if g["groupTitle"] == "Access Management"), None)
@@ -184,7 +186,7 @@ class CustomPermissionSystemTests(TestCase):
 
     def test_navigation_menu_envelope_param(self):
         self.client.force_authenticate(self.super_admin)
-        response = self.client.get("/api/administrator/navigation/?envelope=true")
+        response = self.client.get("/api/teacher/access-management/navigation/?envelope=true")
         self.assertEqual(response.status_code, 200)
         self.assertIn("nav_groups", response.data)
         self.assertIn("allowed_paths", response.data)
@@ -193,7 +195,7 @@ class CustomPermissionSystemTests(TestCase):
 
     def test_navigation_menu_filtered_for_restricted_user(self):
         self.client.force_authenticate(self.staff_user)
-        response = self.client.get("/api/administrator/navigation/")
+        response = self.client.get("/api/teacher/access-management/navigation/")
         self.assertEqual(response.status_code, 200)
         group_titles = [g["groupTitle"] for g in response.data]
         # Staff user without permissions should not have Access Management or Operations
@@ -205,7 +207,7 @@ class CustomPermissionSystemTests(TestCase):
 
     def test_user_stats_view(self):
         self.client.force_authenticate(self.super_admin)
-        response = self.client.get("/api/administrator/users/stats/")
+        response = self.client.get("/api/teacher/access-management/users/stats/")
         self.assertEqual(response.status_code, 200)
         self.assertIn("cards", response.data)
         self.assertIn("stats", response.data)
@@ -228,7 +230,7 @@ class CustomPermissionSystemTests(TestCase):
 
     def test_user_list_with_include_stats(self):
         self.client.force_authenticate(self.super_admin)
-        response = self.client.get("/api/administrator/users/?include_stats=true")
+        response = self.client.get("/api/teacher/access-management/users/?include_stats=true")
         self.assertEqual(response.status_code, 200)
         self.assertIn("cards", response.data)
         self.assertIn("stats", response.data)
@@ -236,7 +238,7 @@ class CustomPermissionSystemTests(TestCase):
 
     def test_pagination_page_links(self):
         self.client.force_authenticate(self.super_admin)
-        response = self.client.get("/api/administrator/users/?limit=1&page=1")
+        response = self.client.get("/api/teacher/access-management/users/?limit=1&page=1")
         self.assertEqual(response.status_code, 200)
         pagination = response.data["pagination"]
         self.assertEqual(pagination["page"], 1)
@@ -245,8 +247,6 @@ class CustomPermissionSystemTests(TestCase):
         self.assertIn("page=2", pagination["next_page"])
 
     def test_institution_list_aggregates_from_student_and_teacher_profiles(self):
-        from apps.student_dashboard.models import StudentProfile
-        from apps.teacher_dashboard.models import TeacherProfile
 
         student_user = User.objects.create_user(
             email="student_inst@example.com",
@@ -285,7 +285,7 @@ class CustomPermissionSystemTests(TestCase):
         )
 
         self.client.force_authenticate(self.super_admin)
-        response = self.client.get("/api/administrator/users/institution-list/")
+        response = self.client.get("/api/teacher/access-management/users/institution-list/")
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data["status"])
         data = response.data["data"]
@@ -299,19 +299,17 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(du["teacher_count"], 1)
         self.assertEqual(du["total_users"], 2)
 
-        search_resp = self.client.get("/api/administrator/users/institution-list/?search=BUET")
+        search_resp = self.client.get("/api/teacher/access-management/users/institution-list/?search=BUET")
         self.assertEqual(search_resp.status_code, 200)
         self.assertEqual(len(search_resp.data["data"]), 1)
         self.assertEqual(search_resp.data["data"][0]["name"], "BUET")
 
-        simple_resp = self.client.get("/api/administrator/users/institution-list/?simple=true&all=true")
+        simple_resp = self.client.get("/api/teacher/access-management/users/institution-list/?simple=true&all=true")
         self.assertEqual(simple_resp.status_code, 200)
         self.assertIn("Dhaka University", simple_resp.data["data"])
         self.assertIn("BUET", simple_resp.data["data"])
 
     def test_user_management_filters_role_status_institution_level_group_date_and_search(self):
-        from apps.student_dashboard.models import StudentProfile
-        from apps.teacher_dashboard.models import TeacherProfile
 
         # Create student 1
         s1 = User.objects.create_user(
@@ -354,7 +352,7 @@ class CustomPermissionSystemTests(TestCase):
         self.client.force_authenticate(self.super_admin)
 
         # 1. Filter by level
-        resp_level = self.client.get("/api/administrator/users/?level=HSC 1st Year")
+        resp_level = self.client.get("/api/teacher/access-management/users/?level=HSC 1st Year")
         self.assertEqual(resp_level.status_code, 200)
         emails_level = [u["email"] for u in resp_level.data["data"]]
         self.assertIn("filter_student1@example.com", emails_level)
@@ -367,27 +365,27 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(item_s1["institution"], "Notre Dame College")
 
         # 2. Filter by group
-        resp_group = self.client.get("/api/administrator/users/?group=Commerce")
+        resp_group = self.client.get("/api/teacher/access-management/users/?group=Commerce")
         self.assertEqual(resp_group.status_code, 200)
         emails_group = [u["email"] for u in resp_group.data["data"]]
         self.assertIn("filter_student2@example.com", emails_group)
         self.assertNotIn("filter_student1@example.com", emails_group)
 
         # 3. Filter by status (inactive)
-        resp_status = self.client.get("/api/administrator/users/?status=inactive")
+        resp_status = self.client.get("/api/teacher/access-management/users/?status=inactive")
         self.assertEqual(resp_status.status_code, 200)
         emails_status = [u["email"] for u in resp_status.data["data"]]
         self.assertIn("filter_student2@example.com", emails_status)
         self.assertNotIn("filter_student1@example.com", emails_status)
 
         # 4. Filter by role
-        resp_role = self.client.get("/api/administrator/users/?role=teacher")
+        resp_role = self.client.get("/api/teacher/access-management/users/?role=teacher")
         self.assertEqual(resp_role.status_code, 200)
         emails_role = [u["email"] for u in resp_role.data["data"]]
         self.assertNotIn("filter_student1@example.com", emails_role)
 
         # 5. Filter by search (name)
-        resp_search = self.client.get("/api/administrator/users/?search=Tanvir")
+        resp_search = self.client.get("/api/teacher/access-management/users/?search=Tanvir")
         self.assertEqual(resp_search.status_code, 200)
         emails_search = [u["email"] for u in resp_search.data["data"]]
         self.assertIn("filter_student1@example.com", emails_search)
@@ -396,12 +394,11 @@ class CustomPermissionSystemTests(TestCase):
         # 6. Filter by date (today)
         from django.utils import timezone
         today_str = timezone.now().date().isoformat()
-        resp_date = self.client.get(f"/api/administrator/users/?date={today_str}")
+        resp_date = self.client.get(f"/api/teacher/access-management/users/?date={today_str}")
         self.assertEqual(resp_date.status_code, 200)
         self.assertTrue(len(resp_date.data["data"]) >= 2)
 
     def test_level_and_group_list_endpoints(self):
-        from apps.student_dashboard.models import StudentProfile
 
         u = User.objects.create_user(
             email="lists_test_student@example.com",
@@ -420,21 +417,20 @@ class CustomPermissionSystemTests(TestCase):
         self.client.force_authenticate(self.super_admin)
 
         # Level list
-        level_resp = self.client.get("/api/administrator/users/level-list/")
+        level_resp = self.client.get("/api/teacher/access-management/users/level-list/")
         self.assertEqual(level_resp.status_code, 200)
         self.assertTrue(level_resp.data["status"])
         level_names = [item["name"] for item in level_resp.data["data"]]
         self.assertIn("HSC 2nd Year", level_names)
 
         # Group list
-        group_resp = self.client.get("/api/administrator/users/group-list/")
+        group_resp = self.client.get("/api/teacher/access-management/users/group-list/")
         self.assertEqual(group_resp.status_code, 200)
         self.assertTrue(group_resp.data["status"])
         group_names = [item["name"] for item in group_resp.data["data"]]
         self.assertIn("Humanities", group_names)
 
     def test_admin_create_teacher_with_all_figma_fields(self):
-        from apps.teacher_dashboard.models import TeacherProfile
 
         self.client.force_authenticate(self.super_admin)
 
@@ -454,7 +450,7 @@ class CustomPermissionSystemTests(TestCase):
             "admin_access": False,
         }
 
-        resp = self.client.post("/api/administrator/users/", payload, format="json")
+        resp = self.client.post("/api/teacher/access-management/users/", payload, format="json")
         self.assertEqual(resp.status_code, 201)
         data = resp.data["data"]
         self.assertEqual(data["full_name"], "Professor Rafiqul Islam")
@@ -477,7 +473,6 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(tp.quote, "Education is the most powerful weapon which you can use to change the world.")
 
     def test_admin_teacher_search_for_manager_assignment(self):
-        from apps.teacher_dashboard.models import TeacherProfile
 
         # Create two teachers
         t1 = User.objects.create_user(
@@ -517,7 +512,7 @@ class CustomPermissionSystemTests(TestCase):
         self.client.force_authenticate(self.super_admin)
 
         # 1. Search by name with limit 3 (default)
-        resp = self.client.get("/api/administrator/users/teachers-search/?search=Mahmudur")
+        resp = self.client.get("/api/teacher/access-management/users/teachers-search/?search=Mahmudur")
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.data["status"])
         results = resp.data["data"]
@@ -528,13 +523,12 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(results[0]["qualification"], "M.Sc in Chemistry")
 
         # 2. Search alias route
-        resp_alias = self.client.get("/api/administrator/teachers/search/?search=Fatima")
+        resp_alias = self.client.get("/api/teacher/access-management/users/teachers-search/?search=Fatima")
         self.assertEqual(resp_alias.status_code, 200)
         self.assertEqual(len(resp_alias.data["data"]), 1)
         self.assertEqual(resp_alias.data["data"][0]["name"], "Fatima Khatun")
 
     def test_admin_create_manager_with_assigned_teacher_and_unassign(self):
-        from apps.teacher_dashboard.models import TeacherProfile, TeacherAccess
 
         # Create a teacher
         t_user = User.objects.create_user(
@@ -561,7 +555,7 @@ class CustomPermissionSystemTests(TestCase):
             "assigned_teacher_id": t_prof.id,
             "account_verified": True,
         }
-        create_resp = self.client.post("/api/administrator/users/", mgr_payload, format="json")
+        create_resp = self.client.post("/api/teacher/access-management/users/", mgr_payload, format="json")
         self.assertEqual(create_resp.status_code, 201)
         mgr_data = create_resp.data["data"]
         self.assertEqual(mgr_data["role"], "manager")
@@ -569,21 +563,19 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(mgr_data["assigned_teacher"]["name"], "Target Teacher")
 
         mgr_user = User.objects.get(email="manager_assigned@example.com")
-        self.assertTrue(TeacherAccess.objects.filter(grantee=mgr_user, teacher=t_prof).exists())
+        self.assertTrue(TeacherAccess.objects.filter(grantee=mgr_user, teacher=t_user).exists())
 
         # 2. Unassign teacher via PATCH (Figma Layer: 'Add/edit manager - assigned' -> click remove)
         unassign_payload = {
             "assigned_teacher_id": None,
         }
-        patch_resp = self.client.patch(f"/api/administrator/users/{mgr_user.id}/", unassign_payload, format="json")
+        patch_resp = self.client.patch(f"/api/teacher/access-management/users/{mgr_user.id}/", unassign_payload, format="json")
         self.assertEqual(patch_resp.status_code, 200)
         updated_data = patch_resp.data["data"]
         self.assertIsNone(updated_data["assigned_teacher"])
         self.assertFalse(TeacherAccess.objects.filter(grantee=mgr_user).exists())
 
     def test_admin_patch_teacher_and_student_details(self):
-        from apps.teacher_dashboard.models import TeacherProfile
-        from apps.student_dashboard.models import StudentProfile
 
         self.client.force_authenticate(self.super_admin)
 
@@ -616,7 +608,7 @@ class CustomPermissionSystemTests(TestCase):
             "quote": "Success is no accident.",
             "is_verified": False,
         }
-        resp = self.client.patch(f"/api/administrator/users/{t_user.id}/", patch_payload, format="json")
+        resp = self.client.patch(f"/api/teacher/access-management/users/{t_user.id}/", patch_payload, format="json")
         self.assertEqual(resp.status_code, 200)
         data = resp.data["data"]
         self.assertEqual(data["full_name"], "Patch Teacher Updated")
@@ -635,7 +627,6 @@ class CustomPermissionSystemTests(TestCase):
         self.assertEqual(tp.bio, "Updated Teacher Bio")
 
     def test_admin_create_and_update_manager_admin_superadmin_full_name_and_picture(self):
-        from apps.access_management.models import ManagerProfile
 
         self.client.force_authenticate(self.super_admin)
         gif_bytes = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
@@ -651,7 +642,7 @@ class CustomPermissionSystemTests(TestCase):
             "role": "manager",
             "profile_picture": mgr_pic,
         }
-        res_mgr = self.client.post("/api/administrator/users/", mgr_payload, format="multipart")
+        res_mgr = self.client.post("/api/teacher/access-management/users/", mgr_payload, format="multipart")
         self.assertEqual(res_mgr.status_code, 201)
         mgr_data = res_mgr.data["data"]
         self.assertEqual(mgr_data["full_name"], "Prothoma Manager User")
@@ -671,7 +662,7 @@ class CustomPermissionSystemTests(TestCase):
         # 2. PATCH Manager full_name & new profile_picture
         mgr_pic_updated = SimpleUploadedFile("mgr_updated.gif", gif_bytes, content_type="image/gif")
         patch_res = self.client.patch(
-            f"/api/administrator/users/{mgr_id}/",
+            f"/api/teacher/access-management/users/{mgr_id}/",
             {
                 "full_name": "Updated Manager Prothoma",
                 "profile_picture": mgr_pic_updated,
@@ -687,7 +678,7 @@ class CustomPermissionSystemTests(TestCase):
 
         # 3. PUT Manager full_name
         put_res = self.client.put(
-            f"/api/administrator/users/{mgr_id}/",
+            f"/api/teacher/access-management/users/{mgr_id}/",
             {"full_name": "Manager Full Name Via PUT"},
             format="json",
         )
@@ -705,7 +696,7 @@ class CustomPermissionSystemTests(TestCase):
             "role": "admin",
             "profile_picture": admin_pic,
         }
-        res_admin = self.client.post("/api/administrator/users/", admin_payload, format="multipart")
+        res_admin = self.client.post("/api/teacher/access-management/users/", admin_payload, format="multipart")
         self.assertEqual(res_admin.status_code, 201)
         admin_data = res_admin.data["data"]
         self.assertEqual(admin_data["full_name"], "Prothoma Admin User")
@@ -720,18 +711,17 @@ class CustomPermissionSystemTests(TestCase):
         self.assertTrue(bool(admin_mp.profile_picture))
 
         # 5. GET User detail by ID returns full_name and profile_picture
-        get_res = self.client.get(f"/api/administrator/users/{admin_id}/")
+        get_res = self.client.get(f"/api/teacher/access-management/users/{admin_id}/")
         self.assertEqual(get_res.status_code, 200)
         self.assertEqual(get_res.data["data"]["full_name"], "Prothoma Admin User")
         self.assertIsNotNone(get_res.data["data"]["profile_picture"])
 
     def test_role_default_permissions_save_and_dynamic_matrix(self):
-        from apps.access_management.models import RoleSystemPermission
 
         self.client.force_authenticate(self.super_admin)
 
         # 1. GET admin role: Course should have publish, Category should not have publish
-        resp = self.client.get("/api/administrator/roles/admin/")
+        resp = self.client.get("/api/teacher/access-management/roles/admin/")
         self.assertEqual(resp.status_code, 200)
         matrix = resp.data["data"]["matrix"]
 
@@ -754,7 +744,7 @@ class CustomPermissionSystemTests(TestCase):
                 {"resource_slug": "category", "view": True, "edit": False, "delete": False},
             ]
         }
-        post_resp = self.client.post("/api/administrator/roles/teacher/", post_payload, format="json")
+        post_resp = self.client.post("/api/teacher/access-management/roles/teacher/", post_payload, format="json")
         self.assertEqual(post_resp.status_code, 200)
         self.assertTrue(post_resp.data["status"])
         self.assertEqual(post_resp.data["data"]["role"], "teacher")
@@ -764,7 +754,7 @@ class CustomPermissionSystemTests(TestCase):
         self.assertTrue(RoleSystemPermission.objects.filter(role="teacher", permission__codename="course.publish").exists())
 
         # 3. GET teacher role reflects the saved permissions
-        get_teacher = self.client.get("/api/administrator/roles/teacher/")
+        get_teacher = self.client.get("/api/teacher/access-management/roles/teacher/")
         self.assertEqual(get_teacher.status_code, 200)
         teacher_matrix = get_teacher.data["data"]["matrix"]
         t_course = next(r for r in teacher_matrix if r["resource_slug"] == "course")
@@ -774,7 +764,7 @@ class CustomPermissionSystemTests(TestCase):
 
         # 4. PUT with {"permissions": ["course.view", "course.edit"]}
         put_resp = self.client.put(
-            "/api/administrator/roles/teacher/",
+            "/api/teacher/access-management/roles/teacher/",
             {"permissions": ["course.view", "course.edit"]},
             format="json",
         )
@@ -783,7 +773,7 @@ class CustomPermissionSystemTests(TestCase):
 
         # 5. PATCH with raw list
         patch_resp = self.client.patch(
-            "/api/administrator/roles/teacher/",
+            "/api/teacher/access-management/roles/teacher/",
             ["course.view"],
             format="json",
         )
@@ -800,7 +790,7 @@ class CustomPermissionSystemTests(TestCase):
         )
         self.client.force_authenticate(admin_user)
         admin_put_resp = self.client.put(
-            "/api/administrator/roles/teacher/",
+            "/api/teacher/access-management/roles/teacher/",
             {"permissions": ["course.view", "course.edit"]},
             format="json",
         )
@@ -811,7 +801,7 @@ class CustomPermissionSystemTests(TestCase):
         self.client.force_authenticate(self.super_admin)
 
         # 1. GET user permission matrix: verify Course has publish, OTP has no publish
-        get_resp = self.client.get(f"/api/administrator/users/{self.staff_user.id}/permission-matrix/")
+        get_resp = self.client.get(f"/api/teacher/access-management/users/{self.staff_user.id}/permission-matrix/")
         self.assertEqual(get_resp.status_code, 200)
         self.assertIn("data", get_resp.data)
         matrix = get_resp.data["data"]["matrix"]
@@ -830,7 +820,7 @@ class CustomPermissionSystemTests(TestCase):
             ]
         }
         post_resp = self.client.post(
-            f"/api/administrator/users/{self.staff_user.id}/permission-matrix/",
+            f"/api/teacher/access-management/users/{self.staff_user.id}/permission-matrix/",
             post_payload,
             format="json",
         )
@@ -861,7 +851,6 @@ class TeacherManagerPerspectiveAPITests(TestCase):
         cache.clear()
         seed_default_permissions()
 
-        from apps.teacher_dashboard.models import TeacherProfile
 
         # Teacher 1
         self.teacher1_user = User.objects.create_user(
@@ -909,7 +898,7 @@ class TeacherManagerPerspectiveAPITests(TestCase):
 
     def test_matrix_template_returns_exact_9_figma_resources(self):
         self.client.force_authenticate(self.teacher1_user)
-        resp = self.client.get("/api/access-management/teacher-managers/matrix-template/")
+        resp = self.client.get("/api/teacher/access-management/teacher-managers/matrix-template/")
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.data["status"])
 
@@ -931,8 +920,6 @@ class TeacherManagerPerspectiveAPITests(TestCase):
             self.assertTrue(row["publish"])
 
     def test_teacher_create_manager_with_default_matrix(self):
-        from apps.teacher_dashboard.models import TeacherAccess
-        from apps.access_management.models import ManagerProfile
 
         self.client.force_authenticate(self.teacher1_user)
         payload = {
@@ -943,7 +930,7 @@ class TeacherManagerPerspectiveAPITests(TestCase):
             "confirm_password": "ManagerPass123!",
             "account_status": True,
         }
-        resp = self.client.post("/api/access-management/teacher-managers/", payload, format="json")
+        resp = self.client.post("/api/teacher/access-management/teacher-managers/", payload, format="json")
         self.assertEqual(resp.status_code, 201)
         self.assertTrue(resp.data["status"])
 
@@ -959,7 +946,7 @@ class TeacherManagerPerspectiveAPITests(TestCase):
         self.assertEqual(mp.full_name, "Ebrahim Mollah")
 
         # Verify TeacherAccess assignment
-        access = TeacherAccess.objects.filter(grantee=manager_user, teacher=self.teacher1_profile).first()
+        access = TeacherAccess.objects.filter(grantee=manager_user, teacher=self.teacher1_user).first()
         self.assertIsNotNone(access)
 
         # Verify default permissions granted in UserSystemPermission (edit covers both add and edit)
@@ -994,7 +981,7 @@ class TeacherManagerPerspectiveAPITests(TestCase):
                 },
             ],
         }
-        resp = self.client.post("/api/access-management/teacher-managers/", payload, format="json")
+        resp = self.client.post("/api/teacher/access-management/teacher-managers/", payload, format="json")
         self.assertEqual(resp.status_code, 201)
 
         manager_id = resp.data["data"]["id"]
@@ -1025,7 +1012,7 @@ class TeacherManagerPerspectiveAPITests(TestCase):
         # Create two managers under Teacher 1 (one active, one inactive)
         self.client.force_authenticate(self.teacher1_user)
 
-        self.client.post("/api/access-management/teacher-managers/", {
+        self.client.post("/api/teacher/access-management/teacher-managers/", {
             "full_name": "Active Manager",
             "email": "active_mgr@example.com",
             "phone_number": "01766666661",
@@ -1034,7 +1021,7 @@ class TeacherManagerPerspectiveAPITests(TestCase):
             "account_status": True,
         }, format="json")
 
-        self.client.post("/api/access-management/teacher-managers/", {
+        self.client.post("/api/teacher/access-management/teacher-managers/", {
             "full_name": "Inactive Manager",
             "email": "inactive_mgr@example.com",
             "phone_number": "01766666662",
@@ -1044,7 +1031,7 @@ class TeacherManagerPerspectiveAPITests(TestCase):
         }, format="json")
 
         # GET managers
-        resp = self.client.get("/api/access-management/teacher-managers/")
+        resp = self.client.get("/api/teacher/access-management/teacher-managers/")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.data["data"]), 2)
         self.assertEqual(resp.data["stats"]["total_managers"], 2)
@@ -1052,21 +1039,21 @@ class TeacherManagerPerspectiveAPITests(TestCase):
         self.assertEqual(resp.data["stats"]["inactive_managers"], 1)
 
         # Filter by status
-        resp_active = self.client.get("/api/access-management/teacher-managers/?status=active")
+        resp_active = self.client.get("/api/teacher/access-management/teacher-managers/?status=active")
         self.assertEqual(resp_active.status_code, 200)
         self.assertEqual(len(resp_active.data["data"]), 1)
         self.assertEqual(resp_active.data["data"][0]["status"], "Active")
 
         # Teacher 2 sees zero managers
         self.client.force_authenticate(self.teacher2_user)
-        resp_t2 = self.client.get("/api/access-management/teacher-managers/")
+        resp_t2 = self.client.get("/api/teacher/access-management/teacher-managers/")
         self.assertEqual(resp_t2.status_code, 200)
         self.assertEqual(len(resp_t2.data["data"]), 0)
 
     def test_teacher_manager_detail_update_and_delete(self):
         # Create manager under Teacher 1
         self.client.force_authenticate(self.teacher1_user)
-        create_resp = self.client.post("/api/access-management/teacher-managers/", {
+        create_resp = self.client.post("/api/teacher/access-management/teacher-managers/", {
             "full_name": "Test Manager",
             "email": "test_mgr@example.com",
             "phone_number": "01777777771",
@@ -1076,7 +1063,7 @@ class TeacherManagerPerspectiveAPITests(TestCase):
         manager_id = create_resp.data["data"]["id"]
 
         # 1. GET detail
-        detail_resp = self.client.get(f"/api/access-management/teacher-managers/{manager_id}/")
+        detail_resp = self.client.get(f"/api/teacher/access-management/teacher-managers/{manager_id}/")
         self.assertEqual(detail_resp.status_code, 200)
         self.assertEqual(detail_resp.data["data"]["full_name"], "Test Manager")
         self.assertEqual(len(detail_resp.data["data"]["matrix"]), 9)
@@ -1097,7 +1084,7 @@ class TeacherManagerPerspectiveAPITests(TestCase):
             ],
         }
         patch_resp = self.client.patch(
-            f"/api/access-management/teacher-managers/{manager_id}/",
+            f"/api/teacher/access-management/teacher-managers/{manager_id}/",
             patch_payload,
             format="json",
         )
@@ -1108,7 +1095,7 @@ class TeacherManagerPerspectiveAPITests(TestCase):
 
         # 3. Status toggle via PATCH
         toggle_resp = self.client.patch(
-            f"/api/access-management/teacher-managers/{manager_id}/",
+            f"/api/teacher/access-management/teacher-managers/{manager_id}/",
             {"is_active": True},
             format="json",
         )
@@ -1117,14 +1104,14 @@ class TeacherManagerPerspectiveAPITests(TestCase):
         self.assertEqual(toggle_resp.data["data"]["status"], "Active")
 
         # 4. DELETE
-        del_resp = self.client.delete(f"/api/access-management/teacher-managers/{manager_id}/")
+        del_resp = self.client.delete(f"/api/teacher/access-management/teacher-managers/{manager_id}/")
         self.assertEqual(del_resp.status_code, 200)
         self.assertFalse(User.objects.filter(pk=manager_id).exists())
 
     def test_security_teacher_cannot_access_other_teachers_manager(self):
         # Teacher 1 creates a manager
         self.client.force_authenticate(self.teacher1_user)
-        create_resp = self.client.post("/api/access-management/teacher-managers/", {
+        create_resp = self.client.post("/api/teacher/access-management/teacher-managers/", {
             "full_name": "Teacher1 Mgr",
             "email": "t1mgr@example.com",
             "phone_number": "01788888881",
@@ -1135,14 +1122,14 @@ class TeacherManagerPerspectiveAPITests(TestCase):
 
         # Teacher 2 tries to GET or DELETE Teacher 1's manager
         self.client.force_authenticate(self.teacher2_user)
-        get_resp = self.client.get(f"/api/access-management/teacher-managers/{manager_id}/")
+        get_resp = self.client.get(f"/api/teacher/access-management/teacher-managers/{manager_id}/")
         self.assertEqual(get_resp.status_code, 403)
 
-        del_resp = self.client.delete(f"/api/access-management/teacher-managers/{manager_id}/")
+        del_resp = self.client.delete(f"/api/teacher/access-management/teacher-managers/{manager_id}/")
         self.assertEqual(del_resp.status_code, 403)
 
         # Student user tries to access
         self.client.force_authenticate(self.student_user)
-        student_resp = self.client.get("/api/access-management/teacher-managers/")
+        student_resp = self.client.get("/api/teacher/access-management/teacher-managers/")
         self.assertEqual(student_resp.status_code, 403)
 

@@ -1,20 +1,18 @@
-from rest_framework import serializers
-from apps.authentication.models import User, OTP, UserRole
-from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
-from apps.teacher_dashboard.models import TeacherProfile, TeacherAccess
-from apps.payments.models import CourseEnrollment, PaymentSubmission, EnrollmentStatus, PaymentSubmissionStatus
-from apps.access_management.models import SystemPermission, UserSystemPermission, ManagerProfile
-from apps.access_management.default_permissions import (
-    FIGMA_RESOURCE_MATRIX,
-    TEACHER_MANAGER_RESOURCES,
-    get_teacher_manager_permission_matrix,
-)
+import json
+
 from django.db import transaction
-from apps.access_management.services import apply_manager_permissions, create_managed_user
+from rest_framework import serializers
+
+from apps.access_management.default_permissions import get_teacher_manager_permission_matrix
+from apps.access_management.models import ManagerProfile, SystemPermission
+from apps.access_management.services import (
+    apply_manager_permissions,
+    create_managed_user,
+    get_target_teacher,
+)
+from apps.authentication.models import User, UserRole
 from apps.monitor.utils import log_admin_activity
-from django.shortcuts import get_object_or_404
-from django.utils import timezone
-from apps.courses.models import Course
+from apps.teacher_dashboard.models import TeacherAccess, TeacherProfile
 
 
 
@@ -161,23 +159,29 @@ class UserSummarySerializer(serializers.ModelSerializer):
     def get_assigned_teacher(self, obj):
         if obj.role == UserRole.MANAGER:
             try:
-                grant = obj.teacher_accesses.select_related("teacher__user").first()
+                grant = obj.teacher_accesses.select_related("teacher__teacher_profile").first()
                 if grant and grant.teacher:
                     t = grant.teacher
+                    tp = getattr(t, "teacher_profile", None)
+                    pic = getattr(tp, "profile_picture", None)
                     req = self.context.get("request")
                     avatar_url = (
-                        req.build_absolute_uri(t.profile_picture.url)
-                        if req and t.profile_picture
-                        else (t.profile_picture.url if t.profile_picture else None)
+                        req.build_absolute_uri(pic.url)
+                        if req and pic
+                        else (pic.url if pic else None)
                     )
+                    full_name = (tp.full_name if tp else "") or t.get_full_name() or t.email
+                    institution = (tp.teacher_institution if tp else "") or (tp.institution if tp else "") or ""
+                    qualification = (tp.teacher_qualification if tp else "") or (tp.designation if tp else "") or ""
                     return {
-                        "id": t.id,
-                        "user_id": t.user_id,
-                        "name": t.full_name or (t.user.get_full_name() if t.user else "") or t.user.email,
-                        "email": t.user.email if t.user else "",
-                        "phone_number": t.user.phone_number if t.user else "",
+                        "id": tp.id if tp else t.id,
+                        "user_id": t.id,
+                        "name": full_name,
+                        "email": t.email,
+                        "phone_number": (tp.phone_number if tp else "") or t.phone_number or "",
                         "avatar": avatar_url,
-                        "institution": t.teacher_institution or "",
+                        "institution": institution,
+                        "qualification": qualification,
                     }
             except Exception:
                 pass
@@ -222,7 +226,6 @@ class UserPermissionMatrixSaveSerializer(serializers.Serializer):
     )
 
     def to_internal_value(self, data):
-        import json
         if isinstance(data, list):
             if data and isinstance(data[0], str):
                 data = {"permission_codenames": data}
@@ -397,123 +400,7 @@ class AdminUserManagementSerializer(serializers.ModelSerializer):
 
 
 # ==============================================================================
-# Operations Serializers: Device Sessions & OTPs
-# ==============================================================================
-
-class AdminDeviceSessionListSerializer(serializers.ModelSerializer):
-    user_email = serializers.CharField(source="user.email", read_only=True)
-    user_name = serializers.CharField(source="user.get_full_name", read_only=True)
-    user_phone = serializers.CharField(source="user.phone_number", read_only=True)
-    user_avatar = serializers.SerializerMethodField()
-
-    class Meta:
-        model = StudentDeviceSession
-        fields = (
-            "id",
-            "user",
-            "user_email",
-            "user_name",
-            "user_phone",
-            "user_avatar",
-            "device_name",
-            "device_type",
-            "ip_address",
-            "is_active",
-            "created_at",
-            "last_seen",
-        )
-
-    def get_user_avatar(self, obj):
-        profile = getattr(obj.user, "student_profile", None)
-        if profile and profile.profile_picture:
-            request = self.context.get("request")
-            if request:
-                return request.build_absolute_uri(profile.profile_picture.url)
-            return profile.profile_picture.url
-        return None
-
-
-class AdminDeviceSessionDetailSerializer(serializers.ModelSerializer):
-    user_details = serializers.SerializerMethodField()
-
-    class Meta:
-        model = StudentDeviceSession
-        fields = (
-            "id",
-            "user",
-            "user_details",
-            "device_name",
-            "device_type",
-            "user_agent",
-            "ip_address",
-            "jti",
-            "is_active",
-            "created_at",
-            "last_seen",
-            "expires_at",
-            "revoked_at",
-            "revoked_reason",
-        )
-
-    def get_user_details(self, obj):
-        user = obj.user
-        profile = getattr(user, "student_profile", None)
-        avatar = None
-        if profile and profile.profile_picture:
-            request = self.context.get("request")
-            if request:
-                avatar = request.build_absolute_uri(profile.profile_picture.url)
-            else:
-                avatar = profile.profile_picture.url
-
-        return {
-            "id": user.id,
-            "name": user.get_full_name(),
-            "email": user.email,
-            "phone_number": getattr(user, "phone_number", ""),
-            "avatar": avatar,
-            "institution": getattr(profile, "institution", "") if profile else "",
-            "class_level": getattr(profile, "class_level", "") if profile else "",
-            "academic_group": getattr(profile, "academic_group", "") if profile else "",
-        }
-
-
-# Alias for backward compatibility
-AdminDeviceSessionSerializer = AdminDeviceSessionListSerializer
-
-
-class AdminOTPLogSerializer(serializers.ModelSerializer):
-    user_email = serializers.CharField(source="user.email", read_only=True)
-    user_name = serializers.CharField(source="user.get_full_name", read_only=True)
-    user_avatar = serializers.SerializerMethodField()
-    user_role = serializers.CharField(source="user.role", read_only=True)    
-
-    class Meta:
-        model = OTP
-        fields = (
-            "id",
-            "user",
-            "user_email",
-            "user_name",
-            "user_avatar",
-            "user_role",
-            "code",
-            "channel",
-            "is_used",
-            "created_at",
-            "expires_at",
-        )
-
-    def get_user_avatar(self, obj):
-        if not obj.user:
-            return None
-        profile = getattr(obj.user, "student_profile", None) or getattr(obj.user, "teacher_profile", None)
-        if profile and getattr(profile, "profile_picture", None):
-            request = self.context.get("request")
-            if request:
-                return request.build_absolute_uri(profile.profile_picture.url)
-            return profile.profile_picture.url
-        return None
+# Operations Serializers: Device Sessions & OTPs (Re-exported from apps.operations.serializers)
 
 
 
@@ -575,7 +462,7 @@ class TeacherManagerCardSerializer(serializers.ModelSerializer):
     def get_assigned_at(self, obj):
         grant = getattr(obj, "_teacher_access_cache", None)
         if grant is None:
-            grant = obj.teacher_accesses.select_related("teacher__user").first()
+            grant = obj.teacher_accesses.select_related("teacher__teacher_profile").first()
         return grant.created_at if grant else None
 
     def get_total_permissions(self, obj):
@@ -584,14 +471,18 @@ class TeacherManagerCardSerializer(serializers.ModelSerializer):
     def get_teacher(self, obj):
         grant = getattr(obj, "_teacher_access_cache", None)
         if grant is None:
-            grant = obj.teacher_accesses.select_related("teacher__user").first()
+            grant = obj.teacher_accesses.select_related("teacher__teacher_profile").first()
         if grant and grant.teacher:
             t = grant.teacher
+            tp = getattr(t, "teacher_profile", None)
+            user_obj = getattr(t, "user", t)
+            full_name = getattr(tp, "full_name", "") or getattr(t, "full_name", "") or (user_obj.get_full_name() if user_obj else "") or ""
+            email = getattr(user_obj, "email", "") or getattr(t, "email", "")
             return {
-                "id": t.id,
-                "user_id": t.user_id,
-                "name": t.full_name or (t.user.get_full_name() if t.user else "") or t.user.email,
-                "email": t.user.email if t.user else "",
+                "id": tp.id if tp else t.id,
+                "user_id": user_obj.id if user_obj else t.id,
+                "name": full_name or email,
+                "email": email,
             }
         return None
 
@@ -616,7 +507,6 @@ class TeacherManagerCreateSerializer(serializers.Serializer):
     permissions = serializers.ListField(child=serializers.CharField(max_length=100), required=False, allow_empty=True)
 
     def to_internal_value(self, data):
-        import json
         if hasattr(data, "dict"):
             data = data.dict()
         elif hasattr(data, "copy"):
@@ -656,10 +546,8 @@ class TeacherManagerCreateSerializer(serializers.Serializer):
         request = self.context.get("request")
         teacher = self.context.get("teacher")
         if not teacher and request:
-            from apps.access_management.services import get_target_teacher
             teacher = get_target_teacher(request, raise_exception=False)
         if not teacher and validated_data.get("teacher_id"):
-            from apps.teacher_dashboard.models import TeacherProfile
             teacher = (
                 TeacherProfile.objects.filter(pk=validated_data["teacher_id"]).first()
                 or TeacherProfile.objects.filter(user_id=validated_data["teacher_id"]).first()
@@ -695,9 +583,10 @@ class TeacherManagerCreateSerializer(serializers.Serializer):
             )
 
             if teacher:
+                teacher_user = teacher.user if hasattr(teacher, "user") else teacher
                 TeacherAccess.objects.create(
                     grantee=user,
-                    teacher=teacher,
+                    teacher=teacher_user,
                     granted_by=request.user if request else None,
                 )
 
@@ -739,7 +628,6 @@ class TeacherManagerUpdateSerializer(serializers.Serializer):
     permissions = serializers.ListField(child=serializers.CharField(max_length=100), required=False, allow_empty=True)
 
     def to_internal_value(self, data):
-        import json
         if hasattr(data, "dict"):
             data = data.dict()
         elif hasattr(data, "copy"):

@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.authentication.models import User, UserRole, UserStreak
-from apps.content.models import (
+from apps.payments.models import (
     CourseEnrollment,
     EnrollmentStatus,
     PaymentSubmission,
@@ -166,6 +166,32 @@ class StudentDashboardView(APIView):
         days_count = streak.current_login_streak_days
         if days_count > 7:
             days_count = days_count % 7
+        login_dates = set(
+            PointTransaction.objects.filter(
+                user=user,
+                created_at__date__gte=today - timedelta(days=6),
+            ).values_list("created_at__date", flat=True)
+        )
+        streak_days = [
+            {
+                "date": today - timedelta(days=offset),
+                "is_active": today - timedelta(days=offset) in login_dates,
+            }
+            for offset in range(6, -1, -1)
+        ]
+        login_dates = set(
+            PointTransaction.objects.filter(
+                user=user,
+                created_at__date__gte=today - timedelta(days=6),
+            ).values_list("created_at__date", flat=True)
+        )
+        streak_days = [
+            {
+                "date": today - timedelta(days=offset),
+                "is_active": today - timedelta(days=offset) in login_dates,
+            }
+            for offset in range(6, -1, -1)
+        ]
         # The reporting week runs Saturday through Friday. Start a fresh
         # reporting window every Saturday instead of showing a rolling 7 days.
         week_start = today - timedelta(days=(today.weekday() - 5) % 7)
@@ -264,6 +290,7 @@ class StudentDashboardView(APIView):
                         "current_days": streak.current_login_streak_days,
                         "longest_days": streak.longest_login_streak_days,
                         "days_count": days_count,
+                        "days": streak_days,
                     },
                     "weekly_report": weekly_report,
                     "leaderboard": {"entries": leaderboard_entries},

@@ -1,0 +1,61 @@
+from apps.authentication.sms import send_otp_sms
+from apps.authentication.utils.teacher import send_verification_email
+from .student import (
+    StudentActiveSessionView,
+    StudentChangePasswordView,
+    StudentContactOTPView,
+    StudentForgotPasswordView,
+    StudentGoogleOAuthLoginView,
+    StudentLoginView,
+    StudentLogoutView,
+    StudentProfileView,
+    StudentRegisterView,
+    StudentResendOTPView,
+    StudentResetPasswordView,
+    StudentVerifyOTPView,
+)
+from .teacher import (
+    ChangePasswordView,
+    ForgotPasswordView,
+    LoginView,
+    LogoutView,
+    RegisterView,
+    ResendOTPView,
+    ResetPasswordView,
+    SettingsContactOTPView,
+    SettingsProfileView,
+    TeacherDirectoryView,
+    TeacherGoogleOAuthLoginView,
+    VerifyOTPView,
+)
+
+__all__ = [
+    # Teacher & Settings & Directory
+    "send_otp_sms",
+    "send_verification_email",
+    "RegisterView",
+    "VerifyOTPView",
+    "ResendOTPView",
+    "LoginView",
+    "TeacherDirectoryView",
+    "SettingsProfileView",
+    "ChangePasswordView",
+    "SettingsContactOTPView",
+    "ForgotPasswordView",
+    "ResetPasswordView",
+    "LogoutView",
+    "TeacherGoogleOAuthLoginView",
+    # Student
+    "StudentRegisterView",
+    "StudentVerifyOTPView",
+    "StudentResendOTPView",
+    "StudentLoginView",
+    "StudentGoogleOAuthLoginView",
+    "StudentForgotPasswordView",
+    "StudentResetPasswordView",
+    "StudentChangePasswordView",
+    "StudentLogoutView",
+    "StudentActiveSessionView",
+    "StudentProfileView",
+    "StudentContactOTPView",
+]

@@ -5,11 +5,6 @@ from django.urls import reverse
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
 
-from apps.content.admin_utils import (
-    RelatedCourseCategoryFilter,
-    object_link,
-    tone_badge,
-)
 from apps.lessons.models import (
     Lesson,
     LessonResource,
@@ -70,7 +65,7 @@ class ModuleAdmin(ModelAdmin):
     )
     search_fields = ("title", "slug", "course__name", "description")
     autocomplete_fields = ("course",)
-    list_filter = (ModuleCompletenessFilter, RelatedCourseCategoryFilter, "updated_at")
+    list_filter = (ModuleCompletenessFilter, "updated_at")
     inlines = [LessonInline]
     readonly_fields = ("module_shortcuts", "created_at", "updated_at", "slug")
 
@@ -123,10 +118,10 @@ class ModuleAdmin(ModelAdmin):
     @admin.display(description="Readiness")
     def module_health(self, obj):
         if obj.lesson_total and obj.resource_total and obj.mcq_total:
-            return tone_badge("Ready", "emerald")
+            return "Ready"
         if obj.lesson_total and (obj.resource_total or obj.mcq_total):
-            return tone_badge("In progress", "amber")
-        return tone_badge("Draft", "rose")
+            return "In progress"
+        return "Draft"
 
     @admin.display(description="Management")
     def module_shortcuts(self, obj):
@@ -134,7 +129,7 @@ class ModuleAdmin(ModelAdmin):
             return "Save first."
         lesson_url = f"{reverse('admin:lessons_lesson_changelist')}?module__id__exact={obj.id}"
         resource_url = f"{reverse('admin:lessons_lessonresource_changelist')}?lesson__module__id__exact={obj.id}"
-        return format_html("{} {}", object_link(lesson_url, "Lessons"), object_link(resource_url, "Resources"))
+        return format_html('<a href="{}">Lessons</a> <a href="{}">Resources</a>', lesson_url, resource_url)
 
 
 class LessonResourceInline(TabularInline):
@@ -156,7 +151,7 @@ class LessonAdmin(ModelAdmin):
         "is_preview",
         "is_published",
     )
-    list_filter = ("is_preview", "is_published", RelatedCourseCategoryFilter)
+    list_filter = ("is_preview", "is_published")
     search_fields = ("title", "slug", "module__title", "module__course__name")
     autocomplete_fields = ("module",)
     inlines = [LessonResourceInline]
@@ -201,7 +196,7 @@ class LessonAdmin(ModelAdmin):
 @admin.register(LessonResource)
 class LessonResourceAdmin(ModelAdmin):
     list_display = ("id", "title", "lesson", "resource_kind", "order", "is_preview", "is_published", "preview")
-    list_filter = ("content_type", "is_preview", "is_published", RelatedCourseCategoryFilter)
+    list_filter = ("content_type", "is_preview", "is_published")
     search_fields = ("title", "slug", "lesson__title", "lesson__module__title", "lesson__module__course__name")
     autocomplete_fields = ("lesson",)
     readonly_fields = ("preview", "created_at", "updated_at", "slug")
@@ -226,7 +221,7 @@ class LessonResourceAdmin(ModelAdmin):
             LessonResourceType.EMBED: "teal",
             LessonResourceType.IMAGE: "blue",
         }
-        return tone_badge(obj.get_content_type_display(), tone_map.get(obj.content_type, "slate"))
+        return obj.get_content_type_display()
 
     resource_kind.short_description = "Type"
 
@@ -238,7 +233,7 @@ class LessonResourceAdmin(ModelAdmin):
         if obj.content_type == LessonResourceType.VIDEO and obj.file:
             return format_html('<video controls style="max-height:88px;max-width:160px;"><source src="{}"></video>', obj.file.url)
         if obj.external_url:
-            return object_link(obj.external_url, "Open link", new_tab=True)
+            return format_html('<a href="{}" target="_blank">Open link</a>', obj.external_url)
         if obj.text_content:
             return format_html('<div style="max-width:260px;overflow:hidden;font-size:12px;line-height:1.6;color:#475569;">{}</div>', obj.text_content[:140])
         return "—"

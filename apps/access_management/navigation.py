@@ -6,7 +6,8 @@ Matches the frontend NAV_GROUPS structure (groupTitle, items: name, path, icon, 
 """
 
 from apps.access_management.permissions import has_custom_permission
-from apps.payments.models import CourseEnrollment, EnrollmentStatus, PaymentSubmission, PaymentSubmissionStatus
+from apps.courses.models import Bundle, Category, Course
+from apps.payments.models import PaymentSubmission, PaymentSubmissionStatus
 
 NAV_GROUPS_CONFIG = [
     {
@@ -14,7 +15,7 @@ NAV_GROUPS_CONFIG = [
         "items": [
             {
                 "name": "Dashboard",
-                "path": "/",
+                "path": "/dashboard/overview",
                 "icon": "LayoutDashboard",
                 "permission": None,
                 "badge_key": None,
@@ -26,35 +27,35 @@ NAV_GROUPS_CONFIG = [
         "items": [
             {
                 "name": "Activity Log",
-                "path": "/activity-log",
+                "path": "/dashboard/activity-log",
                 "icon": "Zap",
                 "permission": "activity_log.view",
                 "badge_key": None,
             },
             {
                 "name": "Earnings & Analytics",
-                "path": "/analytics",
+                "path": "/dashboard/analytics",
                 "icon": "TrendingUp",
                 "permission": "payment.view",
                 "badge_key": "analytics",
             },
             {
                 "name": "Students",
-                "path": "/students",
+                "path": "/dashboard/students",
                 "icon": "GraduationCap",
                 "permission": "user.view",
                 "badge_key": "students",
             },
             {
                 "name": "Teacher",
-                "path": "/teachers",
+                "path": "/dashboard/teachers",
                 "icon": "Users",
                 "permission": "user.view",
                 "badge_key": "teachers",
             },
             {
                 "name": "Course Insights",
-                "path": "/course-insights",
+                "path": "/dashboard/course-insights",
                 "icon": "BookOpen",
                 "permission": "course.view",
                 "badge_key": None,
@@ -66,28 +67,28 @@ NAV_GROUPS_CONFIG = [
         "items": [
             {
                 "name": "Categories",
-                "path": "/categories",
+                "path": "/dashboard/categories",
                 "icon": "Grid",
                 "permission": "category.view",
                 "badge_key": "categories",
             },
             {
                 "name": "Courses",
-                "path": "/courses",
+                "path": "/dashboard/courses",
                 "icon": "BookOpen",
                 "permission": "course.view",
                 "badge_key": "courses",
             },
             {
                 "name": "Bundles",
-                "path": "/bundles",
+                "path": "/dashboard/bundles",
                 "icon": "Package",
                 "permission": "bundle.view",
                 "badge_key": "bundles",
             },
             {
                 "name": "CQ grading",
-                "path": "/cq-grading",
+                "path": "/dashboard/cq-grading",
                 "icon": "FileText",
                 "permission": "cq_exam.view",
                 "badge_key": "cq_grading",
@@ -99,21 +100,21 @@ NAV_GROUPS_CONFIG = [
         "items": [
             {
                 "name": "Reviews",
-                "path": "/reviews",
+                "path": "/dashboard/reviews",
                 "icon": "MessageSquareQuote",
                 "permission": "review.view",
                 "badge_key": "reviews",
             },
             {
                 "name": "Payment Method",
-                "path": "/payment-methods",
+                "path": "/dashboard/payment-methods",
                 "icon": "CreditCard",
                 "permission": "payment_method.view",
                 "badge_key": None,
             },
             {
                 "name": "Terms & Policies",
-                "path": "/terms-policies",
+                "path": "/dashboard/terms-policies",
                 "icon": "FileText",
                 "permission": "terms_policy.view",
                 "badge_key": None,
@@ -125,28 +126,28 @@ NAV_GROUPS_CONFIG = [
         "items": [
             {
                 "name": "User Management",
-                "path": "/users",
+                "path": "/dashboard/users",
                 "icon": "Users",
                 "permission": "user.view",
                 "badge_key": "users",
             },
             {
                 "name": "Roles & Permissions",
-                "path": "/roles",
+                "path": "/dashboard/roles",
                 "icon": "ShieldCheck",
                 "permission": "permission.view",
                 "badge_key": None,
             },
             {
                 "name": "Device Sessions",
-                "path": "/sessions",
+                "path": "/dashboard/sessions",
                 "icon": "MonitorSmartphone",
                 "permission": "device_session.view",
                 "badge_key": "sessions",
             },
             {
                 "name": "OTPs",
-                "path": "/otps",
+                "path": "/dashboard/otps",
                 "icon": "KeyRound",
                 "permission": "otp.view",
                 "badge_key": "otps",
@@ -158,21 +159,21 @@ NAV_GROUPS_CONFIG = [
         "items": [
             {
                 "name": "Enrollments",
-                "path": "/enrollments",
+                "path": "/dashboard/enrollments",
                 "icon": "UserCheck",
                 "permission": "enrollment.view",
                 "badge_key": "enrollments",
             },
             {
                 "name": "Payments",
-                "path": "/payments",
+                "path": "/dashboard/payments",
                 "icon": "Wallet",
                 "permission": "payment.view",
                 "badge_key": "payments",
             },
             {
                 "name": "Approvals",
-                "path": "/approvals",
+                "path": "/dashboard/approvals",
                 "icon": "Hourglass",
                 "permission": "payment.edit",
                 "badge_key": "approvals",
@@ -184,14 +185,14 @@ NAV_GROUPS_CONFIG = [
         "items": [
             {
                 "name": "Settings",
-                "path": "/settings",
+                "path": "/dashboard/settings",
                 "icon": "Settings",
                 "permission": "setting.view",
                 "badge_key": None,
             },
             {
                 "name": "Help center",
-                "path": "/help-center",
+                "path": "/dashboard/help-center",
                 "icon": "HelpCircle",
                 "permission": None,
                 "badge_key": None,
@@ -214,7 +215,6 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        from apps.courses.models import Category
         cat_count = Category.objects.count()
         if cat_count > 0:
             badges["categories"] = str(cat_count)
@@ -222,7 +222,6 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        from apps.courses.models import Course
         course_count = Course.objects.filter(is_published=True).count()
         if course_count > 0:
             badges["courses"] = str(course_count)
@@ -230,7 +229,6 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        from apps.courses.models import Bundle
         bundle_count = Bundle.objects.filter(is_active=True).count()
         if bundle_count > 0:
             badges["bundles"] = str(bundle_count)

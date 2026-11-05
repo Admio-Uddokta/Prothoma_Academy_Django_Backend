@@ -38,15 +38,16 @@ class TeacherManagerListCreateView(APIView):
 
     def get(self, request):
         teacher = get_target_teacher(request)
+        teacher_user = getattr(teacher, "user", teacher)
 
         queryset = (
             User.objects.filter(
                 role=UserRole.MANAGER,
-                teacher_accesses__teacher=teacher,
+                teacher_accesses__teacher=teacher_user,
             )
             .select_related("manager_profile")
             .prefetch_related(
-                "teacher_accesses__teacher__user",
+                "teacher_accesses__teacher__teacher_profile",
                 "user_system_permissions__permission",
             )
             .order_by("-date_joined")
@@ -133,7 +134,8 @@ class TeacherManagerDetailView(APIView):
     def _get_manager(self, pk, request, teacher):
         manager_user = get_object_or_404(User, pk=pk, role=UserRole.MANAGER)
         if not is_super_admin(request.user):
-            has_access = TeacherAccess.objects.filter(grantee=manager_user, teacher=teacher).exists()
+            teacher_user = getattr(teacher, "user", teacher)
+            has_access = TeacherAccess.objects.filter(grantee=manager_user, teacher=teacher_user).exists()
             if not has_access:
                 raise PermissionDenied("You do not have permission to manage this manager.")
         return manager_user

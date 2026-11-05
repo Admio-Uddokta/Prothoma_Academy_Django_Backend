@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.db.models import Q
-from apps.courses.models import Category, Subcategory, Course, Bundle, BundleCourse, CourseCertificate, CourseHighlight
+from apps.courses.models import Category, Subcategory, Course, Bundle, CourseHighlight
 from apps.mcqs.models import CourseCQ, CourseMCQ
 
 class CategorySimpleSerializer(serializers.ModelSerializer):
@@ -229,14 +229,6 @@ class CourseListSerializer(serializers.ModelSerializer):
         enrolled_ids = self.context.get("enrolled_ids") or set()
         return obj.id in enrolled_ids
 
-
-class CertificateSerializer(serializers.ModelSerializer):
-    course_name = serializers.CharField(source="course.name", read_only=True)
-    issued_at = serializers.DateTimeField(read_only=True)
-
-    class Meta:
-        model = CourseCertificate
-        fields = ("id", "course", "course_name", "certificate_code", "issued_at")
 
 
 class BundleCourseSimpleSerializer(serializers.ModelSerializer):

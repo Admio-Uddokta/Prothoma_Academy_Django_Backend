@@ -4,6 +4,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from apps.authentication.models import OTP, User, UserRole
+from apps.monitor.models import ActivityLog
 from apps.student_dashboard.models import StudentProfile
 
 
@@ -22,7 +23,7 @@ class StudentContactVerificationTests(TestCase):
 
     def test_profile_cannot_change_an_existing_phone_number(self):
         response = self.client.put(
-            "/api/student/profile/",
+            "/api/student/authentication/profile/",
             {"phone_number": "01800000000"},
             format="json",
         )
@@ -33,7 +34,7 @@ class StudentContactVerificationTests(TestCase):
 
     def test_profile_can_update_student_specific_fields(self):
         response = self.client.put(
-            "/api/student/profile/",
+            "/api/student/authentication/profile/",
             {
                 "address": "Dhaka",
                 "student_institution": "Dhaka College",
@@ -54,7 +55,7 @@ class StudentContactVerificationTests(TestCase):
         self.user.save(update_fields=["phone_number"])
 
         response = self.client.post(
-            "/api/student/contact-otp/",
+            "/api/student/authentication/contact-otp/",
             {"field": "phone_number", "value": "01800000000"},
             format="json",
         )
@@ -67,7 +68,7 @@ class StudentContactVerificationTests(TestCase):
         send_otp_sms.assert_called_once()
 
         response = self.client.post(
-            "/api/student/contact-otp/",
+            "/api/student/authentication/contact-otp/",
             {"action": "verify", "field": "phone_number", "otp": otp.code},
             format="json",
         )
@@ -102,7 +103,7 @@ class TeacherProfileSecurityTests(TestCase):
 
     def test_update_profile_non_sensitive_fields_without_password(self):
         response = self.client.put(
-            "/api/settings/profile/",
+            "/api/teacher/authentication/settings/profile/",
             {"bio": "New teacher bio", "quote": "Knowledge is power"},
             format="json",
         )
@@ -113,7 +114,7 @@ class TeacherProfileSecurityTests(TestCase):
 
     def test_update_email_or_phone_fails_without_password(self):
         response = self.client.put(
-            "/api/settings/profile/",
+            "/api/teacher/authentication/settings/profile/",
             {"email": "new_teacher@example.com"},
             format="json",
         )
@@ -122,7 +123,7 @@ class TeacherProfileSecurityTests(TestCase):
 
     def test_update_email_or_phone_fails_with_wrong_password(self):
         response = self.client.put(
-            "/api/settings/profile/",
+            "/api/teacher/authentication/settings/profile/",
             {
                 "phone_number": "01999999999",
                 "current_password": "wrong-password",
@@ -134,7 +135,7 @@ class TeacherProfileSecurityTests(TestCase):
 
     def test_update_email_and_phone_succeeds_with_correct_password(self):
         response = self.client.put(
-            "/api/settings/profile/",
+            "/api/teacher/authentication/settings/profile/",
             {
                 "email": "updated_teacher@example.com",
                 "phone_number": "01988888888",
@@ -212,7 +213,7 @@ class SettingsEndpointsTestCase(TestCase):
     def test_teacher_settings_profile_get_returns_backend_and_figma_keys(self):
         """GET /api/settings/profile/ for teacher returns backend names and Figma aliases."""
         self.client.force_authenticate(self.teacher_user)
-        response = self.client.get("/api/settings/profile/")
+        response = self.client.get("/api/teacher/authentication/settings/profile/")
         self.assertEqual(response.status_code, 200)
         data = response.data["data"]
 
@@ -235,7 +236,6 @@ class SettingsEndpointsTestCase(TestCase):
 
     def test_teacher_settings_profile_put_using_figma_names(self):
         """PUT /api/settings/profile/ updates teacher fields via Figma alias names and logs activity."""
-        from apps.monitor.models import ActivityLog
 
         self.client.force_authenticate(self.teacher_user)
         payload = {
@@ -247,7 +247,7 @@ class SettingsEndpointsTestCase(TestCase):
             "bio": "Senior physics researcher and educator.",
             "quote": "Igniting young minds.",
         }
-        response = self.client.put("/api/settings/profile/", payload, format="json")
+        response = self.client.put("/api/teacher/authentication/settings/profile/", payload, format="json")
         self.assertEqual(response.status_code, 200)
 
         self.teacher_profile.refresh_from_db()
@@ -269,13 +269,13 @@ class SettingsEndpointsTestCase(TestCase):
         from apps.access_management.models import ManagerProfile
 
         self.client.force_authenticate(self.manager_user)
-        get_resp = self.client.get("/api/settings/profile/")
+        get_resp = self.client.get("/api/teacher/authentication/settings/profile/")
         self.assertEqual(get_resp.status_code, 200)
         self.assertEqual(get_resp.data["data"]["email"], "settings_manager@example.com")
         self.assertEqual(get_resp.data["data"]["role"], UserRole.MANAGER)
 
         put_resp = self.client.put(
-            "/api/settings/profile/",
+            "/api/teacher/authentication/settings/profile/",
             {
                 "full_name": "Tanvir Hasan Updated",
             },
@@ -303,7 +303,7 @@ class SettingsEndpointsTestCase(TestCase):
         )
 
         resp = self.client.put(
-            "/api/settings/profile/",
+            "/api/teacher/authentication/settings/profile/",
             {
                 "profile_picture": uploaded_image,
                 "bio": "Updated with picture",
@@ -319,13 +319,12 @@ class SettingsEndpointsTestCase(TestCase):
 
     def test_change_password_with_figma_keys(self):
         """POST /api/settings/change-password/ with old_password & confirm_new_password."""
-        from apps.monitor.models import ActivityLog
 
         self.client.force_authenticate(self.teacher_user)
 
         # Mismatch
         bad_resp = self.client.post(
-            "/api/settings/change-password/",
+            "/api/teacher/authentication/settings/change-password/",
             {
                 "old_password": "teacher-password-123",
                 "new_password": "NewSecretPassword123",
@@ -337,7 +336,7 @@ class SettingsEndpointsTestCase(TestCase):
 
         # Wrong old password
         wrong_resp = self.client.post(
-            "/api/settings/change-password/",
+            "/api/teacher/authentication/settings/change-password/",
             {
                 "old_password": "incorrect-password",
                 "new_password": "NewSecretPassword123",
@@ -349,7 +348,7 @@ class SettingsEndpointsTestCase(TestCase):
 
         # Correct password change
         good_resp = self.client.post(
-            "/api/settings/change-password/",
+            "/api/teacher/authentication/settings/change-password/",
             {
                 "old_password": "teacher-password-123",
                 "new_password": "NewSecretPassword123",
@@ -383,7 +382,7 @@ class SettingsEndpointsTestCase(TestCase):
 
         # 1. Send OTP
         send_resp = self.client.post(
-            "/api/settings/contact-otp/",
+            "/api/teacher/authentication/settings/contact-otp/",
             {
                 "action": "send",
                 "field": "email",
@@ -399,7 +398,7 @@ class SettingsEndpointsTestCase(TestCase):
 
         # 2. Verify OTP
         verify_resp = self.client.post(
-            "/api/settings/contact-otp/",
+            "/api/teacher/authentication/settings/contact-otp/",
             {
                 "action": "verify",
                 "field": "email",
@@ -431,7 +430,7 @@ class SettingsEndpointsTestCase(TestCase):
 
         # 1. Send OTP
         send_resp = self.client.post(
-            "/api/settings/contact-otp/",
+            "/api/teacher/authentication/settings/contact-otp/",
             {
                 "action": "send",
                 "field": "phone_number",
@@ -447,7 +446,7 @@ class SettingsEndpointsTestCase(TestCase):
 
         # 2. Verify OTP
         verify_resp = self.client.post(
-            "/api/settings/contact-otp/",
+            "/api/teacher/authentication/settings/contact-otp/",
             {
                 "action": "verify",
                 "field": "phone_number",

@@ -158,16 +158,27 @@ def _apply_google_profile(user, profile, *, full_name="", address=None, profile_
     return profile
 
 
-def _send_otp_for_user(user, code, channel, destination=None):
+def _send_otp_for_user(user, code, channel=None, destination=None):
+    if channel is None:
+        channel = OTP.CHANNEL_EMAIL if user.email else OTP.CHANNEL_SMS
+
     if _is_otp_locked(user, "send"):
         return False, "Too many OTP send attempts. Please wait before trying again."
 
     if not _register_otp_event(user, "send"):
         return False, "Too many OTP send attempts. Please wait before trying again."
 
+    try:
+        import apps.authentication.views as auth_views
+        send_email_fn = getattr(auth_views, "send_verification_email", send_verification_email)
+        send_sms_fn = getattr(auth_views, "send_otp_sms", send_otp_sms)
+    except (ImportError, AttributeError):
+        send_email_fn = send_verification_email
+        send_sms_fn = send_otp_sms
+
     if channel == OTP.CHANNEL_EMAIL:
-        sent = send_verification_email(user, code)
+        sent = send_email_fn(user, code)
     else:
-        sent = send_otp_sms(code, destination or user.phone_number)
+        sent = send_sms_fn(code, destination or user.phone_number)
 
     return sent, None

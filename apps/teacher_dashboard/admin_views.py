@@ -1,10 +1,9 @@
 from decimal import Decimal
 
-from django.db.models import Q
 from django.db import IntegrityError
+from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from django.db.models import Sum
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -14,23 +13,20 @@ from rest_framework.permissions import IsAuthenticated
 from apps.authentication.models import OTP, User
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile
-from apps.courses.models import Category, Course, CourseCertificate, Subcategory, Bundle
+from apps.courses.models import Category, Course, Subcategory, Bundle
 from apps.lessons.models import Lesson, Module
 from apps.payments.models import (
     CourseEnrollment,
     EnrollmentStatus,
-    PaymentInstruction,
     PaymentSubmission,
     PaymentSubmissionStatus,
 )
 from apps.mcqs.models import CourseCQ, CourseMCQ
 from .admin_serializers import (
     AdminBundleSerializer,
-    AdminCertificateSerializer,
     AdminDeviceSessionSerializer,
     AdminEnrollmentSerializer,
     AdminOTPSerializer,
-    AdminPaymentInstructionSerializer,
     AdminPaymentSubmissionSerializer,
     AdminStudentProfileSerializer,
     AdminTeacherProfileSerializer,
@@ -69,10 +65,8 @@ class AdminDashboardView(APIView):
         pending_payment_submissions = PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.PENDING).count()
         approved_payment_submissions = PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.APPROVED).count()
         rejected_payment_submissions = PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.REJECTED).count()
-        total_certificates = CourseCertificate.objects.count()
         total_otps = OTP.objects.count()
         active_device_sessions = StudentDeviceSession.objects.count()
-        payment_instructions = PaymentInstruction.objects.count()
         confirmed_revenue = (
             CourseEnrollment.objects.filter(status=EnrollmentStatus.ACTIVE)
             .aggregate(total=Sum("course__price"))
@@ -107,7 +101,6 @@ class AdminDashboardView(APIView):
                         "pending_payment_submissions": pending_payment_submissions,
                         "approved_payment_submissions": approved_payment_submissions,
                         "rejected_payment_submissions": rejected_payment_submissions,
-                        "total_certificates": total_certificates,
                         "total_otps": total_otps,
                         "active_device_sessions": active_device_sessions,
                         "payment_instructions": payment_instructions,
@@ -717,142 +710,6 @@ class AdminEnrollmentDetailView(APIView):
             return Response({"message": "Enrollment updated successfully"}, status=status.HTTP_200_OK)
         except CourseEnrollment.DoesNotExist:
             return Response({"error": "Enrollment not found"}, status=status.HTTP_404_NOT_FOUND)
-
-
-class AdminCertificateListView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        if not request.user.is_staff:
-            return _forbidden_response()
-
-        queryset = CourseCertificate.objects.select_related("user", "course").all()
-
-        user_id = request.query_params.get("user_id")
-        if user_id:
-            queryset = queryset.filter(user_id=user_id)
-
-        course_id = request.query_params.get("course_id")
-        if course_id:
-            queryset = queryset.filter(course_id=course_id)
-
-        items, total, page, limit = _paginate(request, queryset)
-        serializer = AdminCertificateSerializer(items, many=True)
-
-        return Response(
-            {
-                "message": "Certificate list retrieved successfully",
-                "data": serializer.data,
-                "pagination": {
-                    "total": total,
-                    "page": page,
-                    "limit": limit,
-                    "pages": (total + limit - 1) // limit if limit else 1,
-                },
-            },
-            status=status.HTTP_200_OK,
-        )
-
-
-class AdminPaymentInstructionListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        if not request.user.is_staff:
-            return _forbidden_response()
-
-        queryset = PaymentInstruction.objects.all().order_by(
-            "payment_method_name", "-created_at"
-        )
-        serializer = AdminPaymentInstructionSerializer(queryset, many=True, context={"request": request})
-
-        return Response(
-            {
-                "message": "Payment instruction list retrieved successfully",
-                "data": serializer.data,
-            },
-            status=status.HTTP_200_OK,
-        )
-
-    def post(self, request):
-        if not request.user.is_staff:
-            return _forbidden_response()
-
-        payment_method_name = request.data.get("payment_method_name")
-        details = request.data.get("details", "")
-        image = request.FILES.get("image") if hasattr(request, "FILES") else None
-
-        if not payment_method_name:
-            return Response(
-                {"message": "payment_method_name is required."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        instruction = PaymentInstruction.objects.create(
-            payment_method_name=payment_method_name,
-            instruction=details,
-        )
-        if image:
-            instruction.image = image
-            instruction.save(update_fields=["image"])
-
-        serializer = AdminPaymentInstructionSerializer(instruction, context={"request": request})
-
-        return Response(
-            {
-                "message": "Payment instruction created successfully",
-                "data": serializer.data,
-            },
-            status=status.HTTP_201_CREATED,
-        )
-
-
-class AdminPaymentInstructionDetailView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def patch(self, request, pk):
-        if not request.user.is_staff:
-            return _forbidden_response()
-
-        instruction = get_object_or_404(PaymentInstruction, pk=pk)
-
-        payment_method_name = request.data.get("payment_method_name")
-        if payment_method_name is not None:
-            instruction.payment_method_name = payment_method_name
-
-        details = request.data.get("details")
-        if details is not None:
-            instruction.instruction = details
-
-        image = request.FILES.get("image") if hasattr(request, "FILES") else None
-        if image:
-            instruction.image = image
-
-        instruction.save()
-
-        serializer = AdminPaymentInstructionSerializer(instruction, context={"request": request})
-
-        return Response(
-            {
-                "message": "Payment instruction updated successfully",
-                "data": serializer.data,
-            },
-            status=status.HTTP_200_OK,
-        )
-
-    def delete(self, request, pk):
-        if not request.user.is_staff:
-            return _forbidden_response()
-
-        instruction = get_object_or_404(PaymentInstruction, pk=pk)
-        instruction.delete()
-
-        return Response(
-            {
-                "message": "Payment instruction deleted successfully",
-            },
-            status=status.HTTP_200_OK,
-        )
 
 
 class AdminTeacherCategoryUpdateView(APIView):

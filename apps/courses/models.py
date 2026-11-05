@@ -109,16 +109,6 @@ class CourseHighlight(models.Model):
         ordering = ["order", "id"]
 
 
-class CourseCertificate(models.Model):
-    user = models.ForeignKey("authentication.User", on_delete=models.CASCADE, related_name="course_certificates")
-    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="certificates")
-    certificate_code = models.CharField(max_length=40, unique=True)
-    issued_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        db_table = "content_coursecertificate"
-        ordering = ["-issued_at"]
-        unique_together = [("user", "course")]
 
 class Bundle(models.Model):
     name = models.CharField(max_length=255)

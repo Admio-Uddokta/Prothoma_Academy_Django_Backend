@@ -116,23 +116,6 @@ UNFOLD = {
                         "icon": "how_to_reg",
                         "link": reverse_lazy("admin:payments_courseenrollment_changelist"),
                     },
-                    {
-                        "title": "Certificates",
-                        "icon": "verified",
-                        "link": reverse_lazy("admin:courses_coursecertificate_changelist"),
-                    },
-                ],
-            },
-            {
-                "title": "Operations",
-                "separator": True,
-                "collapsible": False,
-                "items": [
-                    {
-                        "title": "Payment Instructions",
-                        "icon": "payments",
-                        "link": reverse_lazy("admin:payments_paymentinstruction_changelist"),
-                    },
                 ],
             },
             {

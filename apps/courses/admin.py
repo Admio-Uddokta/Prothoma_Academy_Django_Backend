@@ -2,13 +2,11 @@ from django.contrib import admin
 from django.db.models import Count, Q
 from unfold.admin import ModelAdmin, TabularInline
 
-from apps.content.admin_utils import CourseCategoryFilter, tone_badge
 from apps.courses.models import (
     Bundle,
     BundleCourse,
     Category,
     Course,
-    CourseCertificate,
     CourseHighlight,
     Subcategory,
 )
@@ -69,7 +67,7 @@ class CourseAdmin(ModelAdmin):
         "enrollment_total",
         "created_at",
     )
-    list_filter = (CourseCategoryFilter, "subcategory", "created_at")
+    list_filter = ("subcategory", "created_at")
     search_fields = ("name", "slug", "description", "subcategory__name", "subcategory__category__name")
     autocomplete_fields = ("subcategory", "teacher")
     readonly_fields = ("slug", "module_total", "lesson_total", "resource_total", "enrollment_count")
@@ -98,7 +96,7 @@ class CourseAdmin(ModelAdmin):
 
     @admin.display(description="Price", ordering="price")
     def price_display(self, obj):
-        return tone_badge("Free", "emerald") if obj.is_free else tone_badge(f"৳{obj.price}", "violet")
+        return "Free" if obj.is_free else f"৳{obj.price}"
 
     @admin.display(description="Modules", ordering="module_total")
     def module_total(self, obj):
@@ -117,12 +115,6 @@ class CourseAdmin(ModelAdmin):
         return obj.enrollment_total
 
 
-@admin.register(CourseCertificate)
-class CourseCertificateAdmin(ModelAdmin):
-    list_display = ("user", "course", "certificate_code", "issued_at")
-    list_filter = ("issued_at", "course")
-    search_fields = ("user__email", "course__name", "certificate_code")
-    autocomplete_fields = ("user", "course")
 
 
 class BundleCourseInline(TabularInline):
