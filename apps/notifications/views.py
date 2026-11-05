@@ -71,8 +71,8 @@ class AdminNotificationListView(APIView):
     Matches Figma Frame: 'Notifications' (#1259:2505).
 
     Supports Query Parameters:
-      - tab: 'all' (default) | 'announcement' | 'unread' | 'my-assignments'
-      - category: 'payment' | 'system' | 'academic' | 'assessment' | 'certificate' | 'announcement'
+      - tab: 'all' (default) | 'announcement' | 'unread' | 'my-announcement'
+      - category: 'payment' | 'system' | 'academic' | 'assessment' | 'announcement'
       - date: YYYY-MM-DD (matches 'Select Date' or 'Date Range' filter in Figma)
       - search: string search across title and message
       - page: int (default 1)
@@ -86,11 +86,8 @@ class AdminNotificationListView(APIView):
 
         # Calculate tab badge counts matching Figma: "All (1)", "announcement (1)", "Unread (1)"
         all_count = base_qs.count()
-        announcement_count = base_qs.filter(
-            Q(announcement__isnull=False) | Q(category=NotificationCategory.ANNOUNCEMENT)
-        ).count()
         unread_count = base_qs.filter(is_read=False).count()
-        my_assignments_count = base_qs.filter(category=NotificationCategory.ASSESSMENT).count()
+        my_announcement_count = Announcement.objects.filter(created_by=user).count()
 
         qs = base_qs
 
@@ -136,9 +133,8 @@ class AdminNotificationListView(APIView):
             qs = qs.filter(Q(announcement__isnull=False) | Q(category=NotificationCategory.ANNOUNCEMENT))
         elif tab == "unread":
             qs = qs.filter(is_read=False)
-        elif tab == "my-assignments":
-            # Assignment-related notifications are categorized as assessments.
-            qs = qs.filter(category=NotificationCategory.ASSESSMENT)
+        elif tab == "my-announcement":
+            qs = qs.filter(announcement__created_by=user)
         # 'all' shows all without extra filter
 
         items, pagination = _paginate(request, qs, default_limit=15)
@@ -148,9 +144,9 @@ class AdminNotificationListView(APIView):
             status_code=status.HTTP_200_OK,
             counts={
                 "all": all_count,
-                "announcement": announcement_count,
+                "announcement": my_announcement_count,
+                "my_announcement": my_announcement_count,
                 "unread": unread_count,
-                "my_assignments": my_assignments_count,
             },
             data=NotificationSerializer(items, many=True).data,
             pagination=pagination,
