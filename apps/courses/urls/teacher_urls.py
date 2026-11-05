@@ -6,6 +6,10 @@ from apps.courses.views import (
     SubcategoryDetailUpdateDeleteView,
 )
 
+from apps.courses.views.student import (
+    StudentCourseListView,
+)
+
 urlpatterns = [
     # Categories (List with search & metrics / Create)
     path("categories/", CategoryListCreateView.as_view(), name="category_list_create"),
@@ -13,4 +17,7 @@ urlpatterns = [
     # Subcategories (Flat list with search & category_id filter / Create)
     path("subcategories/", SubcategoryListCreateView.as_view(), name="subcategory_list_create"),
     path("subcategories/<int:pk>/", SubcategoryDetailUpdateDeleteView.as_view(), name="subcategory_detail_update_delete"),
+
+    # Courses (List with search & filters / Create)
+    path("list/", StudentCourseListView.as_view(), name="teacher_course_list"),
 ]
