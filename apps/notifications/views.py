@@ -90,6 +90,7 @@ class AdminNotificationListView(APIView):
             Q(announcement__isnull=False) | Q(category=NotificationCategory.ANNOUNCEMENT)
         ).count()
         unread_count = base_qs.filter(is_read=False).count()
+        my_assignments_count = base_qs.filter(category=NotificationCategory.ASSESSMENT).count()
 
         qs = base_qs
 
@@ -149,6 +150,7 @@ class AdminNotificationListView(APIView):
                 "all": all_count,
                 "announcement": announcement_count,
                 "unread": unread_count,
+                "my_assignments": my_assignments_count,
             },
             data=NotificationSerializer(items, many=True).data,
             pagination=pagination,
