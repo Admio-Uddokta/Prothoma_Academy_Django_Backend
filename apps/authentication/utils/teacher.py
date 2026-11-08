@@ -1,4 +1,4 @@
-import logging
+﻿import logging
 import mimetypes
 from urllib.error import URLError
 from urllib.parse import urlparse
@@ -10,7 +10,12 @@ from django.conf import settings
 
 from apps.authentication.models import OTP
 from apps.authentication.sms import send_otp_sms
-from apps.authentication.utils.common import _is_otp_locked, _register_otp_event
+from apps.authentication.utils.common import (
+    OTP_VALIDITY_MINUTES,
+    _is_otp_locked,
+    _register_otp_event,
+    generate_otp,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -27,7 +32,7 @@ def send_verification_email(user, otp_code, recipient=None):
 
             {otp_code}
 
-            This OTP is valid for 10 minutes.
+            This OTP is valid for {OTP_VALIDITY_MINUTES} minutes.
 
             If you did not create this account, please ignore this email.
 
@@ -52,7 +57,7 @@ def forgot_password_email(user, otp_code):
 
             {otp_code}
 
-            This OTP is valid for 10 minutes.
+            This OTP is valid for {OTP_VALIDITY_MINUTES} minutes.
 
             If you did not request this, please ignore this email.
 
@@ -78,7 +83,7 @@ def send_security_otp_email(user, otp_code, recipient=None):
 
             {otp_code}
 
-            This OTP is valid for 15 minutes.
+            This OTP is valid for {OTP_VALIDITY_MINUTES} minutes.
 
             If you did not request this change, please ignore this email or secure your account.
 
@@ -158,15 +163,29 @@ def _apply_google_profile(user, profile, *, full_name="", address=None, profile_
     return profile
 
 
-def _send_otp_for_user(user, code, channel=None, destination=None):
+def send_user_otp(
+    user,
+    *,
+    purpose="verification",
+    channel=None,
+    destination=None,
+    pending_contact="",
+    code=None,
+    enforce_rate_limit=False,
+):
+    """Create and deliver an OTP; callers keep control of their API responses."""
     if channel is None:
         channel = OTP.CHANNEL_EMAIL if user.email else OTP.CHANNEL_SMS
 
-    if _is_otp_locked(user, "send"):
+    if enforce_rate_limit and _is_otp_locked(user, "send"):
         return False, "Too many OTP send attempts. Please wait before trying again."
 
-    if not _register_otp_event(user, "send"):
+    if enforce_rate_limit and not _register_otp_event(user, "send"):
         return False, "Too many OTP send attempts. Please wait before trying again."
+
+    code = code or generate_otp(
+        user, channel=channel, pending_contact=pending_contact
+    )
 
     try:
         import apps.authentication.views as auth_views
@@ -177,8 +196,12 @@ def _send_otp_for_user(user, code, channel=None, destination=None):
         send_sms_fn = send_otp_sms
 
     if channel == OTP.CHANNEL_EMAIL:
-        sent = send_email_fn(user, code)
+        email_fn = forgot_password_email if purpose == "password_reset" else send_email_fn
+        sent = email_fn(user, code, **({"recipient": destination} if destination else {}))
     else:
         sent = send_sms_fn(code, destination or user.phone_number)
 
-    return sent, None
+    return bool(sent), None
+
+
+

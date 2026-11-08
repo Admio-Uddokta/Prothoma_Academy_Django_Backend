@@ -15,6 +15,7 @@ from apps.authentication.views.student import (
     StudentVerifyOTPView,
 )
 from apps.authentication.views.teacher import TeacherDirectoryView
+from rest_framework_simplejwt.views import TokenRefreshView
 
 urlpatterns = [
     path("register/", StudentRegisterView.as_view(), name="student_register"),
@@ -31,5 +32,10 @@ urlpatterns = [
     path("contact-otp/", StudentContactOTPView.as_view(), name="student_contact_otp"),
     path("teacher-list/", TeacherDirectoryView.as_view(), name="teacher_list"),
     path("teacher-profile/<int:pk>/", TeacherDirectoryView.as_view(), name="teacher_profile_detail"),
+
+    # =========================================#
+    #          JWT Token Refresh              #
+    # =========================================#
+    path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
 ]
 

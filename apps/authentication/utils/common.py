@@ -1,5 +1,5 @@
-from datetime import timedelta
-import random
+﻿from datetime import timedelta
+import secrets
 
 from django.conf import settings
 from django.core.cache import cache
@@ -7,13 +7,14 @@ from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from apps.authentication.models import OTP, User
+from apps.authentication.models import OTP, PasswordResetSession, User
 
 
+OTP_VALIDITY_MINUTES = getattr(settings, "OTP_VALIDITY_MINUTES", 15)
 def generate_otp(user, channel=OTP.CHANNEL_EMAIL, pending_contact=""):
     OTP.objects.filter(user=user, is_used=False).delete()
-    code = f"{random.randint(100000, 999999)}"
-    expires = timezone.now() + timedelta(minutes=15)
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires = timezone.now() + timedelta(minutes=OTP_VALIDITY_MINUTES)
     OTP.objects.create(
         user=user,
         code=code,
@@ -22,6 +23,39 @@ def generate_otp(user, channel=OTP.CHANNEL_EMAIL, pending_contact=""):
         pending_contact=pending_contact,
     )
     return code
+
+
+def get_valid_otp(user, code, *, channel=None, require_pending_contact=False):
+    """Return an unused, unexpired OTP matching the optional channel."""
+    filters = {
+        "user": user,
+        "code": code,
+        "is_used": False,
+        "expires_at__gt": timezone.now(),
+    }
+    if channel:
+        filters["channel"] = channel
+    if require_pending_contact:
+        filters["pending_contact__gt"] = ""
+    return OTP.objects.filter(**filters).first()
+
+
+def reset_password_with_token(user, token, new_password):
+    """Apply a password reset only when the user's reset token is still valid."""
+    session = PasswordResetSession.objects.filter(
+        user=user,
+        token=token,
+        is_used=False,
+        expires_at__gt=timezone.now(),
+    ).first()
+    if session is None:
+        return False
+
+    user.set_password(new_password)
+    user.save()
+    session.is_used = True
+    session.save(update_fields=["is_used"])
+    return True
 
 
 def _resolve_contact(contact):
@@ -104,7 +138,9 @@ def get_tokens_for_user(user):
         "refresh_token": str(refresh),
         "access_token": str(access),
         "access_token_expires_at": timezone.now() + access.lifetime,
-        "expires_in": int(access.lifetime.total_seconds()),
+        "access_token_expires_in": int(access.lifetime.total_seconds()),
+        "refresh_token_expires_at": timezone.now() + refresh.lifetime,
+        "refresh_token_expires_in": int(refresh.lifetime.total_seconds()),
     }
 
 
@@ -132,15 +168,15 @@ def _check_phone_sms_rate_limit(phone):
     """
     phone = phone.strip()
     if cache.get(_phone_otp_cooldown_key(phone)):
-        return False, "অনুগ্রহ করে ১ মিনিট অপেক্ষা করে পুনরায় চেষ্টা করুন।"
+        return False, "Please wait 1 minute before trying again."
 
     hourly_count = cache.get(_phone_otp_hourly_key(phone), 0)
     if hourly_count >= 5:
-        return False, "এক ঘণ্টায় সর্বোচ্চ ৫টি OTP পাঠানো সম্ভব। অনুগ্রহ করে পরে চেষ্টা করুন।"
+        return False, "You have reached the limit of 5 OTPs per hour. Please try again later."
 
     daily_count = cache.get(_phone_otp_daily_key(phone), 0)
     if daily_count >= 10:
-        return False, "আজকের জন্য OTP সীমা শেষ হয়ে গেছে। অনুগ্রহ করে ২৪ ঘণ্টা পর চেষ্টা করুন।"
+        return False, "You have reached today's OTP limit. Please try again in 24 hours."
 
     return True, None
 

@@ -1,7 +1,13 @@
-import logging
+﻿import logging
 from urllib import request as urllib_request, parse as urllib_parse
 from django.conf import settings
 from django.utils import timezone
+
+from apps.authentication.utils.common import (
+    OTP_VALIDITY_MINUTES,
+    _check_phone_sms_rate_limit,
+    _register_phone_sms_sent,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,5 +52,13 @@ def send_sms_bulksmsbd(message, phone_number):
 
 
 def send_otp_sms(code, phone_number):
-    message = f"Your verification code is {code}. It will expire in 15 minutes."
-    return send_sms_bulksmsbd(message, phone_number)
+    allowed, _error_message = _check_phone_sms_rate_limit(phone_number)
+    if not allowed:
+        return False
+
+    message = f"Your verification code is {code}. It will expire in {OTP_VALIDITY_MINUTES} minutes."
+    sent = send_sms_bulksmsbd(message, phone_number)
+    if sent:
+        _register_phone_sms_sent(phone_number)
+    return sent
+

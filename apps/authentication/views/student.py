@@ -17,24 +17,22 @@ from apps.authentication.serializers import (
     StudentProfileSerializer,
     StudentRegisterSerializer,
 )
-from apps.authentication.sms import send_otp_sms
-import apps.authentication.views as auth_views
 from apps.authentication.utils.common import (
     _clear_otp_limits,
     _is_otp_locked,
     _register_otp_event,
     _resolve_contact,
+    get_valid_otp,
     api_error,
     api_response,
     can_attempt_otp,
-    generate_otp,
     get_tokens_for_user,
     msg_response,
+    reset_password_with_token,
 )
 from apps.authentication.utils.student import _student_issue_session_login
 from apps.authentication.utils.teacher import (
-    _send_otp_for_user,
-    forgot_password_email,
+    send_user_otp,
 )
 from apps.student_dashboard.models import PointTransaction, StudentDeviceSession, StudentProfile
 
@@ -47,9 +45,11 @@ class StudentRegisterView(APIView):
 
         user = serializer.save()
         channel = OTP.CHANNEL_SMS if user.phone_number and not user.email else OTP.CHANNEL_EMAIL
-        code = generate_otp(user, channel=channel)
-        sent, error_message = _send_otp_for_user(
-            user, code, channel, user.phone_number if channel == OTP.CHANNEL_SMS else None
+        sent, error_message = send_user_otp(
+            user,
+            channel=channel,
+            destination=user.phone_number if channel == OTP.CHANNEL_SMS else None,
+            enforce_rate_limit=True,
         )
         if not sent:
             user.delete()
@@ -72,9 +72,8 @@ class StudentVerifyOTPView(APIView):
         if _is_otp_locked(user, "verify"):
             return msg_response("Too many invalid OTP attempts. Please wait before trying again.", status.HTTP_429_TOO_MANY_REQUESTS)
 
-        try:
-            otp_record = OTP.objects.get(user=user, code=otp, is_used=False, expires_at__gt=timezone.now())
-        except OTP.DoesNotExist:
+        otp_record = get_valid_otp(user, otp)
+        if otp_record is None:
             if not _register_otp_event(user, "verify"):
                 return msg_response("Too many invalid OTP attempts. Please wait before trying again.", status.HTTP_429_TOO_MANY_REQUESTS)
             return msg_response("Invalid OTP.", status.HTTP_400_BAD_REQUEST)
@@ -110,8 +109,8 @@ class StudentResendOTPView(APIView):
         if not can_attempt_otp(user, "send"):
             return msg_response("Too many OTP requests. Please wait before trying again.", status.HTTP_429_TOO_MANY_REQUESTS)
 
-        code = generate_otp(user, channel=OTP.CHANNEL_SMS if user.phone_number and not user.email else OTP.CHANNEL_EMAIL)
-        sent = send_verification_email(user, code) if user.email else auth_views.send_otp_sms(code, user.phone_number)
+        channel = OTP.CHANNEL_EMAIL if user.email else OTP.CHANNEL_SMS
+        sent, _ = send_user_otp(user, channel=channel)
         if not sent:
             return msg_response("Failed to send verification.", status.HTTP_500_INTERNAL_SERVER_ERROR)
         return msg_response("A new OTP has been sent to your contact.")
@@ -148,8 +147,8 @@ class StudentForgotPasswordView(APIView):
         if not can_attempt_otp(user, "send"):
             return msg_response("Too many OTP requests. Please wait before trying again.", status.HTTP_429_TOO_MANY_REQUESTS)
 
-        code = generate_otp(user, channel=OTP.CHANNEL_EMAIL if user.email else OTP.CHANNEL_SMS)
-        sent = forgot_password_email(user, code) if user.email else auth_views.send_otp_sms(code, user.phone_number)
+        channel = OTP.CHANNEL_EMAIL if user.email else OTP.CHANNEL_SMS
+        sent, _ = send_user_otp(user, purpose="password_reset", channel=channel)
         if not sent:
             return msg_response("Failed to send password reset OTP.", status.HTTP_500_INTERNAL_SERVER_ERROR)
         return msg_response("A password reset OTP has been sent to your contact.")
@@ -171,15 +170,8 @@ class StudentResetPasswordView(APIView):
         if not user:
             return msg_response("User with this contact does not exist.", status.HTTP_404_NOT_FOUND)
 
-        try:
-            session = PasswordResetSession.objects.get(user=user, token=reset_token, is_used=False, expires_at__gt=timezone.now())
-        except PasswordResetSession.DoesNotExist:
+        if not reset_password_with_token(user, reset_token, new_password):
             return msg_response("Invalid reset token.", status.HTTP_400_BAD_REQUEST)
-
-        user.set_password(new_password)
-        user.save()
-        session.is_used = True
-        session.save(update_fields=["is_used"])
         return msg_response("Password reset successfully.")
 
 
@@ -337,8 +329,12 @@ class StudentContactOTPView(APIView):
             value = normalized
             channel = OTP.CHANNEL_SMS
 
-        code = generate_otp(user, channel=channel, pending_contact=value)
-        sent = send_verification_email(user, code, recipient=value) if channel == OTP.CHANNEL_EMAIL else auth_views.send_otp_sms(code, value)
+        sent, _ = send_user_otp(
+            user,
+            channel=channel,
+            destination=value,
+            pending_contact=value,
+        )
         if not sent:
             return msg_response("Could not send the OTP. Please try again later.", status.HTTP_400_BAD_REQUEST)
         return msg_response(f"OTP sent to your {field}. Verify to confirm.")
@@ -355,16 +351,13 @@ class StudentContactOTPView(APIView):
         if _is_otp_locked(user, "verify"):
             return msg_response("Too many invalid OTP attempts. Please wait before trying again.", status.HTTP_429_TOO_MANY_REQUESTS)
 
-        try:
-            otp_record = OTP.objects.get(
-                user=user,
-                code=otp,
-                channel=(OTP.CHANNEL_EMAIL if field == "email" else OTP.CHANNEL_SMS),
-                pending_contact__gt="",
-                is_used=False,
-                expires_at__gt=timezone.now(),
-            )
-        except OTP.DoesNotExist:
+        otp_record = get_valid_otp(
+            user,
+            otp,
+            channel=OTP.CHANNEL_EMAIL if field == "email" else OTP.CHANNEL_SMS,
+            require_pending_contact=True,
+        )
+        if otp_record is None:
             if not _register_otp_event(user, "verify"):
                 return msg_response("Too many invalid OTP attempts. Please wait before trying again.", status.HTTP_429_TOO_MANY_REQUESTS)
             return msg_response("Invalid or expired OTP.", status.HTTP_400_BAD_REQUEST)
