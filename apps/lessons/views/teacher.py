@@ -109,104 +109,61 @@ from apps.lessons.services import ensure_primary_lesson
 class ModuleListView(APIView):
     permission_classes = [IsAuthenticated]
 
-    # def get(self, request, course_id):
-    #     user = request.user
-    #     profile = getattr(user, "teacher_profile", None)
+    def get(self, request, course_id=None):
+        user = request.user
+        profile = getattr(user, "teacher_profile", None)
+        course_id = course_id or request.query_params.get("course_id")
+        module_id = request.query_params.get("module_id")
 
-    #     if not course_id:
-    #         return Response(
-    #             {"message": "Course ID is required."},
-    #             status=status.HTTP_400_BAD_REQUEST
-    #         )
+        if not profile and not user.is_staff:
+            return Response(
+                {"message": "Teacher profile not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
-    #     if not profile and not user.is_staff:
-    #         return Response(
-    #             {"message": "Teacher profile not found."},
-    #             status=status.HTTP_404_NOT_FOUND
-    #         )
+        if course_id:
+            courses = Course.objects.all()
+            if not user.is_staff:
+                courses = courses.filter(
+                    Q(teacher=profile) | Q(teachers=profile)
+                ).distinct()
+            course = courses.filter(id=course_id).first()
+            if course is None:
+                return Response(
+                    {"message": "Course not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            modules = course.modules.all()
+        else:
+            modules = Module.objects.all()
+            if not user.is_staff:
+                modules = modules.filter(
+                    Q(course__teacher=profile) | Q(course__teachers=profile)
+                ).distinct()
 
-    #     if user.is_staff:
-    #         if course_id:
-    #             try:
-    #                 course = Course.objects.get(id=course_id)
-    #             except Course.DoesNotExist:
-    #                 return Response(
-    #                     {"message": "Course not found."},
-    #                     status=status.HTTP_404_NOT_FOUND
-    #                 )
-    #             if module_id:
-    #                 try:
-    #                     module = course.modules.get(id=module_id)
-    #                 except Module.DoesNotExist:
-    #                     return Response(
-    #                         {"message": "Module not found."},
-    #                         status=status.HTTP_404_NOT_FOUND
-    #                     )
-    #                 serializer = ModuleSerializer(module)
-    #                 return Response(
-    #                     {
-    #                         "message": "Module retrieved successfully",
-    #                         "data": serializer.data
-    #                     },
-    #                     status=status.HTTP_200_OK
-    #                 )
-    #             modules = course.modules.all()
-    #         else:
-    #             if module_id:
-    #                 try:
-    #                     module = Module.objects.get(id=module_id)
-    #                 except Module.DoesNotExist:
-    #                     return Response(
-    #                         {"message": "Module not found."},
-    #                         status=status.HTTP_404_NOT_FOUND
-    #                     )
-    #                 serializer = ModuleSerializer(module)
-    #                 return Response(
-    #                     {
-    #                         "message": "Module retrieved successfully",
-    #                         "data": serializer.data
-    #                     },
-    #                     status=status.HTTP_200_OK
-    #                 )
-    #             modules = Module.objects.all()
-    #     else:
-    #         if not course_id:
-    #             modules = Module.objects.filter(Q(course__teacher=profile) | Q(course__teachers=profile)).distinct()
-    #         else:
-    #             try:
-    #                 course = Course.objects.get(Q(teacher=profile) | Q(teachers=profile), id=course_id)
-    #             except Course.DoesNotExist:
-    #                 return Response(
-    #                     {"message": "Course not found."},
-    #                     status=status.HTTP_404_NOT_FOUND
-    #                 )
-    #             if module_id:
-    #                 try:
-    #                     module = course.modules.get(id=module_id)
-    #                 except Module.DoesNotExist:
-    #                     return Response(
-    #                         {"message": "Module not found."},
-    #                         status=status.HTTP_404_NOT_FOUND
-    #                     )
-    #                 serializer = ModuleSerializer(module)
-    #                 return Response(
-    #                     {
-    #                         "message": "Module retrieved successfully",
-    #                         "data": serializer.data
-    #                     },
-    #                     status=status.HTTP_200_OK
-    #                 )
-    #             modules = course.modules.all()
+        if module_id:
+            module = modules.filter(id=module_id).first()
+            if module is None:
+                return Response(
+                    {"message": "Module not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            return Response(
+                {
+                    "message": "Module retrieved successfully",
+                    "data": ModuleSerializer(module).data,
+                },
+                status=status.HTTP_200_OK,
+            )
 
-    #     serializer = ModuleSerializer(modules, many=True)
-    #     return Response(
-    #         {
-    #             "message": "Module list retrieved successfully",
-    #             "data": serializer.data
-    #         },
-    #         status=status.HTTP_200_OK
-    #     )
-
+        serializer = ModuleSerializer(modules, many=True)
+        return Response(
+            {
+                "message": "Module list retrieved successfully",
+                "data": serializer.data,
+            },
+            status=status.HTTP_200_OK,
+        )
     def post(self, request):
         user = request.user
         profile = getattr(user, "teacher_profile", None)
@@ -472,22 +429,35 @@ class LessonListView(APIView):
             )
 
         module_id = request.query_params.get("module_id")
-        
-
         if not module_id:
             return Response(
                 {"module_id": "This query parameter is required."},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if hasattr(request.data, '_mutable'):
-            request.data._mutable = True
-            request.data["module"] = module_id
-            request.data._mutable = False
-            payload = request.data
-        else:
-            payload = dict(request.data)
-            payload["module"] = module_id
+        try:
+            module_id = int(module_id)
+        except (TypeError, ValueError):
+            return Response(
+                {"module_id": "A valid module ID is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        modules = Module.objects.select_related("course")
+        if not user.is_staff:
+            modules = modules.filter(
+                Q(course__teacher=profile) | Q(course__teachers=profile)
+            )
+        module = modules.filter(id=module_id).first()
+        if module is None:
+            return Response(
+                {"message": "Module not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Copy request data before adding the module so the original request stays unchanged.
+        payload = request.data.copy()
+        payload["module"] = module.id
 
         serializer = LessonCreateSerializer(
             data=payload,
@@ -724,4 +694,6 @@ class ModuleVideoLectureView(APIView):
         ):
             raise PermissionDenied("You can only manage your own course content.")
         return lecture
+
+
 
