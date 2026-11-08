@@ -57,8 +57,8 @@ def _paginate(request, queryset, default_limit=15):
 
     previous_link = _build_page_link(request, previous_page_num)
     next_link = _build_page_link(request, next_page_num)
-    first_link = _build_page_link(request, 1)
-    last_link = _build_page_link(request, pages)
+    # first_link = _build_page_link(request, 1)
+    # last_link = _build_page_link(request, pages)
 
     pagination = {
         "total": total,

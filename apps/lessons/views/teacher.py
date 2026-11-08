@@ -14,6 +14,7 @@ from apps.lessons.serializers import ModuleVideoLectureSerializer, LessonCreateS
 from apps.lessons.services import ensure_primary_lesson
 from apps.courses.models import Course
 from apps.teacher_dashboard.models import TeacherProfile
+from apps.access_management.common import _paginate
 import json
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
@@ -282,142 +283,75 @@ class ModuleListView(APIView):
 class LessonListView(APIView):
     permission_classes = [IsAuthenticated]
 
-    # def get(self, request):
-    #     user = request.user
-    #     profile = getattr(user, "teacher_profile", None)
+    def get(self, request):
+        user = request.user
+        profile = getattr(user, "teacher_profile", None)
 
-    #     if not profile and not user.is_staff:
-    #         return Response(
-    #             {"message": "Teacher profile not found."},
-    #             status=status.HTTP_404_NOT_FOUND
-    #         )
+        if not profile and not user.is_staff:
+            return Response(
+                {"message": "Teacher profile not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
-    #     module_id = request.query_params.get("module_id") or request.data.get("module_id")
-    #     lesson_id = request.query_params.get("lesson_id")
-    #     course_id = request.query_params.get("course_id")
-    #     category_id = request.query_params.get("category_id")
-    #     subcategory_id = request.query_params.get("subcategory_id")
+        lesson_id = request.query_params.get("lesson_id")
+        # module_id = request.query_params.get("module_id")
+        # course_id = request.query_params.get("course_id")
+        # category_id = request.query_params.get("category_id")
+        # subcategory_id = request.query_params.get("subcategory_id")
 
-    #     if module_id:
-    #         try:
-    #             if user.is_staff:
-    #                 module = Module.objects.select_related("course").get(id=module_id)
-    #             else:
-    #                 module = Module.objects.select_related("course").get(
-    #                     Q(course__teacher=profile) | Q(course__teachers=profile), id=module_id
-    #                 )
-    #         except Module.DoesNotExist:
-    #             return Response(
-    #                 {"message": "Module not found."},
-    #                 status=status.HTTP_404_NOT_FOUND
-    #             )
-    #     # Get single lesson
-    #     if lesson_id:
-    #         try:
-    #             if user.is_staff:
-    #                 lesson = Lesson.objects.prefetch_related("resources").get(id=lesson_id)
-    #             else:
-    #                 lesson = Lesson.objects.prefetch_related("resources").get(
-    #                     Q(module__course__teacher=profile) | Q(module__course__teachers=profile), id=lesson_id
-    #                 )
-    #         except Lesson.DoesNotExist:
-    #             return Response(
-    #                 {"message": "Lesson not found."},
-    #                 status=status.HTTP_404_NOT_FOUND
-    #             )
+        lessons = Lesson.objects.select_related(
+            "module", "module__course"
+        ).prefetch_related("resources")
+        if not user.is_staff:
+            lessons = lessons.filter(
+                Q(module__course__teacher=profile)
+                | Q(module__course__teachers=profile)
+            ).distinct()
 
-    #         serializer = LessonSerializer(
-    #             lesson,
-    #             context={"request": request}
-    #         )
+        # if course_id:
+        #     lessons = lessons.filter(module__course_id=course_id)
+        # if category_id:
+        #     lessons = lessons.filter(
+        #         module__course__subcategory__category_id=category_id
+        #     )
+        # if subcategory_id:
+        #     lessons = lessons.filter(
+        #         module__course__subcategory_id=subcategory_id
+        #     )
+        # if module_id:
+        #     lessons = lessons.filter(module_id=module_id)
 
-    #         return Response(
-    #             {
-    #                 "message": "Lesson retrieved successfully",
-    #                 "data": serializer.data
-    #             },
-    #             status=status.HTTP_200_OK
-    #         )
+        if lesson_id:
+            lesson = lessons.filter(id=lesson_id).first()
+            if lesson is None:
+                return Response(
+                    {"message": "Lesson not found."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            serializer = LessonSerializer(lesson, context={"request": request})
+            return Response(
+                {
+                    "message": "Lesson retrieved successfully",
+                    "data": serializer.data,
+                },
+                status=status.HTTP_200_OK,
+            )
 
-    #     # Get all lessons, optionally filtered by course or module
-    #     if user.is_staff:
-    #         lessons = Lesson.objects.all()
-    #     else:
-    #         lessons = Lesson.objects.filter(
-    #             Q(module__course__teacher=profile) | Q(module__course__teachers=profile)
-    #         ).distinct()
-
-    #     if course_id:
-    #         lessons = lessons.filter(module__course__id=course_id)
-    #     if category_id:
-    #         lessons = lessons.filter(
-    #             module__course__subcategory__category_id=category_id
-    #         )
-    #     if subcategory_id:
-    #         lessons = lessons.filter(
-    #             module__course__subcategory_id=subcategory_id
-    #         )
-    #     if module_id:
-    #         lessons = lessons.filter(module__id=module_id)
-
-    #     lessons = lessons.prefetch_related("resources").order_by("order", "id")
-
-    #     page_param = request.query_params.get("page")
-    #     limit_param = request.query_params.get("limit")
-
-    #     if page_param or limit_param:
-    #         try:
-    #             page = int(page_param or 1)
-    #         except (TypeError, ValueError):
-    #             page = 1
-    #         if page < 1:
-    #             page = 1
-
-    #         try:
-    #             limit = int(limit_param or 20)
-    #         except (TypeError, ValueError):
-    #             limit = 20
-    #         if limit < 1:
-    #             limit = 20
-
-    #         total = lessons.count()
-    #         start = (page - 1) * limit
-    #         end = start + limit
-    #         lessons_page = lessons[start:end]
-    #         serializer = LessonSerializer(
-    #             lessons_page,
-    #             many=True,
-    #             context={"request": request}
-    #         )
-
-    #         return Response(
-    #             {
-    #                 "message": "Lesson list retrieved successfully",
-    #                 "data": serializer.data,
-    #                 "pagination": {
-    #                     "total": total,
-    #                     "page": page,
-    #                     "limit": limit,
-    #                     "pages": (total + limit - 1) // limit if limit else 1,
-    #                 },
-    #             },
-    #             status=status.HTTP_200_OK
-    #         )
-
-    #     serializer = LessonSerializer(
-    #         lessons,
-    #         many=True,
-    #         context={"request": request}
-    #     )
-
-    #     return Response(
-    #         {
-    #             "message": "Lesson list retrieved successfully",
-    #             "data": serializer.data
-    #         },
-    #         status=status.HTTP_200_OK
-    #     )
-
+        lessons = lessons.order_by("order", "id")
+        page_items, pagination = _paginate(request, lessons, default_limit=20)
+        serializer = LessonSerializer(
+            page_items,
+            many=True,
+            context={"request": request},
+        )
+        return Response(
+            {
+                "message": "Lesson list retrieved successfully",
+                "data": serializer.data,
+                "pagination": pagination,
+            },
+            status=status.HTTP_200_OK,
+        )
     def post(self, request):
         user = request.user
         profile = getattr(user, "teacher_profile", None)
@@ -488,53 +422,55 @@ class LessonListView(APIView):
         if not profile and not user.is_staff:
             return Response(
                 {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND
+                status=status.HTTP_404_NOT_FOUND,
             )
 
         lesson_id = request.query_params.get("lesson_id")
-
         if not lesson_id:
             return Response(
                 {"lesson_id": "This query parameter is required."},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            lesson_id = int(lesson_id)
+        except (TypeError, ValueError):
+            return Response(
+                {"lesson_id": "A valid lesson ID is required."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        try:
-            if user.is_staff:
-                lesson = Lesson.objects.select_related("module__course").get(id=lesson_id)
-            else:
-                lesson = Lesson.objects.select_related("module__course").get(
-                    Q(module__course__teacher=profile) | Q(module__course__teachers=profile), id=lesson_id
-                )
-        except Lesson.DoesNotExist:
+        lessons = Lesson.objects.select_related("module__course")
+        if not user.is_staff:
+            lessons = lessons.filter(
+                Q(module__course__teacher=profile)
+                | Q(module__course__teachers=profile)
+            ).distinct()
+        lesson = lessons.filter(id=lesson_id).first()
+        if lesson is None:
             return Response(
                 {"message": "Lesson not found."},
-                status=status.HTTP_404_NOT_FOUND
+                status=status.HTTP_404_NOT_FOUND,
             )
 
         serializer = LessonCreateSerializer(
             lesson,
             data=request.data,
             partial=True,
-            context={"request": request}
+            context={"request": request},
         )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-        if serializer.is_valid():
-            serializer.save()
-
-            return Response(
-                {
-                    "message": "Lesson updated successfully",
-                    "data": LessonSerializer(
-                        lesson,
-                        context={"request": request}
-                    ).data,
-                },
-                status=status.HTTP_200_OK,
-            )
-
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
+        lesson = serializer.save()
+        return Response(
+            {
+                "message": "Lesson updated successfully",
+                "data": LessonSerializer(
+                    lesson, context={"request": request}
+                ).data,
+            },
+            status=status.HTTP_200_OK,
+        )
 
     def delete(self, request):
         user = request.user
@@ -543,39 +479,41 @@ class LessonListView(APIView):
         if not profile and not user.is_staff:
             return Response(
                 {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND
+                status=status.HTTP_404_NOT_FOUND,
             )
 
         lesson_id = request.query_params.get("lesson_id")
-
         if not lesson_id:
             return Response(
                 {"lesson_id": "This query parameter is required."},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            lesson_id = int(lesson_id)
+        except (TypeError, ValueError):
+            return Response(
+                {"lesson_id": "A valid lesson ID is required."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        try:
-            if user.is_staff:
-                lesson = Lesson.objects.select_related("module__course").get(id=lesson_id)
-            else:
-                lesson = Lesson.objects.select_related("module__course").get(
-                    Q(module__course__teacher=profile) | Q(module__course__teachers=profile), id=lesson_id
-                )
-        except Lesson.DoesNotExist:
+        lessons = Lesson.objects.select_related("module__course")
+        if not user.is_staff:
+            lessons = lessons.filter(
+                Q(module__course__teacher=profile)
+                | Q(module__course__teachers=profile)
+            ).distinct()
+        lesson = lessons.filter(id=lesson_id).first()
+        if lesson is None:
             return Response(
                 {"message": "Lesson not found."},
-                status=status.HTTP_404_NOT_FOUND
+                status=status.HTTP_404_NOT_FOUND,
             )
 
         lesson.delete()
-
         return Response(
-            {
-                "message": "Lesson deleted successfully"
-            },
-            status=status.HTTP_200_OK
+            {"message": "Lesson deleted successfully"},
+            status=status.HTTP_200_OK,
         )
-
 
 class NextResourceIdView(APIView):
     permission_classes = [IsAuthenticated]
@@ -694,6 +632,10 @@ class ModuleVideoLectureView(APIView):
         ):
             raise PermissionDenied("You can only manage your own course content.")
         return lecture
+
+
+
+
 
 
 
