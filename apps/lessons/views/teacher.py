@@ -563,11 +563,11 @@ class ModuleVideoLectureView(APIView):
         return get_object_or_404(Module.objects.select_related("course"), **filters)
 
     def get(self, request):
-        module_id = request.query_params.get("module_id")
-        if not module_id:
-            return Response({"module_id": "This query parameter is required."}, status=400)
-        module = self._module(request, module_id)
-        lectures = ModuleVideoLecture.objects.filter(module=module)
+        module_video_id = request.query_params.get("module_video_id")
+        if not module_video_id:
+            return Response({"module_video_id": "This query parameter is required."}, status=400)
+        module_video = self._module(request, module_video_id)
+        lectures = ModuleVideoLecture.objects.filter(module=module_video)
         return Response({
             "message": "Module video lectures retrieved successfully",
             "data": ModuleVideoLectureSerializer(
@@ -576,7 +576,7 @@ class ModuleVideoLectureView(APIView):
         })
 
     def post(self, request):
-        module_id = request.query_params.get("module_id") or request.data.get("module")
+        module_id = request.query_params.get("module_id")
         if not module_id:
             return Response({"module_id": "This query parameter is required."}, status=400)
         module = self._module(request, module_id)
@@ -599,43 +599,70 @@ class ModuleVideoLectureView(APIView):
         )
 
     def patch(self, request):
-        lecture = self._get_lecture(request)
+        module_id = request.query_params.get("module_id")
+        lecture_id = request.query_params.get("lecture_id")
+        if not module_id:
+            return Response(
+                {"module_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not lecture_id:
+            return Response(
+                {"lecture_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        module = self._module(request, module_id)
+        lecture = self._get_lecture(request, module, lecture_id)
         payload = request.data.copy()
         payload.pop("module", None)
         serializer = ModuleVideoLectureSerializer(
-            lecture, data=payload, partial=True, context={"request": request}
+            lecture,
+            data=payload,
+            partial=True,
+            context={"request": request},
         )
         if not serializer.is_valid():
-            return Response(serializer.errors, status=400)
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
         lecture = serializer.save()
-        return Response({
-            "message": "Module video lecture updated successfully",
-            "data": ModuleVideoLectureSerializer(lecture, context={"request": request}).data,
-        })
+        return Response(
+            {
+                "message": "Module video lecture updated successfully",
+                "data": ModuleVideoLectureSerializer(
+                    lecture, context={"request": request}
+                ).data,
+            },
+            status=status.HTTP_200_OK,
+        )
 
     def delete(self, request):
-        lecture = self._get_lecture(request)
-        lecture.delete()
-        return Response({"message": "Module video lecture deleted successfully"})
-
-    def _get_lecture(self, request):
+        module_id = request.query_params.get("module_id")
         lecture_id = request.query_params.get("lecture_id")
+        if not module_id:
+            return Response(
+                {"module_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if not lecture_id:
-            raise ValidationError({"lecture_id": "This query parameter is required."})
-        lecture = get_object_or_404(
-            ModuleVideoLecture.objects.select_related("module__course"), id=lecture_id
+            return Response(
+                {"lecture_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        module = self._module(request, module_id)
+        lecture = self._get_lecture(request, module, lecture_id)
+        lecture.delete()
+        return Response(
+            {"message": "Module video lecture deleted successfully"},
+            status=status.HTTP_200_OK,
         )
-        teacher_profile = getattr(request.user, "teacher_profile", None)
-        if not request.user.is_staff and teacher_profile and not (
-            lecture.module.course.teacher_id == teacher_profile.id
-            or lecture.module.course.teachers.filter(pk=teacher_profile.pk).exists()
-        ):
-            raise PermissionDenied("You can only manage your own course content.")
-        return lecture
 
-
-
-
-
+    def _get_lecture(self, request, module, lecture_id):
+        return get_object_or_404(
+            ModuleVideoLecture.objects.select_related("module__course"),
+            id=lecture_id,
+            module=module,
+        )
 
 

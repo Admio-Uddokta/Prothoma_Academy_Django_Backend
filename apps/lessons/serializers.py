@@ -3,6 +3,7 @@ from django.db import transaction
 from django.utils.text import slugify
 from apps.lessons.models import Lesson, LessonResource, LessonResourceType, Module
 from rest_framework import serializers
+import json
 
 from .models import ModuleVideoLecture
 
