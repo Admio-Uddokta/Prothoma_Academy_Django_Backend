@@ -230,8 +230,6 @@ class LessonCreateSerializer(serializers.ModelSerializer):
             if content_type == LessonResourceType.VIDEO and not embed_url:
                 embed_url = external_url
 
-            r_id = resource_data.get("id")
-
             kwargs = {
                 "lesson": lesson,
                 "title": (resource_data.get("title") or "Untitled").strip() or "Untitled",
@@ -244,9 +242,6 @@ class LessonCreateSerializer(serializers.ModelSerializer):
                 "embed_url": embed_url,
                 "duration_seconds": int(resource_data.get("duration_seconds") or 0),
             }
-            if r_id:
-                kwargs["id"] = int(r_id)
-
             resource = LessonResource.objects.create(**kwargs)
 
             if uploaded_file:
@@ -268,14 +263,24 @@ class LessonCreateSerializer(serializers.ModelSerializer):
             files = getattr(request, "FILES", {})
 
             existing_resources = {r.id: r for r in instance.resources.all()}
-            incoming_ids = [r.get("id") for r in resources_data if r.get("id")]
+            incoming_ids = set()
+            for resource_data in resources_data:
+                try:
+                    r_id = int(resource_data.get("id"))
+                except (TypeError, ValueError):
+                    continue
+                if r_id in existing_resources:
+                    incoming_ids.add(r_id)
 
             for r_id, r in existing_resources.items():
                 if r_id not in incoming_ids:
                     r.delete()
 
             for index, resource_data in enumerate(resources_data, start=1):
-                r_id = resource_data.get("id")
+                try:
+                    r_id = int(resource_data.get("id"))
+                except (TypeError, ValueError):
+                    r_id = None
                 file_key = (resource_data.get("file_key") or "").strip()
                 uploaded_file = files.get(file_key) if file_key else None
 
@@ -317,9 +322,6 @@ class LessonCreateSerializer(serializers.ModelSerializer):
                         "embed_url": embed_url,
                         "duration_seconds": int(resource_data.get("duration_seconds") or 0),
                     }
-                    if r_id:
-                        kwargs["id"] = int(r_id)
-
                     resource = LessonResource.objects.create(**kwargs)
 
                     if uploaded_file:
