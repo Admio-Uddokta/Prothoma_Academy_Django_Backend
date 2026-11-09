@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_http_methods
 from django.http import JsonResponse
 from django.utils.text import slugify
+from apps.authentication.utils.common import api_response, api_error
 from apps.lessons.models import Lesson, Module, ModuleVideoLecture, LessonResource, LessonResourceType
 from apps.lessons.serializers import ModuleVideoLectureSerializer, LessonCreateSerializer, LessonSerializer, ModuleSerializer
 from apps.lessons.services import ensure_primary_lesson
@@ -117,7 +118,7 @@ class ModuleListView(APIView):
         module_id = request.query_params.get("module_id")
 
         if not profile and not user.is_staff:
-            return Response(
+            return api_response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
@@ -130,7 +131,7 @@ class ModuleListView(APIView):
                 ).distinct()
             course = courses.filter(id=course_id).first()
             if course is None:
-                return Response(
+                return api_response(
                     {"message": "Course not found."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
@@ -145,11 +146,11 @@ class ModuleListView(APIView):
         if module_id:
             module = modules.filter(id=module_id).first()
             if module is None:
-                return Response(
+                return api_response(
                     {"message": "Module not found."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
-            return Response(
+            return api_response(
                 {
                     "message": "Module retrieved successfully",
                     "data": ModuleSerializer(module).data,
@@ -158,7 +159,7 @@ class ModuleListView(APIView):
             )
 
         serializer = ModuleSerializer(modules, many=True)
-        return Response(
+        return api_response(
             {
                 "message": "Module list retrieved successfully",
                 "data": serializer.data,
@@ -172,7 +173,7 @@ class ModuleListView(APIView):
         course_id = request.query_params.get("course_id")
 
         if not profile and not user.is_staff:
-            return Response(
+            return api_response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
@@ -183,7 +184,7 @@ class ModuleListView(APIView):
             else:
                 course = Course.objects.get(Q(teacher=profile) | Q(teachers=profile), id=course_id)
         except Course.DoesNotExist:
-            return Response(
+            return api_response(
                 {"message": "Course not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
@@ -192,7 +193,7 @@ class ModuleListView(APIView):
 
         if serializer.is_valid():
             module = serializer.save(course=course)
-            return Response(
+            return api_response(
                 {
                     "message": "Module created successfully",
                     "data": ModuleSerializer(module).data
@@ -200,7 +201,7 @@ class ModuleListView(APIView):
                 status=status.HTTP_201_CREATED
             )
 
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def patch(self, request):
         user = request.user
@@ -210,7 +211,7 @@ class ModuleListView(APIView):
         module_id = request.query_params.get("module_id")
 
         if not profile and not user.is_staff:
-            return Response(
+            return api_response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
@@ -224,7 +225,7 @@ class ModuleListView(APIView):
             else:
                 module = Module.objects.get(id=module_id, course__in=Course.objects.filter(Q(teacher=profile) | Q(teachers=profile), id=course_id))
         except Module.DoesNotExist:
-            return Response(
+            return api_response(
                 {"message": "Module not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
@@ -233,7 +234,7 @@ class ModuleListView(APIView):
 
         if serializer.is_valid():
             serializer.save()
-            return Response(
+            return api_response(
                 {
                     "message": "Module updated successfully",
                     "data": serializer.data
@@ -241,14 +242,14 @@ class ModuleListView(APIView):
                 status=status.HTTP_200_OK
             )
 
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request):
         user = request.user
         profile = getattr(user, "teacher_profile", None)
 
         if not profile and not user.is_staff:
-            return Response(
+            return api_response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
@@ -265,14 +266,14 @@ class ModuleListView(APIView):
             else:
                 module = Module.objects.get(id=module_id, course__in=Course.objects.filter(Q(teacher=profile) | Q(teachers=profile), id=course_id))
         except Module.DoesNotExist:
-            return Response(
+            return api_response(
                 {"message": "Module not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
 
         module.delete()
 
-        return Response(
+        return api_response(
             {
                 "message": "Module deleted successfully"
             },
@@ -324,12 +325,12 @@ class LessonListView(APIView):
         if lesson_id:
             lesson = lessons.filter(id=lesson_id).first()
             if lesson is None:
-                return Response(
+                return api_response(
                     {"message": "Lesson not found."},
                     status=status.HTTP_404_NOT_FOUND,
                 )
             serializer = LessonSerializer(lesson, context={"request": request})
-            return Response(
+            return api_response(
                 {
                     "message": "Lesson retrieved successfully",
                     "data": serializer.data,
@@ -344,7 +345,7 @@ class LessonListView(APIView):
             many=True,
             context={"request": request},
         )
-        return Response(
+        return api_response(
             {
                 "message": "Lesson list retrieved successfully",
                 "data": serializer.data,
@@ -357,14 +358,14 @@ class LessonListView(APIView):
         profile = getattr(user, "teacher_profile", None)
 
         if not profile and not user.is_staff:
-            return Response(
+            return api_response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
 
         module_id = request.query_params.get("module_id")
         if not module_id:
-            return Response(
+            return api_response(
                 {"module_id": "This query parameter is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -372,7 +373,7 @@ class LessonListView(APIView):
         try:
             module_id = int(module_id)
         except (TypeError, ValueError):
-            return Response(
+            return api_response(
                 {"module_id": "A valid module ID is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -384,7 +385,7 @@ class LessonListView(APIView):
             )
         module = modules.filter(id=module_id).first()
         if module is None:
-            return Response(
+            return api_response(
                 {"message": "Module not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
@@ -401,7 +402,7 @@ class LessonListView(APIView):
         if serializer.is_valid():
             lesson = serializer.save()
 
-            return Response(
+            return api_response(
                 {
                     "message": "Lesson created successfully",
                     "data": LessonSerializer(
@@ -412,7 +413,7 @@ class LessonListView(APIView):
                 status=status.HTTP_201_CREATED,
             )
 
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
     def patch(self, request):
@@ -420,23 +421,23 @@ class LessonListView(APIView):
         profile = getattr(user, "teacher_profile", None)
 
         if not profile and not user.is_staff:
-            return Response(
+            return api_response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
         lesson_id = request.query_params.get("lesson_id")
         if not lesson_id:
-            return Response(
+            return api_response(
                 {"lesson_id": "This query parameter is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
             lesson_id = int(lesson_id)
         except (TypeError, ValueError):
-            return Response(
+            return api_response(
                 {"lesson_id": "A valid lesson ID is required."},
-                status=status.HTTP_400_BAD_REQUEST,
+                status=400,
             )
 
         lessons = Lesson.objects.select_related("module__course")
@@ -447,9 +448,9 @@ class LessonListView(APIView):
             ).distinct()
         lesson = lessons.filter(id=lesson_id).first()
         if lesson is None:
-            return Response(
+            return api_response(
                 {"message": "Lesson not found."},
-                status=status.HTTP_404_NOT_FOUND,
+                status=404,
             )
 
         serializer = LessonCreateSerializer(
@@ -459,10 +460,10 @@ class LessonListView(APIView):
             context={"request": request},
         )
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         lesson = serializer.save()
-        return Response(
+        return api_response(
             {
                 "message": "Lesson updated successfully",
                 "data": LessonSerializer(
@@ -477,21 +478,21 @@ class LessonListView(APIView):
         profile = getattr(user, "teacher_profile", None)
 
         if not profile and not user.is_staff:
-            return Response(
+            return api_response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
         lesson_id = request.query_params.get("lesson_id")
         if not lesson_id:
-            return Response(
+            return api_response(
                 {"lesson_id": "This query parameter is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
             lesson_id = int(lesson_id)
         except (TypeError, ValueError):
-            return Response(
+            return api_response(
                 {"lesson_id": "A valid lesson ID is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -504,13 +505,13 @@ class LessonListView(APIView):
             ).distinct()
         lesson = lessons.filter(id=lesson_id).first()
         if lesson is None:
-            return Response(
+            return api_response(
                 {"message": "Lesson not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
         lesson.delete()
-        return Response(
+        return api_response(
             {"message": "Lesson deleted successfully"},
             status=status.HTTP_200_OK,
         )
@@ -526,7 +527,7 @@ class NextResourceIdView(APIView):
         course = request.query_params.get("course")
 
         if not profile:
-            return Response(
+            return api_response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
@@ -543,7 +544,7 @@ class NextResourceIdView(APIView):
 
         next_resource_id = (queryset.aggregate(max_id=Max("id"))["max_id"] or 0) + 1
 
-        return Response(
+        return api_response(
             {
                 "message": "Next resource ID retrieved successfully",
                 "next_resource_id": next_resource_id,
@@ -565,10 +566,10 @@ class ModuleVideoLectureView(APIView):
     def get(self, request):
         module_video_id = request.query_params.get("module_video_id")
         if not module_video_id:
-            return Response({"module_video_id": "This query parameter is required."}, status=400)
+            return api_response({"module_video_id": "This query parameter is required."}, status=400)
         module_video = self._module(request, module_video_id)
         lectures = ModuleVideoLecture.objects.filter(module=module_video)
-        return Response({
+        return api_response({
             "message": "Module video lectures retrieved successfully",
             "data": ModuleVideoLectureSerializer(
                 lectures, many=True, context={"request": request}
@@ -578,7 +579,7 @@ class ModuleVideoLectureView(APIView):
     def post(self, request):
         module_id = request.query_params.get("module_id")
         if not module_id:
-            return Response({"module_id": "This query parameter is required."}, status=400)
+            return api_response({"module_id": "This query parameter is required."}, status=400)
         module = self._module(request, module_id)
         payload = request.data.copy()
         payload["module"] = module.id
@@ -586,9 +587,9 @@ class ModuleVideoLectureView(APIView):
             data=payload, context={"request": request}
         )
         if not serializer.is_valid():
-            return Response(serializer.errors, status=400)
+            return api_response(serializer.errors, status=400)
         lecture = serializer.save()
-        return Response(
+        return api_response(
             {
                 "message": "Module video lecture created successfully",
                 "data": ModuleVideoLectureSerializer(
@@ -602,14 +603,14 @@ class ModuleVideoLectureView(APIView):
         module_id = request.query_params.get("module_id")
         lecture_id = request.query_params.get("lecture_id")
         if not module_id:
-            return Response(
+            return api_response(
                 {"module_id": "This query parameter is required."},
-                status=status.HTTP_400_BAD_REQUEST,
+                status=400,
             )
         if not lecture_id:
-            return Response(
+            return api_response(
                 {"lecture_id": "This query parameter is required."},
-                status=status.HTTP_400_BAD_REQUEST,
+                status=400,
             )
 
         module = self._module(request, module_id)
@@ -623,10 +624,10 @@ class ModuleVideoLectureView(APIView):
             context={"request": request},
         )
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return api_response(serializer.errors, status=400)
 
         lecture = serializer.save()
-        return Response(
+        return api_response(
             {
                 "message": "Module video lecture updated successfully",
                 "data": ModuleVideoLectureSerializer(
@@ -640,22 +641,22 @@ class ModuleVideoLectureView(APIView):
         module_id = request.query_params.get("module_id")
         lecture_id = request.query_params.get("lecture_id")
         if not module_id:
-            return Response(
+            return api_response(
                 {"module_id": "This query parameter is required."},
-                status=status.HTTP_400_BAD_REQUEST,
+                status=400,
             )
         if not lecture_id:
-            return Response(
+            return api_response(
                 {"lecture_id": "This query parameter is required."},
-                status=status.HTTP_400_BAD_REQUEST,
+                status=400,
             )
 
         module = self._module(request, module_id)
         lecture = self._get_lecture(request, module, lecture_id)
         lecture.delete()
-        return Response(
+        return api_response(
             {"message": "Module video lecture deleted successfully"},
-            status=status.HTTP_200_OK,
+            status=200,
         )
 
     def _get_lecture(self, request, module, lecture_id):
