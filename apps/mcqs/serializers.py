@@ -58,7 +58,7 @@ class MCQPublicSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseMCQ
         fields = (
-            "id", "title", "mode", "pass_score", "order", "is_active", "lesson_title",
+            "id", "title", "mode", "pass_score", "order", "is_published", "lesson_title",
             "module_title", "course_title", "question_count", "questions",
             "duration_minutes", "is_duration_enabled", "is_retake",
         )
@@ -235,7 +235,7 @@ class CourseMCQListSerializer(serializers.ModelSerializer):
             "mode",
             "pass_score",
             "order",
-            "is_active",
+            "is_published",
             "created_at",
             "question_count",
             "attempts_count",
@@ -279,7 +279,7 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
             "mode",
             "pass_score",
             "order",
-            "is_active",
+            "is_published",
             "duration_minutes",
             "is_duration_enabled",
             "questions",

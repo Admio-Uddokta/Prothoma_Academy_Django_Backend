@@ -129,7 +129,7 @@ class SubmitMCQView(APIView):
 
     def post(self, request, mcq_id):
         mcq = (
-            CourseMCQ.objects.filter(id=mcq_id, is_active=True)
+            CourseMCQ.objects.filter(id=mcq_id, is_published=True)
             .select_related("lesson", "module")
             .prefetch_related("questions")
             .first()

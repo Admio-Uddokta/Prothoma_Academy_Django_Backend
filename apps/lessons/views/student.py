@@ -72,11 +72,11 @@ class ModuleDetailView(APIView):
             }
             mcqs_by_id = {
                 mcq.id: mcq
-                for mcq in CourseMCQ.objects.filter(module=module_obj, is_active=True)
+                for mcq in CourseMCQ.objects.filter(module=module_obj, is_published=True)
             }
             for lesson in lessons:
                 cqs_by_id.update({cq.id: cq for cq in lesson.cqs.filter(is_active=True)})
-                mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.filter(is_active=True)})
+                mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.filter(is_published=True)})
 
             items = []
             for lesson in lessons:
