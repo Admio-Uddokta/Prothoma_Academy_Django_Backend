@@ -7,7 +7,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.db.models import Max, Q
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_http_methods
-from django.http import JsonResponse
+from django.http import JsonResponse, QueryDict
 from django.utils.text import slugify
 from apps.authentication.utils.common import api_response, api_error
 from apps.lessons.models import Lesson, Module, ModuleVideoLecture, LessonResource, LessonResourceType
@@ -23,6 +23,16 @@ from django.views.decorators.http import require_http_methods
 from django.utils.text import slugify
 from apps.lessons.models import LessonResource, LessonResourceType
 from apps.lessons.services import ensure_primary_lesson
+
+
+def _copy_request_data(data):
+    """Make request data mutable without deep-copying uploaded file handles."""
+    if isinstance(data, QueryDict):
+        copied = QueryDict("", mutable=True, encoding=data.encoding)
+        for key, values in data.lists():
+            copied.setlist(key, values)
+        return copied
+    return dict(data)
 
 # def _serialize_resource(resource):
 #     file_url = resource.file.url if resource.file else ""
@@ -391,7 +401,7 @@ class LessonListView(APIView):
             )
 
         # Copy request data before adding the module so the original request stays unchanged.
-        payload = request.data.copy()
+        payload = _copy_request_data(request.data)
         payload["module"] = module.id
 
         serializer = LessonCreateSerializer(
@@ -578,7 +588,7 @@ class ModuleVideoLectureView(APIView):
         if not module_id:
             return api_response({"module_id": "This query parameter is required."}, status=400)
         module = self._module(request, module_id)
-        payload = request.data.copy()
+        payload = _copy_request_data(request.data)
         payload["module"] = module.id
         serializer = ModuleVideoLectureSerializer(
             data=payload, context={"request": request}
@@ -612,7 +622,7 @@ class ModuleVideoLectureView(APIView):
 
         module = self._module(request, module_id)
         lecture = self._get_lecture(request, module, lecture_id)
-        payload = request.data.copy()
+        payload = _copy_request_data(request.data)
         payload.pop("module", None)
         serializer = ModuleVideoLectureSerializer(
             lecture,
@@ -662,5 +672,6 @@ class ModuleVideoLectureView(APIView):
             id=lecture_id,
             module=module,
         )
+
 
 
