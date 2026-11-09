@@ -1,6 +1,7 @@
 import json
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from django.db.models import Max, Q
@@ -288,7 +289,7 @@ class LessonListView(APIView):
         profile = getattr(user, "teacher_profile", None)
 
         if not profile and not user.is_staff:
-            return api_response(
+            return Response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )

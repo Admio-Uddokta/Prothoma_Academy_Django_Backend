@@ -3,9 +3,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
-
-from apps.authentication.utils.common import api_response
 
 from apps.courses.models import Category, Subcategory
 from apps.courses.permissions import CategoryPermission, SubcategoryPermission
@@ -62,7 +61,7 @@ class CategoryListCreateView(APIView):
         total_categories = Category.objects.count()
         total_subcategories = Subcategory.objects.count()
 
-        return api_response(
+        return Response(
             {
                 "message": "Category list retrieved successfully",
                 "metrics": {
@@ -81,7 +80,7 @@ class CategoryListCreateView(APIView):
         )
         if serializer.is_valid():
             category = serializer.save()
-            return api_response(
+            return Response(
                 {
                     "message": "Category created successfully",
                     "data": CategorySubcategorySerializer(
@@ -91,7 +90,7 @@ class CategoryListCreateView(APIView):
                 },
                 status=status.HTTP_201_CREATED,
             )
-        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 class CategoryDetailUpdateDeleteView(APIView):
@@ -114,7 +113,7 @@ class CategoryDetailUpdateDeleteView(APIView):
             category,
             context={"request": request}
         )
-        return api_response(
+        return Response(
             {
                 "message": "Category retrieved successfully",
                 "data": serializer.data,
@@ -132,7 +131,7 @@ class CategoryDetailUpdateDeleteView(APIView):
         )
         if serializer.is_valid():
             updated = serializer.save()
-            return api_response(
+            return Response(
                 {
                     "message": "Category updated successfully",
                     "data": CategorySubcategorySerializer(
@@ -142,7 +141,7 @@ class CategoryDetailUpdateDeleteView(APIView):
                 },
                 status=status.HTTP_200_OK,
             )
-        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):
         category = self.get_object(pk)
@@ -156,7 +155,7 @@ class CategoryDetailUpdateDeleteView(APIView):
                 and category.subcategories.filter(slug="common", courses__isnull=True).exists()
             )
             if not is_only_empty_common:
-                return api_response(
+                return Response(
                     {
                         "message": f"Cannot delete category '{category.name}' because it contains {subcategories_count} subcategory(ies). Please remove or reassign all subcategories first.",
                         "subcategories_count": subcategories_count,
@@ -166,7 +165,7 @@ class CategoryDetailUpdateDeleteView(APIView):
 
         category_name = category.name
         category.delete()
-        return api_response(
+        return Response(
             {
                 "message": f"Category '{category_name}' deleted successfully.",
             },
@@ -217,7 +216,7 @@ class SubcategoryListCreateView(APIView):
         total_categories = Category.objects.count()
         total_subcategories = Subcategory.objects.count()
 
-        return api_response(
+        return Response(
             {
                 "message": "Subcategory list retrieved successfully",
                 "metrics": {
@@ -236,7 +235,7 @@ class SubcategoryListCreateView(APIView):
         )
         if serializer.is_valid():
             subcategory = serializer.save()
-            return api_response(
+            return Response(
                 {
                     "message": "Subcategory created successfully",
                     "data": SubcategoryItemSerializer(
@@ -246,7 +245,7 @@ class SubcategoryListCreateView(APIView):
                 },
                 status=status.HTTP_201_CREATED,
             )
-        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 class SubcategoryDetailUpdateDeleteView(APIView):
@@ -269,7 +268,7 @@ class SubcategoryDetailUpdateDeleteView(APIView):
             subcategory,
             context={"request": request}
         )
-        return api_response(
+        return Response(
             {
                 "message": "Subcategory retrieved successfully",
                 "data": serializer.data,
@@ -287,7 +286,7 @@ class SubcategoryDetailUpdateDeleteView(APIView):
         )
         if serializer.is_valid():
             updated = serializer.save()
-            return api_response(
+            return Response(
                 {
                     "message": "Subcategory updated successfully",
                     "data": SubcategoryItemSerializer(
@@ -297,7 +296,7 @@ class SubcategoryDetailUpdateDeleteView(APIView):
                 },
                 status=status.HTTP_200_OK,
             )
-        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):
         subcategory = self.get_object(pk)
@@ -305,7 +304,7 @@ class SubcategoryDetailUpdateDeleteView(APIView):
         # Requirement 4: "kono sub category te cource thakle sei sub category delete hobe na."
         courses_count = subcategory.courses.count()
         if courses_count > 0:
-            return api_response(
+            return Response(
                 {
                     "message": f"Cannot delete subcategory '{subcategory.name}' because it contains {courses_count} course(s). Please remove or reassign all courses first.",
                     "courses_count": courses_count,
@@ -315,7 +314,7 @@ class SubcategoryDetailUpdateDeleteView(APIView):
 
         name = subcategory.name
         subcategory.delete()
-        return api_response(
+        return Response(
             {
                 "message": f"Subcategory '{name}' deleted successfully.",
             },
@@ -335,7 +334,7 @@ class CourseListView(APIView):
         elif profile:
             courses = Course.objects.filter(Q(teacher=profile) | Q(teachers=profile)).select_related("subcategory__category").distinct()
         else:
-            return api_response(
+            return Response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
@@ -366,7 +365,7 @@ class CourseListView(APIView):
 
         serializer = CourseListSerializer(courses, context={"request": request}, many=True)
 
-        return api_response(
+        return Response(
             {
                 "message": "Course list retrieved successfully",
                 "metrics": metrics,
@@ -380,7 +379,7 @@ class CourseListView(APIView):
         profile = getattr(user, "teacher_profile", None)
 
         if not profile and not (user.is_staff or user.is_superuser):
-            return api_response(
+            return Response(
                 {"message": "Teacher profile not found."},
                 status=status.HTTP_404_NOT_FOUND
             )
@@ -390,7 +389,7 @@ class CourseListView(APIView):
         if serializer.is_valid():
             course = serializer.save()
             data = CourseDetailSerializer(course, context={"request": request}).data
-            return api_response(
+            return Response(
                 {
                     "message": "Course created successfully",
                     "data": data
@@ -398,7 +397,7 @@ class CourseListView(APIView):
                 status=status.HTTP_201_CREATED
             )
 
-        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 class CourseDetailView(APIView):
@@ -420,7 +419,7 @@ class CourseDetailView(APIView):
 
     def get(self, request, course_id):
         course = self.get_object(request, course_id)
-        return api_response({
+        return Response({
             "message": "Course details retrieved successfully",
             "data": CourseDetailSerializer(course, context={"request": request}).data,
         }, status=status.HTTP_200_OK)
@@ -429,9 +428,9 @@ class CourseDetailView(APIView):
         course = self.get_object(request, course_id)
         serializer = CourseWriteSerializer(course, data=request.data, partial=True, context={"request": request})
         if not serializer.is_valid():
-            return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         course = serializer.save()
-        return api_response({
+        return Response({
             "message": "Course updated successfully",
             "data": CourseDetailSerializer(course, context={"request": request}).data,
         }, status=status.HTTP_200_OK)
@@ -440,4 +439,4 @@ class CourseDetailView(APIView):
         course = self.get_object(request, course_id)
         course_name = course.name
         course.delete()
-        return api_response({"message": f'"{course_name}" deleted successfully'}, status=status.HTTP_200_OK)
+        return Response({"message": f'"{course_name}" deleted successfully'}, status=status.HTTP_200_OK)
