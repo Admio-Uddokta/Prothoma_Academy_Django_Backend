@@ -1,21 +1,22 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from apps.mcqs.views import (
+from apps.mcqs.views.teacher import (
     CourseCQQuestionViewSet, CourseCQViewSet, GradeCQAttemptView,
-    MCQListView, TeacherCQAttemptViewSet,
+    MCQListView, TeacherCQAttemptViewSet, McqQuestionsView,
 )
+
 
 router = DefaultRouter()
 router.register(r"cqs", CourseCQViewSet, basename="teacher-cqs")
 router.register(r"cq-questions", CourseCQQuestionViewSet, basename="teacher-cq-questions")
 router.register(r"cq-attempts", TeacherCQAttemptViewSet, basename="teacher-cq-attempts")
 
-urlpatterns = router.urls + [
+urlpatterns =[
     path("cqs/<int:pk>/grade/", GradeCQAttemptView.as_view(), name="grade-cq"),
     
-    path("", MCQListView.as_view(), name="teacher_mcq_list"),
-    # path("create/", MCQListView.as_view(), name="teacher_create_mcq"),
-    # path("update/", MCQListView.as_view(), name="teacher_update_mcq"),
-    # path("delete/", MCQListView.as_view(), name="teacher_delete_mcq"),
-]
+    path("", MCQListView.as_view(), name="teacher_mcq"),
+
+    path("questions/", McqQuestionsView.as_view(), name="teacher_mcq_question"),
+    
+] + router.urls

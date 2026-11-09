@@ -293,6 +293,11 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
         return getattr(getattr(request, "user", None), "teacher_profile", None)
 
     def validate_module(self, value):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user and (user.is_staff or user.is_superuser):
+            return value
+
         teacher_profile = self._teacher_profile()
         if teacher_profile and value and not (
             value.course.teacher_id == teacher_profile.id
@@ -304,6 +309,11 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
         return value
 
     def validate_lesson(self, value):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user and (user.is_staff or user.is_superuser):
+            return value
+
         teacher_profile = self._teacher_profile()
         if (
             teacher_profile

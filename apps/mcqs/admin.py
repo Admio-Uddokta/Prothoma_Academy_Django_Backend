@@ -27,7 +27,7 @@ class CourseMCQQuestionInline(TabularInline):
 
 @admin.register(CourseMCQ)
 class CourseMCQAdmin(ModelAdmin):
-    list_display = ("title", "lesson", "pass_score", "question_total", "mcq_state", "created_at")
+    list_display = ("id", "title", "lesson", "pass_score", "question_total", "mcq_state", "created_at")
     list_filter = ("is_published", "created_at")
     search_fields = ("title", "lesson__title", "lesson__module__title", "lesson__module__course__name")
     autocomplete_fields = ("lesson", "module")
