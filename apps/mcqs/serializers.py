@@ -275,7 +275,6 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "module",
-            "lesson",
             "title",
             "mode",
             "pass_score",

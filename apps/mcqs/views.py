@@ -315,9 +315,9 @@ class MCQListView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        course_id = request.query_params.get("course_id")
-        module_id = request.query_params.get("module_id")
-        lesson_id = request.query_params.get("lesson_id")
+        # course_id = request.query_params.get("course_id")
+        # module_id = request.query_params.get("module_id")
+        # lesson_id = request.query_params.get("lesson_id")
         mcq_id = request.query_params.get("mcq_id")
 
         queryset = self._base_queryset(profile, user=user)
@@ -331,22 +331,22 @@ class MCQListView(APIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
-            serializer = CourseMCQListSerializer(mcq, context={"request": request})
+            serializer = CourseMCQCreateSerializer(mcq, context={"request": request})
             return Response(
                 {"message": "MCQ retrieved successfully", "data": serializer.data},
                 status=status.HTTP_200_OK,
             )
 
-        if course_id:
-            queryset = queryset.filter(
-                Q(lesson__module__course_id=course_id) | Q(module__course_id=course_id)
-            )
-        if module_id:
-            queryset = queryset.filter(
-                Q(lesson__module_id=module_id) | Q(module_id=module_id)
-            )
-        if lesson_id:
-            queryset = queryset.filter(lesson_id=lesson_id)
+        # if course_id:
+        #     queryset = queryset.filter(
+        #         Q(lesson__module__course_id=course_id) | Q(module__course_id=course_id)
+        #     )
+        # if module_id:
+        #     queryset = queryset.filter(
+        #         Q(lesson__module_id=module_id) | Q(module_id=module_id)
+        #     )
+        # if lesson_id:
+        #     queryset = queryset.filter(lesson_id=lesson_id)
 
         serializer = CourseMCQListSerializer(
             queryset.order_by("order", "-created_at"), many=True, context={"request": request}
@@ -371,11 +371,8 @@ class MCQListView(APIView):
         # Allow module_id/lesson_id to be supplied as query params too,
         # mirroring the lesson-creation flow (?module_id=...).
         module_id = request.query_params.get("module_id")
-        lesson_id = request.query_params.get("lesson_id")
         if module_id and not payload.get("module"):
             payload["module"] = module_id
-        if lesson_id and not payload.get("lesson"):
-            payload["lesson"] = lesson_id
 
         serializer = CourseMCQCreateSerializer(data=payload, context={"request": request})
 

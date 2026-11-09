@@ -13,8 +13,9 @@ router.register(r"cq-attempts", TeacherCQAttemptViewSet, basename="teacher-cq-at
 
 urlpatterns = router.urls + [
     path("cqs/<int:pk>/grade/", GradeCQAttemptView.as_view(), name="grade-cq"),
-    path("mcqs/", MCQListView.as_view(), name="teacher_mcq_list"),
-    path("mcqs/create/", MCQListView.as_view(), name="teacher_create_mcq"),
-    path("mcqs/update/", MCQListView.as_view(), name="teacher_update_mcq"),
-    path("mcqs/delete/", MCQListView.as_view(), name="teacher_delete_mcq"),
+    
+    path("", MCQListView.as_view(), name="teacher_mcq_list"),
+    # path("create/", MCQListView.as_view(), name="teacher_create_mcq"),
+    # path("update/", MCQListView.as_view(), name="teacher_update_mcq"),
+    # path("delete/", MCQListView.as_view(), name="teacher_delete_mcq"),
 ]

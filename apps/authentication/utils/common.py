@@ -198,10 +198,46 @@ def build_jwt_payload(user, refresh):
     }
 
 
-def api_response(message="Success", status_code=200, success=True, **kwargs):
-    """Standardized API response helper."""
-    payload = {"status": success, "status_code": status_code, "message": message}
-    payload.update(kwargs)
+def api_response(message="Success", status_code=200, success=None, **kwargs):
+    """Return a consistent response envelope: success, message, and data."""
+    # Accept DRF's conventional ``status=`` keyword while keeping the HTTP
+    # status code out of the response body.
+    status_code = kwargs.pop("status", status_code)
+    if success is None:
+        success = status_code < 400
+
+    data = kwargs.pop("data", None)
+    errors = kwargs.pop("errors", None)
+
+    # Older call sites pass a response dictionary as the first argument.
+    if isinstance(message, dict):
+        legacy_payload = message
+        message = legacy_payload.get("message")
+        if "data" in legacy_payload:
+            data = legacy_payload["data"]
+        remaining = {
+            key: value for key, value in legacy_payload.items()
+            if key not in {"message", "data", "status", "status_code", "success"}
+        }
+        if not success:
+            errors = errors or remaining or None
+        elif remaining:
+            data = {**(data if isinstance(data, dict) else {}), **remaining}
+
+    if message is None:
+        message = "Success" if success else "Request failed."
+
+    if kwargs:
+        if data is None:
+            data = kwargs
+        elif isinstance(data, dict):
+            data = {**data, **kwargs}
+        else:
+            data = {"result": data, **kwargs}
+
+    payload = {"success": bool(success), "message": message, "data": data}
+    if errors is not None:
+        payload["errors"] = errors
     return Response(payload, status=status_code)
 
 

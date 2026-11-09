@@ -4,7 +4,6 @@ from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.authentication.models import User, UserRole
@@ -24,7 +23,7 @@ from apps.access_management.default_permissions import (
     get_teacher_manager_permission_matrix,
 )
 from apps.access_management.common import _paginate
-from apps.authentication.utils.common import api_error, api_response
+from apps.authentication.utils.common import api_response
 from apps.access_management.services import get_target_teacher
 
 
@@ -109,10 +108,10 @@ class TeacherManagerListCreateView(APIView):
             context={"request": request, "teacher": teacher},
         )
         if not serializer.is_valid():
-            return api_error(serializer.errors)
+            return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         user = serializer.save()
-        return Response(
+        return api_response(
             {
                 "status": True,
                 "message": "Manager created successfully",
@@ -143,7 +142,7 @@ class TeacherManagerDetailView(APIView):
     def get(self, request, pk):
         teacher = get_target_teacher(request)
         manager_user = self._get_manager(pk, request, teacher)
-        return Response(
+        return api_response(
             {
                 "status": True,
                 "message": "Manager detail retrieved successfully",
@@ -165,10 +164,10 @@ class TeacherManagerDetailView(APIView):
             context={"request": request, "manager_user": manager_user},
         )
         if not serializer.is_valid():
-            return api_error(serializer.errors)
+            return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         manager_user = serializer.save()
-        return Response(
+        return api_response(
             {
                 "status": True,
                 "message": "Manager updated successfully",
@@ -191,7 +190,7 @@ class TeacherManagerDetailView(APIView):
             )
             manager_user.delete()
 
-        return Response(
+        return api_response(
             {
                 "status": True,
                 "message": "Manager deleted successfully",
@@ -209,7 +208,7 @@ class TeacherManagerMatrixTemplateView(APIView):
     permission_classes = [IsAuthenticated, IsTeacher]
 
     def get(self, request):
-        return Response(
+        return api_response(
             {
                 "status": True,
                 "message": "Default permission matrix template retrieved",
