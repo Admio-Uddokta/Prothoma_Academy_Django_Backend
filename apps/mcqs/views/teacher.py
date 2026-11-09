@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import viewsets
 from django.db.models import Prefetch, Q
+from django.shortcuts import get_object_or_404
 
 from apps.mcqs.models import CQAttempt, CourseCQ, CourseMCQ
 from apps.mcqs.serializers import (
@@ -216,12 +217,14 @@ class MCQListView(APIView):
         )
 
 
-class CourseCQViewSet(viewsets.ModelViewSet):
-    serializer_class = CourseCQSerializer
+#======================================#
+#       Course CQ Views                #
+#======================================#
+class CourseCQAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def get_queryset(self):
-        user = self.request.user
+    def get_queryset(self, request):
+        user = request.user
         if user.is_staff:
             queryset = CourseCQ.objects.all().prefetch_related('questions').distinct()
         else:
@@ -236,10 +239,10 @@ class CourseCQViewSet(viewsets.ModelViewSet):
                 )
             ).prefetch_related('questions').distinct()
 
-        course = self.request.query_params.get('course') or self.request.query_params.get('course_id')
-        course_slug = self.request.query_params.get('course_slug')
-        module = self.request.query_params.get('module') or self.request.query_params.get('module_id')
-        lesson = self.request.query_params.get('lesson') or self.request.query_params.get('lesson_id')
+        course = request.query_params.get('course') or request.query_params.get('course_id')
+        course_slug = request.query_params.get('course_slug')
+        module = request.query_params.get('module') or request.query_params.get('module_id')
+        lesson = request.query_params.get('lesson') or request.query_params.get('lesson_id')
 
         if course:
             queryset = queryset.filter(
@@ -257,6 +260,79 @@ class CourseCQViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(lesson_id=lesson)
 
         return queryset
+
+    def get(self, request):
+        cq_id = request.query_params.get('cq_id')
+        queryset = self.get_queryset(request)
+        if cq_id is not None:
+            cq = get_object_or_404(queryset, pk=cq_id)
+            data = CourseCQSerializer(cq, context={"request": request}).data
+            return Response({"message": "CQ retrieved successfully", "data": data})
+
+        serializer = CourseCQSerializer(queryset, many=True, context={"request": request})
+        return Response({"message": "CQ list retrieved successfully", "data": serializer.data})
+
+    def post(self, request):
+        payload = request.data.copy()
+        for field in ("module", "lesson"):
+            query_value = request.query_params.get(f"{field}_id")
+            if query_value and not payload.get(field):
+                payload[field] = query_value
+
+        serializer = CourseCQSerializer(data=payload, context={"request": request})
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        cq = serializer.save()
+        return Response(
+            {
+                "message": "CQ created successfully",
+                "data": CourseCQSerializer(cq, context={"request": request}).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    def _update(self, request, pk, partial):
+        cq = get_object_or_404(self.get_queryset(request), pk=pk)
+        serializer = CourseCQSerializer(
+            cq, data=request.data, partial=partial, context={"request": request}
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        updated = serializer.save()
+        return Response(
+            {
+                "message": "CQ updated successfully",
+                "data": CourseCQSerializer(updated, context={"request": request}).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def put(self, request, pk):
+        return self._update(request, pk, partial=False)
+
+    def patch(self, request):
+        cq_id = request.query_params.get('cq_id')
+        if not cq_id:
+            return Response(
+                {"cq_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return self._update(request, cq_id, partial=True)
+
+    def delete(self, request):
+        cq_id = request.query_params.get('cq_id')
+        if not cq_id:
+            return Response(
+                {"cq_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        cq = get_object_or_404(self.get_queryset(request), pk=cq_id)
+        title = cq.title
+        cq.delete()
+        return Response(
+            {"message": f"{title} deleted successfully", "data": None},
+            status=status.HTTP_200_OK,
+        )
 
 
 class CourseCQQuestionViewSet(viewsets.ModelViewSet):

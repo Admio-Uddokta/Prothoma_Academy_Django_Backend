@@ -45,7 +45,7 @@ class Migration(migrations.Migration):
                 ('image', models.ImageField(blank=True, null=True, upload_to='cq_questions/')),
                 ('answer_text', models.TextField(blank=True, default='')),
                 ('answer_attachment', models.FileField(blank=True, null=True, upload_to='cq_answers/')),
-                ('cq', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='questions', to='quizzes.coursecq')),
+                ('cq', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='questions', to='mcqs.coursecq')),
             ],
             options={
                 'db_table': 'content_coursecqquestion',
@@ -88,7 +88,7 @@ class Migration(migrations.Migration):
                 ('explanation_image', models.ImageField(blank=True, null=True, upload_to='mcq_explanations/')),
                 ('explanation_note', models.TextField(blank=True, default='')),
                 ('explanation_video_url', models.URLField(blank=True, default='')),
-                ('mcq', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='questions', to='quizzes.coursemcq')),
+                ('mcq', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='questions', to='mcqs.coursemcq')),
             ],
             options={
                 'db_table': 'content_coursemcqquestion',
@@ -104,7 +104,7 @@ class Migration(migrations.Migration):
                 ('status', models.CharField(choices=[('pending', 'Pending'), ('graded', 'Graded')], default='pending', max_length=15)),
                 ('submitted_at', models.DateTimeField(auto_now_add=True)),
                 ('is_retake', models.BooleanField(default=False)),
-                ('cq', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='attempts', to='quizzes.coursecq')),
+                ('cq', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='attempts', to='mcqs.coursecq')),
                 ('user', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='cq_attempts', to=settings.AUTH_USER_MODEL)),
             ],
             options={
@@ -119,8 +119,8 @@ class Migration(migrations.Migration):
                 ('submitted_text', models.TextField(blank=True, default='')),
                 ('submitted_file', models.FileField(blank=True, null=True, upload_to='cq_attachments/')),
                 ('marks_obtained', models.PositiveSmallIntegerField(default=0)),
-                ('attempt', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='answers', to='quizzes.cqattempt')),
-                ('question', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='submitted_answers', to='quizzes.coursecqquestion')),
+                ('attempt', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='answers', to='mcqs.cqattempt')),
+                ('question', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='submitted_answers', to='mcqs.coursecqquestion')),
             ],
             options={
                 'db_table': 'content_cqquestionanswer',
@@ -134,7 +134,7 @@ class Migration(migrations.Migration):
                 ('score', models.PositiveSmallIntegerField(default=0, validators=[django.core.validators.MinValueValidator(0), django.core.validators.MaxValueValidator(100)])),
                 ('submitted_at', models.DateTimeField(auto_now_add=True)),
                 ('is_retake', models.BooleanField(default=False)),
-                ('mcq', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='attempts', to='quizzes.coursemcq')),
+                ('mcq', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='attempts', to='mcqs.coursemcq')),
                 ('user', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='mcq_attempts', to=settings.AUTH_USER_MODEL)),
             ],
             options={

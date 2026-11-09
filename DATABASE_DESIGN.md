@@ -13,7 +13,7 @@ Center, About.
 | `accounts` | Custom User, Profile, OTP verification, address |
 | `courses` | Category, Teacher, Course, Bundle, Chapter, Enrollment, Review |
 | `lessons` | Lesson (video/mcq/cq/quiz container), LessonProgress |
-| `quizzes` | Question, Choice, QuizAttempt, AttemptAnswer, CQAnswer (uploaded file) |
+| `mcqs` | Question, Choice, QuizAttempt, AttemptAnswer, CQAnswer (uploaded file) |
 | `payments` | Order, Payment, Transaction history |
 | `notifications` | Notification, NotificationPreference |
 | `support` | FAQ, HelpCenterArticle, SupportTicket |
@@ -160,7 +160,7 @@ The following domain apps are now registered:
 - `apps.courses` — category, subcategory, course, certificate, bundle, and
   course-highlight models.
 - `apps.lessons` — module, lesson, and lesson-resource models.
-- `apps.quizzes` — MCQ/CQ models and attempt models.
+- `apps.mcqs` — MCQ/CQ models and attempt models.
 - `apps.payments` — enrollment, manual payment, payment instruction,
   order, order-item, and transaction models.
 - `apps.notifications` — notifications and per-user notification settings.

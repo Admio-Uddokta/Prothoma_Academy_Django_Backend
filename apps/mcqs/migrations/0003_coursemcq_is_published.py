@@ -4,7 +4,7 @@ from django.db import migrations
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("quizzes", "0002_coursecq_mode_coursecq_pass_score_coursemcq_mode_and_more"),
+        ("mcqs", "0002_coursecq_mode_coursecq_pass_score_coursemcq_mode_and_more"),
     ]
 
     operations = [

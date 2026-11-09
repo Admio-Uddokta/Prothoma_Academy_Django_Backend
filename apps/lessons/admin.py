@@ -1,4 +1,3 @@
-from django import forms
 from django.contrib import admin
 from django.db.models import Count, Q
 from django.urls import reverse
@@ -68,21 +67,6 @@ class ModuleAdmin(ModelAdmin):
     list_filter = (ModuleCompletenessFilter, "updated_at")
     inlines = [LessonInline]
     readonly_fields = ("module_shortcuts", "created_at", "updated_at", "slug")
-
-    class ModuleForm(forms.ModelForm):
-        class Meta:
-            model = Module
-            fields = "__all__"
-            widgets = {
-                "body_content": forms.Textarea(attrs={"class": "rte-enabled", "rows": 10}),
-                "description": forms.Textarea(attrs={"rows": 4}),
-            }
-
-    form = ModuleForm
-
-    class Media:
-        js = ("js/admin_rte.js",)
-        css = {"all": ("css/admin_rte.css",)}
 
     fieldsets = (
         ("Basic Info", {"fields": ("course", "title", "slug", "order")}),
@@ -156,21 +140,6 @@ class LessonAdmin(ModelAdmin):
     autocomplete_fields = ("module",)
     inlines = [LessonResourceInline]
     readonly_fields = ("slug",)
-
-    class LessonForm(forms.ModelForm):
-        class Meta:
-            model = Lesson
-            fields = "__all__"
-            widgets = {
-                "body_content": forms.Textarea(attrs={"class": "rte-enabled", "rows": 12}),
-                "description": forms.Textarea(attrs={"rows": 4}),
-            }
-
-    form = LessonForm
-
-    class Media:
-        js = ("js/admin_rte.js",)
-        css = {"all": ("css/admin_rte.css",)}
 
     fieldsets = (
         ("Basic Info", {"fields": ("module", "title", "slug", "order")}),

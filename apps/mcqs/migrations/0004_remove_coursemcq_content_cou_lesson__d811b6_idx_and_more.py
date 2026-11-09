@@ -7,7 +7,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('lessons', '0001_initial'),
-        ('quizzes', '0003_coursemcq_is_published'),
+        ('mcqs', '0003_coursemcq_is_published'),
     ]
 
     operations = [

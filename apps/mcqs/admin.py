@@ -4,6 +4,9 @@ from django.db.models import Count
 from unfold.admin import ModelAdmin, TabularInline
 
 from apps.mcqs.models import (
+    CQAttempt,
+    CourseCQ,
+    CourseCQQuestion,
     CourseMCQ,
     CourseMCQQuestion,
     MCQAttempt,
@@ -23,6 +26,44 @@ class CourseMCQQuestionInline(TabularInline):
             )
         }
     }
+
+
+class CourseCQQuestionInline(TabularInline):
+    model = CourseCQQuestion
+    extra = 0
+    formfield_overrides = {
+        CourseCQQuestion._meta.get_field("question").__class__: {
+            "widget": forms.Textarea(attrs={"rows": 5})
+        },
+        CourseCQQuestion._meta.get_field("answer_text").__class__: {
+            "widget": forms.Textarea(attrs={"rows": 5})
+        },
+    }
+
+
+@admin.register(CourseCQ)
+class CourseCQAdmin(ModelAdmin):
+    list_display = ("id", "title", "lesson", "mode", "is_active", "created_at")
+    list_filter = ("mode", "is_active", "created_at")
+    search_fields = ("title", "lesson__title", "lesson__module__title", "lesson__module__course__name")
+    autocomplete_fields = ("lesson", "module")
+    inlines = [CourseCQQuestionInline]
+
+
+@admin.register(CourseCQQuestion)
+class CourseCQQuestionAdmin(ModelAdmin):
+    list_display = ("id", "cq", "order", "marks")
+    list_filter = ("cq__mode",)
+    search_fields = ("question", "cq__title")
+    autocomplete_fields = ("cq",)
+
+
+@admin.register(CQAttempt)
+class CQAttemptAdmin(ModelAdmin):
+    list_display = ("user", "cq", "total_marks", "status", "is_retake", "submitted_at")
+    list_filter = ("status", "is_retake", "submitted_at")
+    search_fields = ("user__email", "cq__title")
+    autocomplete_fields = ("user", "cq")
 
 
 @admin.register(CourseMCQ)

@@ -6,8 +6,8 @@ from django.db import migrations, models
 
 def migrate_duration_modes(apps, schema_editor):
     db_alias = schema_editor.connection.alias
-    CourseMCQ = apps.get_model("quizzes", "CourseMCQ")
-    CourseCQ = apps.get_model("quizzes", "CourseCQ")
+    CourseMCQ = apps.get_model("mcqs", "CourseMCQ")
+    CourseCQ = apps.get_model("mcqs", "CourseCQ")
     CourseMCQ.objects.using(db_alias).filter(is_duration_enabled=True).update(mode="quiz")
     CourseCQ.objects.using(db_alias).filter(is_duration_enabled=True).update(mode="exam")
 
@@ -15,7 +15,7 @@ def migrate_duration_modes(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('quizzes', '0001_initial'),
+        ('mcqs', '0001_initial'),
     ]
 
     operations = [

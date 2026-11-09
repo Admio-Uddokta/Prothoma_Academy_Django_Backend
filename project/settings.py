@@ -2,9 +2,7 @@ from datetime import timedelta
 from pathlib import Path
 import dj_database_url
 from decouple import config
-
 from .unfold_config import UNFOLD
-
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -220,4 +218,3 @@ SIMPLE_JWT = {
 }
 
 
-UNFOLD = UNFOLD

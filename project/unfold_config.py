@@ -1,5 +1,6 @@
 from django.urls import reverse_lazy
 
+
 UNFOLD = {
     "SITE_TITLE": "Teaching Platform Admin",
     "SITE_HEADER": "Teaching Platform",
@@ -18,7 +19,7 @@ UNFOLD = {
                     {
                         "title": "Overview",
                         "icon": "dashboard",
-                        "link": reverse_lazy("admin_dashboard"),
+                        "link": reverse_lazy("admin:index"),
                     },
                 ],
             },
@@ -27,31 +28,10 @@ UNFOLD = {
                 "separator": True,
                 "collapsible": False,
                 "items": [
-                    {
-                        "title": "Users",
-                        "icon": "person",
-                        "link": reverse_lazy("admin:authentication_user_changelist"),
-                    },
-                    {
-                        "title": "Teachers",
-                        "icon": "school",
-                        "link": reverse_lazy("admin:teacher_dashboard_teacherprofile_changelist"),
-                    },
-                    # {
-                    #     "title": "Groups",
-                    #     "icon": "groups",
-                    #     "link": reverse_lazy("admin:auth_group_changelist"),
-                    # },
-                    {
-                        "title": "Device Sessions",
-                        "icon": "devices",
-                        "link": reverse_lazy("admin:student_dashboard_studentdevicesession_changelist"),
-                    },
-                    {
-                        "title": "Email OTPs",
-                        "icon": "mark_email_read",
-                        "link": reverse_lazy("admin:authentication_otp_changelist"),
-                    },
+                    {"title": "Users", "icon": "person", "link": reverse_lazy("admin:authentication_user_changelist")},
+                    {"title": "Teachers", "icon": "school", "link": reverse_lazy("admin:teacher_dashboard_teacherprofile_changelist")},
+                    {"title": "Device Sessions", "icon": "devices", "link": reverse_lazy("admin:student_dashboard_studentdevicesession_changelist")},
+                    {"title": "Email OTPs", "icon": "mark_email_read", "link": reverse_lazy("admin:authentication_otp_changelist")},
                 ],
             },
             {
@@ -59,46 +39,16 @@ UNFOLD = {
                 "separator": True,
                 "collapsible": False,
                 "items": [
-                    {
-                        "title": "Categories",
-                        "icon": "category",
-                        "link": reverse_lazy("admin:courses_category_changelist"),
-                    },
-                    {
-                        "title": "Subcategories",
-                        "icon": "segment",
-                        "link": reverse_lazy("admin:courses_subcategory_changelist"),
-                    },
-                    {
-                        "title": "Courses",
-                        "icon": "school",
-                        "link": reverse_lazy("admin:courses_course_changelist"),
-                    },
-                    {
-                        "title": "Modules",
-                        "icon": "menu_book",
-                        "link": reverse_lazy("admin:lessons_module_changelist"),
-                    },
-                    {
-                        "title": "Lessons",
-                        "icon": "library_books",
-                        "link": reverse_lazy("admin:lessons_lesson_changelist"),
-                    },
-                    {
-                        "title": "Lesson Resources",
-                        "icon": "video_library",
-                        "link": reverse_lazy("admin:lessons_lessonresource_changelist"),
-                    },
-                    {
-                        "title": "MCQs",
-                        "icon": "library_books",
-                        "link": reverse_lazy("admin:quizzes_coursemcq_changelist"),
-                    },
-                    {
-                        "title": "MCQ Attempts",
-                        "icon": "fact_check",
-                        "link": reverse_lazy("admin:quizzes_mcqattempt_changelist"),
-                    },
+                    {"title": "Categories", "icon": "category", "link": reverse_lazy("admin:courses_category_changelist")},
+                    {"title": "Subcategories", "icon": "segment", "link": reverse_lazy("admin:courses_subcategory_changelist")},
+                    {"title": "Courses", "icon": "school", "link": reverse_lazy("admin:courses_course_changelist")},
+                    {"title": "Modules", "icon": "menu_book", "link": reverse_lazy("admin:lessons_module_changelist")},
+                    {"title": "Lessons", "icon": "library_books", "link": reverse_lazy("admin:lessons_lesson_changelist")},
+                    {"title": "Lesson Resources", "icon": "video_library", "link": reverse_lazy("admin:lessons_lessonresource_changelist")},
+                    {"title": "MCQs", "icon": "library_books", "link": reverse_lazy("admin:mcqs_coursemcq_changelist")},
+                    {"title": "MCQ Attempts", "icon": "fact_check", "link": reverse_lazy("admin:mcqs_mcqattempt_changelist")},
+                    {"title": "CQs", "icon": "help_outline", "link": reverse_lazy("admin:mcqs_coursecq_changelist")},
+                    {"title": "CQ Attempts", "icon": "help_center", "link": reverse_lazy("admin:mcqs_cqattempt_changelist")},
                 ],
             },
             {
@@ -106,16 +56,8 @@ UNFOLD = {
                 "separator": True,
                 "collapsible": False,
                 "items": [
-                    {
-                        "title": "Payment Submissions",
-                        "icon": "shopping_cart",
-                        "link": reverse_lazy("admin:payments_paymentsubmission_changelist"),
-                    },
-                    {
-                        "title": "Enrollments",
-                        "icon": "how_to_reg",
-                        "link": reverse_lazy("admin:payments_courseenrollment_changelist"),
-                    },
+                    {"title": "Payment Submissions", "icon": "shopping_cart", "link": reverse_lazy("admin:payments_paymentsubmission_changelist")},
+                    {"title": "Enrollments", "icon": "how_to_reg", "link": reverse_lazy("admin:payments_courseenrollment_changelist")},
                 ],
             },
             {
@@ -123,11 +65,7 @@ UNFOLD = {
                 "separator": True,
                 "collapsible": False,
                 "items": [
-                    {
-                        "title": "Reviews",
-                        "icon": "reviews",
-                        "link": reverse_lazy("admin:reviews_review_changelist"),
-                    },
+                    {"title": "Reviews", "icon": "reviews", "link": reverse_lazy("admin:reviews_review_changelist")},
                 ],
             },
             {
@@ -135,11 +73,7 @@ UNFOLD = {
                 "separator": True,
                 "collapsible": False,
                 "items": [
-                    {
-                        "title": "Support Tickets",
-                        "icon": "support_agent",
-                        "link": reverse_lazy("admin:support_supportticket_changelist"),
-                    },
+                    {"title": "Support Tickets", "icon": "support_agent", "link": reverse_lazy("admin:support_supportticket_changelist")},
                 ],
             },
         ],
