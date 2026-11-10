@@ -96,10 +96,12 @@ class CourseCQQuestion(models.Model):
     question = models.TextField()
     order = models.PositiveIntegerField(default=0)
     marks = models.PositiveSmallIntegerField(default=1)
-    image = models.ImageField(upload_to="cq_questions/", blank=True, null=True)
+    question_image = models.ImageField(upload_to="cq_questions/", blank=True, null=True)
+    question_image_url = models.URLField(blank=True, default="")
     # Teacher's model answer (text + optional attachment)
     answer_text = models.TextField(blank=True, default="")
     answer_attachment = models.FileField(upload_to="cq_answers/", blank=True, null=True)
+    answer_attachment_url = models.URLField(blank=True, default="")
 
     class Meta:
         db_table = "content_coursecqquestion"

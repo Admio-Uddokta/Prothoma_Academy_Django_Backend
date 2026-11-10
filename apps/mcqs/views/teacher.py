@@ -357,7 +357,10 @@ class CourseCQQuestionView(APIView):
         question_id = request.query_params.get("question_id")
         if question_id:
             question = get_object_or_404(queryset, pk=question_id)
-            return Response(CourseCQQuestionSerializer(question, context={"request": request}).data)
+            return Response({
+                "message": "Question fetched successfully",
+                "data": CourseCQQuestionSerializer(question, context={"request": request}).data,
+            })
 
         serializer = CourseCQQuestionSerializer(queryset, many=True, context={"request": request})
         return Response({"message": "Questions fetched successfully", "data": serializer.data})
@@ -366,7 +369,10 @@ class CourseCQQuestionView(APIView):
         cq_id = request.query_params.get("cq_id")
         if not cq_id:
             return Response(
-                {"cq_id": "This query parameter is required."},
+                {
+                    "message": "cq_id query parameter is required.",
+                    "data": {"cq_id": "This query parameter is required."},
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -374,10 +380,16 @@ class CourseCQQuestionView(APIView):
         payload["cq"] = cq_id
         serializer = CourseCQQuestionSerializer(data=payload, context={"request": request})
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"message": "Question validation failed", "data": serializer.errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         question = serializer.save()
         return Response(
-            CourseCQQuestionSerializer(question, context={"request": request}).data,
+            {
+                "message": "Question created successfully",
+                "data": CourseCQQuestionSerializer(question, context={"request": request}).data,
+            },
             status=status.HTTP_201_CREATED,
         )
 
@@ -391,7 +403,10 @@ class CourseCQQuestionView(APIView):
         question_id = request.query_params.get("question_id")
         if not question_id:
             return Response(
-                {"question_id": "This query parameter is required."},
+                {
+                    "message": "question_id query parameter is required.",
+                    "data": {"question_id": "This query parameter is required."},
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         question = get_object_or_404(self.get_queryset(), pk=question_id)
@@ -399,20 +414,32 @@ class CourseCQQuestionView(APIView):
             question, data=request.data, partial=partial, context={"request": request}
         )
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"message": "Question validation failed", "data": serializer.errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         updated = serializer.save()
-        return Response(CourseCQQuestionSerializer(updated, context={"request": request}).data)
+        return Response({
+            "message": "Question updated successfully",
+            "data": CourseCQQuestionSerializer(updated, context={"request": request}).data,
+        })
 
     def delete(self, request):
         question_id = request.query_params.get("question_id")
         if not question_id:
             return Response(
-                {"question_id": "This query parameter is required."},
+                {
+                    "message": "question_id query parameter is required.",
+                    "data": {"question_id": "This query parameter is required."},
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         question = get_object_or_404(self.get_queryset(), pk=question_id)
         question.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(
+            {"message": "Question deleted successfully", "data": None},
+            status=status.HTTP_200_OK,
+        )
 
 
 class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):

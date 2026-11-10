@@ -92,7 +92,7 @@ class MCQPublicSerializer(serializers.ModelSerializer):
 class StudentCourseCQQuestionSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseCQQuestion
-        fields = ["id", "question", "order", "marks", "image"]
+        fields = ["id", "question", "order", "marks", "question_image", "question_image_url"]
 
 
 class StudentCourseCQSerializer(serializers.ModelSerializer):
@@ -461,7 +461,10 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
 class CourseCQQuestionSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseCQQuestion
-        fields = ['id', 'cq', 'question', 'order', 'marks', 'image', 'answer_text', 'answer_attachment']
+        fields = [
+            'id', 'cq', 'question', 'order', 'marks', 'question_image',
+            'question_image_url', 'answer_text', 'answer_attachment', 'answer_attachment_url',
+        ]
 
     def validate_cq(self, value):
         request = self.context.get("request")
