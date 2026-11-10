@@ -18,14 +18,16 @@ from apps.mcqs.models import (
 class MCQQuestionPublicSerializer(serializers.ModelSerializer):
     explanation_image = serializers.SerializerMethodField()
     explanation_audio = serializers.SerializerMethodField()
+    explanation_video = serializers.SerializerMethodField()
     correct_option = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseMCQQuestion
         fields = (
             "id", "question", "option_a", "option_b", "option_c", "option_d",
-            "order", "explanation", "explanation_image", "explanation_note",
-            "explanation_video_url", "explanation_audio", "correct_option",
+            "order", "explanation", "explanation_image", "explanation_image_url",
+            "explanation_audio", "explanation_audio_url", "explanation_video",
+            "explanation_video_url", "correct_option",
         )
 
     def get_explanation_image(self, obj):
@@ -39,6 +41,12 @@ class MCQQuestionPublicSerializer(serializers.ModelSerializer):
         if obj.explanation_audio and request:
             return request.build_absolute_uri(obj.explanation_audio.url)
         return obj.explanation_audio.url if obj.explanation_audio else None
+
+    def get_explanation_video(self, obj):
+        request = self.context.get("request")
+        if obj.explanation_video and request:
+            return request.build_absolute_uri(obj.explanation_video.url)
+        return obj.explanation_video.url if obj.explanation_video else None
 
     def get_correct_option(self, obj):
         """Return correct_option only when duration is disabled (no timed exam)."""
@@ -112,10 +120,14 @@ class StudentCourseCQSerializer(serializers.ModelSerializer):
 
 class StudentCQQuestionAnswerSerializer(serializers.ModelSerializer):
     submitted_file = serializers.SerializerMethodField()
+    question_marks = serializers.IntegerField(source="question.marks", read_only=True)
 
     class Meta:
         model = CQQuestionAnswer
-        fields = ["id", "question", "submitted_text", "submitted_file", "marks_obtained"]
+        fields = [
+            "id", "question", "question_marks", "submitted_text", "submitted_file",
+            "marks_obtained", "feedback", "is_graded",
+        ]
 
     def get_submitted_file(self, obj):
         request = self.context.get("request")
@@ -139,6 +151,7 @@ class CourseMCQQuestionSerializer(serializers.ModelSerializer):
     image = serializers.SerializerMethodField()
     explanation_image = serializers.SerializerMethodField()
     explanation_audio = serializers.SerializerMethodField()
+    explanation_video = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseMCQQuestion
@@ -154,7 +167,9 @@ class CourseMCQQuestionSerializer(serializers.ModelSerializer):
             "image",
             "explanation",
             "explanation_image",
-            "explanation_note",
+            "explanation_image_url",
+            "explanation_audio_url",
+            "explanation_video",
             "explanation_video_url",
             "explanation_audio",
         )
@@ -184,6 +199,13 @@ class CourseMCQQuestionSerializer(serializers.ModelSerializer):
         url = obj.explanation_audio.url
         return request.build_absolute_uri(url) if request else url
 
+    def get_explanation_video(self, obj):
+        if not obj.explanation_video:
+            return None
+        request = self.context.get("request")
+        url = obj.explanation_video.url
+        return request.build_absolute_uri(url) if request else url
+
 
 class CourseMCQQuestionCreateSerializer(serializers.ModelSerializer):
     class Meta:
@@ -201,7 +223,9 @@ class CourseMCQQuestionCreateSerializer(serializers.ModelSerializer):
             "image",
             "explanation",
             "explanation_image",
-            "explanation_note",
+            "explanation_image_url",
+            "explanation_audio_url",
+            "explanation_video",
             "explanation_video_url",
             "explanation_audio",
         )
@@ -402,6 +426,8 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
             uploaded_explanation_image = files.get(explanation_image_key) if explanation_image_key else None
             explanation_audio_key = item.get("explanation_audio_key")
             uploaded_explanation_audio = files.get(explanation_audio_key) if explanation_audio_key else None
+            explanation_video_key = item.get("explanation_video_key")
+            uploaded_explanation_video = files.get(explanation_video_key) if explanation_video_key else None
 
             question_obj = CourseMCQQuestion.objects.create(
                 mcq=mcq,
@@ -413,8 +439,9 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
                 correct_option=str(item.get("correct_option")).strip().upper(),
                 order=int(item.get("order") or index),
                 explanation=item.get("explanation", "").strip(),
-                explanation_note=item.get("explanation_note", "").strip(),
                 explanation_video_url=item.get("explanation_video_url", "").strip(),
+                explanation_image_url=item.get("explanation_image_url", "").strip(),
+                explanation_audio_url=item.get("explanation_audio_url", "").strip(),
             )
 
             if uploaded_image:
@@ -424,13 +451,11 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
 
             if uploaded_explanation_image:
                 question_obj.explanation_image = uploaded_explanation_image
-            elif item.get("explanation_image"):
-                question_obj.explanation_image = clean_media_path(item.get("explanation_image"))
 
             if uploaded_explanation_audio:
                 question_obj.explanation_audio = uploaded_explanation_audio
-            elif item.get("explanation_audio"):
-                question_obj.explanation_audio = clean_media_path(item.get("explanation_audio"))
+            if uploaded_explanation_video:
+                question_obj.explanation_video = uploaded_explanation_video
 
             question_obj.save()
 
@@ -530,18 +555,40 @@ class CourseCQSerializer(serializers.ModelSerializer):
 class CQQuestionAnswerSerializer(serializers.ModelSerializer):
     question_text = serializers.CharField(source='question.question', read_only=True)
     question_order = serializers.IntegerField(source='question.order', read_only=True)
+    question_marks = serializers.IntegerField(source='question.marks', read_only=True)
 
     class Meta:
         model = CQQuestionAnswer
-        fields = ['id', 'question', 'question_text', 'question_order', 'submitted_text', 'submitted_file', 'marks_obtained']
+        fields = [
+            'id', 'question', 'question_text', 'question_order', 'question_marks',
+            'submitted_text', 'submitted_file', 'marks_obtained', 'feedback', 'is_graded',
+        ]
 
 
 class CQAttemptSerializer(serializers.ModelSerializer):
     answers = CQQuestionAnswerSerializer(many=True, read_only=True)
+    user_full_name = serializers.CharField(source="user.get_full_name", read_only=True)
+    user_profile_image = serializers.SerializerMethodField()
     user_email = serializers.CharField(source='user.email', read_only=True)
     cq_title = serializers.CharField(source='cq.title', read_only=True)
 
     class Meta:
         model = CQAttempt
-        fields = ['id', 'user', 'user_email', 'cq', 'cq_title', 'total_marks', 'feedback', 'status', 'is_retake', 'submitted_at', 'answers']
-        read_only_fields = ['user', 'cq', 'submitted_at', 'answers']
+        fields = [
+            'id', 'user', 'user_full_name', 'user_profile_image', 'user_email',
+            'cq', 'cq_title', 'total_marks', 'feedback', 'status', 'is_retake',
+            'submitted_at', 'answers',
+        ]
+        read_only_fields = [
+            'user', 'user_full_name', 'user_profile_image', 'user_email',
+            'cq', 'cq_title', 'submitted_at', 'answers',
+        ]
+
+    def get_user_profile_image(self, obj):
+        profile = getattr(obj.user, "profile", None)
+        picture = getattr(profile, "profile_picture", None) if profile else None
+        if not picture:
+            return None
+        request = self.context.get("request")
+        url = picture.url
+        return request.build_absolute_uri(url) if request else url

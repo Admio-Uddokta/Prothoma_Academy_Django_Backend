@@ -42,9 +42,11 @@ class CourseMCQQuestion(models.Model):
     image = models.ImageField(upload_to="mcq_questions/", blank=True, null=True)
     explanation = models.TextField(blank=True, default="")
     explanation_image = models.ImageField(upload_to="mcq_explanations/", blank=True, null=True)
-    explanation_note = models.TextField(blank=True, default="")
-    explanation_video_url = models.URLField(blank=True, default="")
     explanation_audio = models.FileField(upload_to="mcq_explanations/audio/", blank=True, null=True)
+    explanation_video = models.FileField(upload_to="mcq_explanations/video/", blank=True, null=True)
+    explanation_image_url = models.URLField(blank=True, default="")
+    explanation_audio_url = models.URLField(blank=True, default="")
+    explanation_video_url = models.URLField(blank=True, default="")
 
     class Meta:
         db_table = "content_coursemcqquestion"
@@ -141,8 +143,8 @@ class CQAttempt(models.Model):
         self.total_marks = value
 
     def calculate_total_marks(self):
-        """Sum marks from all graded question answers and save."""
-        self.total_marks = self.answers.aggregate(
+        """Sum marks from graded question answers and save."""
+        self.total_marks = self.answers.filter(is_graded=True).aggregate(
             total=models.Sum("marks_obtained")
         )["total"] or 0
         self.save(update_fields=["total_marks"])
@@ -156,6 +158,8 @@ class CQQuestionAnswer(models.Model):
     submitted_file = models.FileField(upload_to="cq_attachments/", blank=True, null=True)
     # Teacher grading per question
     marks_obtained = models.PositiveSmallIntegerField(default=0)
+    feedback = models.TextField(blank=True, default="")
+    is_graded = models.BooleanField(default=False)
 
     class Meta:
         db_table = "content_cqquestionanswer"

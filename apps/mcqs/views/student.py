@@ -178,7 +178,12 @@ class SubmitMCQView(APIView):
                         if question.explanation_image
                         else None
                     ),
-                    "explanation_note": question.explanation_note,
+                    "explanation_image_url": question.explanation_image_url,
+                    "explanation_audio_url": question.explanation_audio_url,
+                    "explanation_video": (
+                        request.build_absolute_uri(question.explanation_video.url)
+                        if question.explanation_video else None
+                    ),
                     "explanation_video_url": question.explanation_video_url,
                     "explanation_audio": (
                         request.build_absolute_uri(question.explanation_audio.url)

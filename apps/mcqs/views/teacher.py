@@ -3,8 +3,11 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import viewsets
+from rest_framework.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
+from django.utils.dateparse import parse_date
 
 from apps.mcqs.models import CQAttempt, CourseCQ, CourseMCQ
 from apps.mcqs.serializers import (
@@ -442,62 +445,179 @@ class CourseCQQuestionView(APIView):
         )
 
 
+def _teacher_cq_attempt_queryset(user):
+    queryset = CQAttempt.objects.select_related("user", "cq").prefetch_related(
+        "answers__question"
+    )
+    if user.is_staff:
+        return queryset.distinct()
+    return queryset.filter(
+        Q(cq__module__course__teacher__user=user)
+        | Q(cq__module__course__teachers__user=user)
+        | Q(cq__lesson__module__course__teacher__user=user)
+        | Q(cq__lesson__module__course__teachers__user=user)
+    ).distinct()
+
+
 class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = CQAttemptSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        user = self.request.user
-        if user.is_staff:
-            return CQAttempt.objects.all().prefetch_related('answers__question').distinct()
-        return CQAttempt.objects.filter(
-            Q(cq__module__course__teacher__user=user)
-            | Q(cq__module__course__teachers__user=user)
-            | Q(cq__lesson__module__course__teacher__user=user)
-            | Q(cq__lesson__module__course__teachers__user=user)
-        ).prefetch_related('answers__question').distinct()
+        queryset = _teacher_cq_attempt_queryset(self.request.user)
+        submitted_date = self.request.query_params.get("submitted_date")
+        if submitted_date:
+            parsed_date = parse_date(submitted_date)
+            if parsed_date is None:
+                raise ValidationError({
+                    "submitted_date": "Use YYYY-MM-DD format, for example 2026-01-05."
+                })
+            queryset = queryset.filter(submitted_at__date=parsed_date)
+        return queryset
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            paginated_response = self.get_paginated_response(serializer.data)
+            return Response({
+                "message": "CQ attempts fetched successfully",
+                "data": paginated_response.data,
+            })
+
+        serializer = self.get_serializer(queryset, many=True)
+        return Response({
+            "message": "CQ attempts fetched successfully",
+            "data": serializer.data,
+        })
+
+    def retrieve(self, request, *args, **kwargs):
+        attempt = self.get_object()
+        serializer = self.get_serializer(attempt)
+        return Response({
+            "message": "CQ attempt fetched successfully",
+            "data": serializer.data,
+        })
 
 
 class GradeCQAttemptView(APIView):
     permission_classes = [IsAuthenticated]
 
     def patch(self, request, pk):
-        if request.user.is_staff:
-            try:
-                attempt = CQAttempt.objects.get(pk=pk)
-            except CQAttempt.DoesNotExist:
-                return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
-        else:
-            try:
-                attempt = CQAttempt.objects.get(
-                    (Q(cq__module__course__teacher__user=request.user) |
-                     Q(cq__module__course__teachers__user=request.user)), pk=pk
-                )
-            except CQAttempt.DoesNotExist:
-                try:
-                    attempt = CQAttempt.objects.get(
-                        (Q(cq__lesson__module__course__teacher__user=request.user) |
-                         Q(cq__lesson__module__course__teachers__user=request.user)), pk=pk
-                    )
-                except CQAttempt.DoesNotExist:
-                    return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
+        attempt = get_object_or_404(_teacher_cq_attempt_queryset(request.user), pk=pk)
 
         if attempt.is_retake:
             return Response(
-                {'error': 'Retake submissions cannot be graded. The first exam score is retained.'},
+                {
+                    "message": "Retake submissions cannot be graded. The first exam score is retained.",
+                    "data": None,
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        score = request.data.get('score')
-        feedback = request.data.get('feedback', '')
+        answer_updates = request.data.get("answers")
+        if answer_updates is None:
+            answer_id = request.data.get("answer_id")
+            if answer_id is None:
+                return Response(
+                    {"message": "Provide answer_id or an answers list.", "data": None},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            answer_updates = [{
+                "answer_id": answer_id,
+                "marks_obtained": request.data.get("marks_obtained"),
+                **({"feedback": request.data.get("feedback")} if "feedback" in request.data else {}),
+            }]
 
-        if score is not None:
-            attempt.total_marks = score
-            attempt.feedback = feedback
-            attempt.status = CQAttempt.StatusChoices.GRADED
-            attempt.save()
-            return Response(CQAttemptSerializer(attempt).data)
-        return Response({'error': 'Score is required'}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(answer_updates, list) or not answer_updates:
+            return Response(
+                {"message": "answers must be a non-empty list.", "data": None},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        answer_queryset = {
+            answer.id: answer
+            for answer in attempt.answers.select_related("question").all()
+        }
+        validated_updates = []
+        seen_answer_ids = set()
+        for item in answer_updates:
+            if not isinstance(item, dict):
+                return Response(
+                    {"message": "Each answer update must be an object.", "data": None},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            raw_answer_id = item.get("answer_id", item.get("id"))
+            try:
+                answer_id = int(raw_answer_id)
+            except (TypeError, ValueError):
+                answer_id = None
+            answer = answer_queryset.get(answer_id)
+            if answer is None:
+                return Response(
+                    {"message": f"Answer {answer_id} was not found in this attempt.", "data": None},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            if answer.id in seen_answer_ids:
+                return Response(
+                    {"message": f"Answer {answer.id} was provided more than once.", "data": None},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            seen_answer_ids.add(answer.id)
+
+            raw_marks = item.get("marks_obtained")
+            try:
+                if isinstance(raw_marks, bool):
+                    raise ValueError
+                marks_obtained = int(raw_marks)
+            except (TypeError, ValueError):
+                return Response(
+                    {
+                        "message": f"A valid marks_obtained value is required for answer {answer.id}.",
+                        "data": None,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if marks_obtained < 0 or marks_obtained > answer.question.marks:
+                return Response(
+                    {
+                        "message": f"Marks for answer {answer.id} must be between 0 and {answer.question.marks}.",
+                        "data": None,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            feedback = item.get("feedback", answer.feedback)
+            if not isinstance(feedback, str):
+                return Response(
+                    {"message": f"Feedback for answer {answer.id} must be text.", "data": None},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            validated_updates.append((answer, marks_obtained, feedback))
+
+        with transaction.atomic():
+            for answer, marks_obtained, feedback in validated_updates:
+                answer.marks_obtained = marks_obtained
+                answer.feedback = feedback
+                answer.is_graded = True
+                answer.save(update_fields=["marks_obtained", "feedback", "is_graded"])
+
+            answers = list(attempt.answers.all())
+            attempt.total_marks = sum(
+                answer.marks_obtained for answer in answers if answer.is_graded
+            )
+            attempt.status = (
+                CQAttempt.StatusChoices.GRADED
+                if answers and all(answer.is_graded for answer in answers)
+                else CQAttempt.StatusChoices.PENDING
+            )
+            attempt.save(update_fields=["total_marks", "status"])
+
+        attempt.refresh_from_db()
+        return Response({
+            "message": "Answer grading saved successfully",
+            "data": CQAttemptSerializer(attempt, context={"request": request}).data,
+        })
 
 
 #====================================#
