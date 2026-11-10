@@ -574,13 +574,15 @@ class ModuleVideoLectureView(APIView):
         module_video_id = request.query_params.get("module_video_id")
         if not module_video_id:
             return api_response({"module_video_id": "This query parameter is required."}, status=400)
-        module_video = self._module(request, module_video_id)
-        lectures = ModuleVideoLecture.objects.filter(module=module_video)
+
+        lecture = get_object_or_404(
+            ModuleVideoLecture.objects.select_related("module__course"),
+            id=module_video_id,
+        )
+        self._module(request, lecture.module_id)
         return api_response({
-            "message": "Module video lectures retrieved successfully",
-            "data": ModuleVideoLectureSerializer(
-                lectures, many=True, context={"request": request}
-            ).data,
+            "message": "Module video lecture retrieved successfully",
+            "data": ModuleVideoLectureSerializer(lecture, context={"request": request}).data,
         })
 
     def post(self, request):
