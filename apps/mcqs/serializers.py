@@ -1,4 +1,3 @@
-
 from django.db import transaction
 from apps.lessons.models import Lesson, Module
 from apps.teacher_dashboard.models import TeacherProfile
@@ -231,7 +230,6 @@ class CourseMCQQuestionCreateSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("id",)
 
-
 class CourseMCQListSerializer(serializers.ModelSerializer):
     """Read serializer — used for list, detail, and as the response after create/update."""
 
@@ -369,6 +367,8 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
         for index, item in enumerate(value, start=1):
             if not isinstance(item, dict):
                 raise serializers.ValidationError(f"Question #{index} must be an object.")
+            if not isinstance(item.get("question"), str):
+                raise serializers.ValidationError(f"Question #{index} question must be text or HTML string.")
 
             missing = [field for field in required_fields if not str(item.get(field, "")).strip()]
             if missing:
@@ -428,10 +428,9 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
             uploaded_explanation_audio = files.get(explanation_audio_key) if explanation_audio_key else None
             explanation_video_key = item.get("explanation_video_key")
             uploaded_explanation_video = files.get(explanation_video_key) if explanation_video_key else None
-
             question_obj = CourseMCQQuestion.objects.create(
                 mcq=mcq,
-                question=item.get("question", "").strip(),
+                question=item.get("question", ""),
                 option_a=item.get("option_a", "").strip(),
                 option_b=item.get("option_b", "").strip(),
                 option_c=item.get("option_c", "").strip(),
