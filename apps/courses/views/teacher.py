@@ -407,7 +407,7 @@ class CourseDetailView(APIView):
         user = request.user
         courses = Course.objects.select_related("subcategory__category").prefetch_related(
             "teachers__user", "bundles", "modules__lessons__resources",
-            "modules__lessons__mcqs__questions", "modules__lessons__cqs__questions",
+            "modules__lessons__mcqs__questions",
             "modules__video_lectures", "modules__course_mcqs__questions", "modules__cqs__questions",
         )
         if user.is_staff:

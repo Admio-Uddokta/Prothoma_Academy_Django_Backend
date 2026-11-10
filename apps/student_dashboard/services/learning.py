@@ -185,8 +185,8 @@ def recompute_course_progress(user, course, *, last_lesson=None, last_video_lect
     mcq_ids = CourseMCQ.objects.filter(is_published=True).filter(
         Q(module__course=course) | Q(lesson__module__course=course)
     ).values_list("id", flat=True)
-    cq_ids = CourseCQ.objects.filter(is_published=True).filter(
-        Q(module__course=course) | Q(lesson__module__course=course)
+    cq_ids = CourseCQ.objects.filter(
+        module__course=course, is_published=True
     ).values_list("id", flat=True)
     total = len(lesson_ids) + len(video_ids) + len(mcq_ids) + len(cq_ids)
     completed = (

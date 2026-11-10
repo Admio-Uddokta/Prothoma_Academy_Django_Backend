@@ -495,7 +495,7 @@ class CourseCQQuestionSerializer(serializers.ModelSerializer):
         user = getattr(request, "user", None)
         profile = getattr(user, "teacher_profile", None)
         if profile and not (user.is_staff or user.is_superuser):
-            course = value.module.course if value.module_id else value.lesson.module.course if value.lesson_id else None
+            course = value.module.course if value.module_id else None
             if course and course.teacher_id != profile.id and not course.teachers.filter(pk=profile.pk).exists():
                 raise serializers.ValidationError("You can only manage questions for your assigned courses.")
         return value
@@ -505,12 +505,11 @@ class CourseCQSerializer(serializers.ModelSerializer):
     questions = CourseCQQuestionSerializer(many=True, read_only=True)
     course_title = serializers.SerializerMethodField()
     module_title = serializers.SerializerMethodField()
-    lesson_title = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseCQ
-        fields = ['id', 'module', 'lesson', 'title', 'mode', 'pass_score', 'header_text', 'order', 'is_published', 'created_at', 'questions', 'course_title', 'module_title', 'lesson_title', 'duration_minutes', 'is_duration_enabled']
-        read_only_fields = ['created_at', 'questions', 'course_title', 'module_title', 'lesson_title']
+        fields = ['id', 'module', 'title', 'mode', 'pass_score', 'header_text', 'order', 'is_published', 'created_at', 'questions', 'course_title', 'module_title', 'duration_minutes', 'is_duration_enabled']
+        read_only_fields = ['created_at', 'questions', 'course_title', 'module_title']
 
     def validate(self, attrs):
         mode = attrs.get("mode")
@@ -519,35 +518,24 @@ class CourseCQSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         user = getattr(request, "user", None)
         profile = getattr(user, "teacher_profile", None)
+        module = attrs.get("module", getattr(self.instance, "module", None))
+        if module is None:
+            raise serializers.ValidationError({"module": "This field is required."})
         if profile and not (user.is_staff or user.is_superuser):
-            module = attrs.get("module", getattr(self.instance, "module", None))
-            lesson = attrs.get("lesson", getattr(self.instance, "lesson", None))
-            course = module.course if module else lesson.module.course if lesson else None
+            course = module.course
             if course and course.teacher_id != profile.id and not course.teachers.filter(pk=profile.pk).exists():
                 raise serializers.ValidationError("You can only manage assessments for your assigned courses.")
         return attrs
 
     def get_course_title(self, obj):
-        if obj.lesson_id and obj.lesson:
-            module = getattr(obj.lesson, "module", None)
-            course = getattr(module, "course", None) if module else None
-            return getattr(course, "name", None) if course else None
         if obj.module_id and obj.module:
             course = getattr(obj.module, "course", None)
             return getattr(course, "name", None) if course else None
         return None
 
     def get_module_title(self, obj):
-        if obj.lesson_id and obj.lesson:
-            module = getattr(obj.lesson, "module", None)
-            return getattr(module, "title", None) if module else None
         if obj.module_id and obj.module:
             return obj.module.title
-        return None
-
-    def get_lesson_title(self, obj):
-        if obj.lesson_id and obj.lesson:
-            return obj.lesson.title
         return None
 
 
@@ -555,13 +543,38 @@ class CQQuestionAnswerSerializer(serializers.ModelSerializer):
     question_text = serializers.CharField(source='question.question', read_only=True)
     question_order = serializers.IntegerField(source='question.order', read_only=True)
     question_marks = serializers.IntegerField(source='question.marks', read_only=True)
+    question_image = serializers.SerializerMethodField()
+    question_image_url = serializers.CharField(source='question.question_image_url', read_only=True)
+    teacher_answer = serializers.CharField(source='question.answer_text', read_only=True)
+    teacher_answer_attachment = serializers.SerializerMethodField()
+    teacher_answer_attachment_url = serializers.CharField(
+        source='question.answer_attachment_url', read_only=True
+    )
 
     class Meta:
         model = CQQuestionAnswer
         fields = [
             'id', 'question', 'question_text', 'question_order', 'question_marks',
+            'question_image', 'question_image_url', 'teacher_answer',
+            'teacher_answer_attachment', 'teacher_answer_attachment_url',
             'submitted_text', 'submitted_file', 'marks_obtained', 'feedback', 'is_graded',
         ]
+
+    def get_question_image(self, obj):
+        image = obj.question.question_image
+        if not image:
+            return None
+        url = image.url
+        request = self.context.get('request')
+        return request.build_absolute_uri(url) if request else url
+
+    def get_teacher_answer_attachment(self, obj):
+        attachment = obj.question.answer_attachment
+        if not attachment:
+            return None
+        url = attachment.url
+        request = self.context.get('request')
+        return request.build_absolute_uri(url) if request else url
 
 
 class CQAttemptSerializer(serializers.ModelSerializer):
@@ -588,11 +601,7 @@ class CQAttemptSerializer(serializers.ModelSerializer):
         ]
 
     def _get_module(self, obj):
-        if obj.cq.module_id:
-            return obj.cq.module
-        if obj.cq.lesson_id:
-            return obj.cq.lesson.module
-        return None
+        return obj.cq.module if obj.cq.module_id else None
 
     def get_course_name(self, obj):
         module = self._get_module(obj)

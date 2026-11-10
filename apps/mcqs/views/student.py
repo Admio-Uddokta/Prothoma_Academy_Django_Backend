@@ -27,10 +27,6 @@ def _get_mcq_course(mcq):
 
 
 def _get_cq_course(cq):
-    if cq.lesson_id:
-        lesson = getattr(cq, "lesson", None)
-        module = getattr(lesson, "module", None) if lesson else None
-        return getattr(module, "course", None) if module else None
     if cq.module_id:
         module = getattr(cq, "module", None)
         return getattr(module, "course", None) if module else None

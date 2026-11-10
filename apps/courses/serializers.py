@@ -220,9 +220,7 @@ class CourseListSerializer(serializers.ModelSerializer):
         ).distinct().count()
 
     def get_cq_count(self, obj):
-        return CourseCQ.objects.filter(
-            Q(module__course_id=obj.pk) | Q(lesson__module__course_id=obj.pk)
-        ).distinct().count()
+        return CourseCQ.objects.filter(module__course_id=obj.pk).distinct().count()
 
     def get_cover_image_url(self, obj):
         if not obj.cover_image:
@@ -537,13 +535,12 @@ class CourseWriteSerializer(serializers.ModelSerializer):
 class CourseLessonDetailSerializer(serializers.ModelSerializer):
     resources = LessonResourceSerializer(many=True, read_only=True)
     mcqs = CourseMCQListSerializer(many=True, read_only=True)
-    cqs = CourseCQSerializer(many=True, read_only=True)
 
     class Meta:
         model = Lesson
         fields = (
             "id", "title", "description", "body_content", "order",
-            "is_preview", "is_published", "resources", "mcqs", "cqs",
+            "is_preview", "is_published", "resources", "mcqs",
         )
 
 

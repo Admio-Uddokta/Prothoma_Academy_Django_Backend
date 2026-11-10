@@ -246,33 +246,19 @@ class CourseCQAPIView(APIView):
             queryset = CourseCQ.objects.filter(
                 Q(module__course__teacher__user=user) |
                 Q(module__course__teachers__user=user) |
-                Q(lesson__module__course__teacher__user=user) |
-                Q(lesson__module__course__teachers__user=user) |
-                (
-                    (Q(module__course__enrollments__user=user) | Q(lesson__module__course__enrollments__user=user)) &
-                    Q(is_published=True)
-                )
+                (Q(module__course__enrollments__user=user) & Q(is_published=True))
             ).prefetch_related('questions').distinct()
 
         course = request.query_params.get('course') or request.query_params.get('course_id')
         course_slug = request.query_params.get('course_slug')
         module = request.query_params.get('module') or request.query_params.get('module_id')
-        lesson = request.query_params.get('lesson') or request.query_params.get('lesson_id')
 
         if course:
-            queryset = queryset.filter(
-                Q(module__course_id=course) | Q(lesson__module__course_id=course)
-            )
+            queryset = queryset.filter(module__course_id=course)
         if course_slug:
-            queryset = queryset.filter(
-                Q(module__course__slug=course_slug) | Q(lesson__module__course__slug=course_slug)
-            )
+            queryset = queryset.filter(module__course__slug=course_slug)
         if module:
-            queryset = queryset.filter(
-                Q(module_id=module) | Q(lesson__module_id=module)
-            )
-        if lesson:
-            queryset = queryset.filter(lesson_id=lesson)
+            queryset = queryset.filter(module_id=module)
 
         return queryset
 
@@ -289,10 +275,9 @@ class CourseCQAPIView(APIView):
 
     def post(self, request):
         payload = _copy_request_data(request.data)
-        for field in ("module", "lesson"):
-            query_value = request.query_params.get(f"{field}_id")
-            if query_value and not payload.get(field):
-                payload[field] = query_value
+        module_id = request.query_params.get("module_id")
+        if module_id and not payload.get("module"):
+            payload["module"] = module_id
 
         serializer = CourseCQSerializer(data=payload, context={"request": request})
         if not serializer.is_valid():
@@ -363,8 +348,6 @@ class CourseCQQuestionView(APIView):
         return CourseCQQuestion.objects.filter(
             Q(cq__module__course__teacher__user=user)
             | Q(cq__module__course__teachers__user=user)
-            | Q(cq__lesson__module__course__teacher__user=user)
-            | Q(cq__lesson__module__course__teachers__user=user)
         ).distinct()
 
     def get(self, request):
@@ -462,7 +445,6 @@ def _teacher_cq_attempt_queryset(user):
         "user",
         "cq",
         "cq__module__course",
-        "cq__lesson__module__course",
     ).prefetch_related(
         "answers__question"
     )
@@ -471,8 +453,6 @@ def _teacher_cq_attempt_queryset(user):
     return queryset.filter(
         Q(cq__module__course__teacher__user=user)
         | Q(cq__module__course__teachers__user=user)
-        | Q(cq__lesson__module__course__teacher__user=user)
-        | Q(cq__lesson__module__course__teachers__user=user)
     ).distinct()
 
 
@@ -519,7 +499,7 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
         if date_to:
             queryset = queryset.filter(submitted_at__date__lte=date_to)
 
-        # CQ can be attached directly to a module or to a lesson in that module.
+        # CQs now belong to modules directly.
         id_filters = (
             ("course_id", "Course"),
             ("category_id", "Category"),
@@ -539,43 +519,89 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
             parsed_ids[parameter] = parsed_id
 
         if "course_id" in parsed_ids:
-            course_id = parsed_ids["course_id"]
-            queryset = queryset.filter(
-                Q(cq__module__course_id=course_id)
-                | Q(cq__lesson__module__course_id=course_id)
-            )
+            queryset = queryset.filter(cq__module__course_id=parsed_ids["course_id"])
 
         if "category_id" in parsed_ids:
-            category_id = parsed_ids["category_id"]
             queryset = queryset.filter(
-                Q(cq__module__course__subcategory__category_id=category_id)
-                | Q(cq__lesson__module__course__subcategory__category_id=category_id)
+                cq__module__course__subcategory__category_id=parsed_ids["category_id"]
             )
 
         if "subcategory_id" in parsed_ids:
-            subcategory_id = parsed_ids["subcategory_id"]
             queryset = queryset.filter(
-                Q(cq__module__course__subcategory_id=subcategory_id)
-                | Q(cq__lesson__module__course__subcategory_id=subcategory_id)
+                cq__module__course__subcategory_id=parsed_ids["subcategory_id"]
             )
 
         return queryset.distinct()
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            paginated_response = self.get_paginated_response(serializer.data)
-            return Response({
-                "message": "CQ attempts fetched successfully",
-                "data": paginated_response.data,
+        attempts = list(queryset)
+        serialized_attempts = self.get_serializer(attempts, many=True).data
+
+        courses = {}
+        for attempt, attempt_data in zip(attempts, serialized_attempts):
+            cq = attempt.cq
+            module = cq.module if cq.module_id else None
+            course = module.course if module and module.course_id else None
+
+            course_id = course.id if course else None
+            module_id = module.id if module else None
+            course_group = courses.setdefault(course_id, {
+                "course_id": course_id,
+                "course_name": course.name if course else None,
+                "modules": [],
+                "_modules_by_id": {},
+            })
+            module_group = course_group["_modules_by_id"].get(module_id)
+            if module_group is None:
+                module_group = {
+                    "module_id": module_id,
+                    "module_name": module.title if module else None,
+                    "module_order": module.order if module else 0,
+                    "cqs": [],
+                    "_cqs_by_id": {},
+                }
+                course_group["_modules_by_id"][module_id] = module_group
+
+            cq_group = module_group["_cqs_by_id"].get(cq.id)
+            if cq_group is None:
+                cq_group = {
+                    "cq_id": cq.id,
+                    "cq_name": cq.title,
+                    "cq_order": cq.order,
+                    "mode": cq.mode,
+                    "students": [],
+                }
+                module_group["_cqs_by_id"][cq.id] = cq_group
+
+            cq_group["students"].append({
+                "attempt_id": attempt_data["id"],
+                "student_id": attempt_data["user"],
+                "full_name": attempt_data["user_full_name"],
+                "profile_image": attempt_data["user_profile_image"],
+                "email": attempt_data["user_email"],
+                "status": attempt_data["status"],
+                "is_retake": attempt_data["is_retake"],
+                "submitted_at": attempt_data["submitted_at"],
+                "total_marks": attempt_data["total_marks"],
+                "feedback": attempt_data["feedback"],
+                "answers": attempt_data["answers"],
             })
 
-        serializer = self.get_serializer(queryset, many=True)
+        grouped_data = []
+        for course_group in courses.values():
+            module_groups = list(course_group.pop("_modules_by_id").values())
+            for module_group in module_groups:
+                module_group["cqs"] = list(module_group.pop("_cqs_by_id").values())
+                module_group["cqs"].sort(key=lambda item: (item["cq_order"], item["cq_id"]))
+            module_groups.sort(key=lambda item: (item["module_order"], item["module_id"] or 0))
+            course_group["modules"] = module_groups
+            grouped_data.append(course_group)
+
+        grouped_data.sort(key=lambda item: ((item["course_name"] or "").casefold(), item["course_id"] or 0))
         return Response({
             "message": "CQ attempts fetched successfully",
-            "data": serializer.data,
+            "data": grouped_data,
         })
 
     def retrieve(self, request, *args, **kwargs):

@@ -57,7 +57,7 @@ class ModuleDetailView(APIView):
         def _build_items(module_obj):
             lessons = list(
                 Lesson.objects.filter(module=module_obj, is_published=True)
-                .prefetch_related("mcqs", "cqs")
+                .prefetch_related("mcqs")
                 .order_by("order", "created_at")
             )
             video_lectures = list(
@@ -68,14 +68,13 @@ class ModuleDetailView(APIView):
 
             cqs_by_id = {
                 cq.id: cq
-                for cq in CourseCQ.objects.filter(module=module_obj, is_active=True)
+                for cq in CourseCQ.objects.filter(module=module_obj, is_published=True)
             }
             mcqs_by_id = {
                 mcq.id: mcq
                 for mcq in CourseMCQ.objects.filter(module=module_obj, is_published=True)
             }
             for lesson in lessons:
-                cqs_by_id.update({cq.id: cq for cq in lesson.cqs.filter(is_active=True)})
                 mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.filter(is_published=True)})
 
             items = []
@@ -201,15 +200,22 @@ class ModuleContentDetailView(APIView):
             )
             module = content.module if content else None
         elif content_type in {"cq", "mcq"}:
-            model = CourseCQ if content_type == "cq" else CourseMCQ
-            content = (
-                model.objects.filter(id=content_id, is_active=True)
-                .select_related("module__course", "lesson__module__course")
-                .prefetch_related("questions")
-                .first()
-            )
+            if content_type == "cq":
+                content = (
+                    CourseCQ.objects.filter(id=content_id, is_published=True)
+                    .select_related("module__course")
+                    .prefetch_related("questions")
+                    .first()
+                )
+            else:
+                content = (
+                    CourseMCQ.objects.filter(id=content_id, is_published=True)
+                    .select_related("module__course", "lesson__module__course")
+                    .prefetch_related("questions")
+                    .first()
+                )
             if content:
-                module = content.module or (
+                module = content.module if content_type == "cq" else content.module or (
                     content.lesson.module if content.lesson_id else None
                 )
         else:

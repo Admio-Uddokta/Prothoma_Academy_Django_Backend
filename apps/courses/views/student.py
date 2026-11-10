@@ -117,11 +117,9 @@ class UnauthorizedStudentCourseDetailView(APIView):
             lessons = list(module.lessons.all())
             videos = list(module.video_lectures.all())
 
-            # De-duplicate assessments that appear on both module and lesson level
             cqs_by_id = {cq.id: cq for cq in module.cqs.all()}
             mcqs_by_id = {mcq.id: mcq for mcq in module.course_mcqs.all()}
             for lesson in lessons:
-                cqs_by_id.update({cq.id: cq for cq in lesson.cqs.all()})
                 mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.all()})
 
             cqs = sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id))
@@ -422,8 +420,8 @@ class StudentCourseDetailView(APIView):
             ).values_list("video_lecture_id", flat=True))
             completed_cqs = set(CQAttempt.objects.filter(
                 user=request.user, cq__in=CourseCQ.objects.filter(
-                    is_published=True,
-                ).filter(Q(module__course=course) | Q(lesson__module__course=course)),
+                    module__course=course, is_published=True,
+                ),
             ).values_list("cq_id", flat=True))
             completed_mcqs = set(MCQAttempt.objects.filter(
                 user=request.user, mcq__in=CourseMCQ.objects.filter(
@@ -443,12 +441,9 @@ class StudentCourseDetailView(APIView):
             module_access = get_module_access(request.user, module)
             lessons = list(module.lessons.all())
             videos = list(module.video_lectures.all())
-            # A lesson assessment can also have its module set.  Keep it in this
-            # module, but include it only once in both the count and item list.
             cqs_by_id = {cq.id: cq for cq in module.cqs.all()}
             mcqs_by_id = {mcq.id: mcq for mcq in module.course_mcqs.all()}
             for lesson in lessons:
-                cqs_by_id.update({cq.id: cq for cq in lesson.cqs.all()})
                 mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.all()})
             cqs = sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id))
             mcqs = sorted(mcqs_by_id.values(), key=lambda mcq: (mcq.order, -mcq.id))
