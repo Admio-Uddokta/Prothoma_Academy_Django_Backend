@@ -3,7 +3,7 @@
 from .student import SubmitCQAttemptView, SubmitMCQView
 from .teacher import (
     CourseCQAPIView,
-    CourseCQQuestionViewSet,
+    CourseCQQuestionView,
     GradeCQAttemptView,
     MCQListView,
     TeacherCQAttemptViewSet,
@@ -14,7 +14,7 @@ __all__ = [
     "SubmitMCQView",
     "MCQListView",
     "CourseCQAPIView",
-    "CourseCQQuestionViewSet",
+    "CourseCQQuestionView",
     "TeacherCQAttemptViewSet",
     "GradeCQAttemptView",
 ]

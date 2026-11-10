@@ -608,20 +608,20 @@ class ModuleVideoLectureView(APIView):
 
     def patch(self, request):
         module_id = request.query_params.get("module_id")
-        lecture_id = request.query_params.get("lecture_id")
+        module_video_id = request.query_params.get("module_video_id")
         if not module_id:
             return api_response(
                 {"module_id": "This query parameter is required."},
                 status=400,
             )
-        if not lecture_id:
+        if not module_video_id:
             return api_response(
-                {"lecture_id": "This query parameter is required."},
+                {"module_video_id": "This query parameter is required."},
                 status=400,
             )
 
         module = self._module(request, module_id)
-        lecture = self._get_lecture(request, module, lecture_id)
+        lecture = self._get_lecture(request, module, module_video_id)
         payload = _copy_request_data(request.data)
         payload.pop("module", None)
         serializer = ModuleVideoLectureSerializer(
@@ -646,30 +646,30 @@ class ModuleVideoLectureView(APIView):
 
     def delete(self, request):
         module_id = request.query_params.get("module_id")
-        lecture_id = request.query_params.get("lecture_id")
+        module_video_id = request.query_params.get("module_video_id")
         if not module_id:
             return api_response(
                 {"module_id": "This query parameter is required."},
                 status=400,
             )
-        if not lecture_id:
+        if not module_video_id:
             return api_response(
-                {"lecture_id": "This query parameter is required."},
+                {"module_video_id": "This query parameter is required."},
                 status=400,
             )
 
         module = self._module(request, module_id)
-        lecture = self._get_lecture(request, module, lecture_id)
+        lecture = self._get_lecture(request, module, module_video_id)
         lecture.delete()
         return api_response(
             {"message": "Module video lecture deleted successfully"},
             status=200,
         )
 
-    def _get_lecture(self, request, module, lecture_id):
+    def _get_lecture(self, request, module, module_video_id):
         return get_object_or_404(
             ModuleVideoLecture.objects.select_related("module__course"),
-            id=lecture_id,
+            id=module_video_id,
             module=module,
         )
 

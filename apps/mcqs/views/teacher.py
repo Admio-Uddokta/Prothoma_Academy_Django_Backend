@@ -335,8 +335,10 @@ class CourseCQAPIView(APIView):
         )
 
 
-class CourseCQQuestionViewSet(viewsets.ModelViewSet):
-    serializer_class = CourseCQQuestionSerializer
+#======================================#
+#       Course CQ Question Views       #
+#======================================#
+class CourseCQQuestionView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
@@ -350,9 +352,67 @@ class CourseCQQuestionViewSet(viewsets.ModelViewSet):
             | Q(cq__lesson__module__course__teachers__user=user)
         ).distinct()
 
-    def perform_create(self, serializer):
-        cq_id = self.request.data.get('cq')
-        serializer.save(cq_id=cq_id)
+    def get(self, request):
+        queryset = self.get_queryset()
+        question_id = request.query_params.get("question_id")
+        if question_id:
+            question = get_object_or_404(queryset, pk=question_id)
+            return Response(CourseCQQuestionSerializer(question, context={"request": request}).data)
+
+        serializer = CourseCQQuestionSerializer(queryset, many=True, context={"request": request})
+        return Response({"message": "Questions fetched successfully", "data": serializer.data})
+
+    def post(self, request):
+        cq_id = request.query_params.get("cq_id")
+        if not cq_id:
+            return Response(
+                {"cq_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        payload["cq"] = cq_id
+        serializer = CourseCQQuestionSerializer(data=payload, context={"request": request})
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        question = serializer.save()
+        return Response(
+            CourseCQQuestionSerializer(question, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    def put(self, request):
+        return self._update(request, partial=False)
+
+    def patch(self, request):
+        return self._update(request, partial=True)
+
+    def _update(self, request, partial):
+        question_id = request.query_params.get("question_id")
+        if not question_id:
+            return Response(
+                {"question_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        question = get_object_or_404(self.get_queryset(), pk=question_id)
+        serializer = CourseCQQuestionSerializer(
+            question, data=request.data, partial=partial, context={"request": request}
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        updated = serializer.save()
+        return Response(CourseCQQuestionSerializer(updated, context={"request": request}).data)
+
+    def delete(self, request):
+        question_id = request.query_params.get("question_id")
+        if not question_id:
+            return Response(
+                {"question_id": "This query parameter is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        question = get_object_or_404(self.get_queryset(), pk=question_id)
+        question.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
