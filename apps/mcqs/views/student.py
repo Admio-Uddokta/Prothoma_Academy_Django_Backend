@@ -47,7 +47,7 @@ class SubmitCQAttemptView(APIView):
 
     def post(self, request, cq_id):
         try:
-            cq = CourseCQ.objects.get(pk=cq_id, is_active=True)
+            cq = CourseCQ.objects.get(pk=cq_id, is_published=True)
         except CourseCQ.DoesNotExist:
             return Response({"error": "CQ not found"}, status=status.HTTP_404_NOT_FOUND)
 

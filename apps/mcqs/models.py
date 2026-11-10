@@ -78,7 +78,7 @@ class CourseCQ(models.Model):
     pass_score = models.PositiveSmallIntegerField(default=50, validators=[MinValueValidator(0), MaxValueValidator(100)])
     header_text = models.TextField(blank=True, default="")
     order = models.PositiveIntegerField(default=0)
-    is_active = models.BooleanField(default=True)
+    is_published = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     duration_minutes = models.PositiveIntegerField(default=0)
     is_duration_enabled = models.BooleanField(default=False)
@@ -86,7 +86,7 @@ class CourseCQ(models.Model):
     class Meta:
         db_table = "content_coursecq"
         ordering = ["order", "-created_at"]
-        indexes = [models.Index(fields=["lesson", "is_active"]), models.Index(fields=["module", "is_active"])]
+        indexes = [models.Index(fields=["lesson", "is_published"]), models.Index(fields=["module", "is_published"])]
 
     def __str__(self):
         source = self.lesson.title if self.lesson_id else self.module.title if self.module_id else "CQ"

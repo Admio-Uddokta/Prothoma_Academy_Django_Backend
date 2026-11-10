@@ -43,8 +43,8 @@ class CourseCQQuestionInline(TabularInline):
 
 @admin.register(CourseCQ)
 class CourseCQAdmin(ModelAdmin):
-    list_display = ("id", "title", "lesson", "mode", "is_active", "created_at")
-    list_filter = ("mode", "is_active", "created_at")
+    list_display = ("id", "title", "lesson", "mode", "is_published", "created_at")
+    list_filter = ("mode", "is_published", "created_at")
     search_fields = ("title", "lesson__title", "lesson__module__title", "lesson__module__course__name")
     autocomplete_fields = ("lesson", "module")
     inlines = [CourseCQQuestionInline]

@@ -509,7 +509,7 @@ class CourseCQSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CourseCQ
-        fields = ['id', 'module', 'lesson', 'title', 'mode', 'pass_score', 'header_text', 'order', 'is_active', 'created_at', 'questions', 'course_title', 'module_title', 'lesson_title', 'duration_minutes', 'is_duration_enabled']
+        fields = ['id', 'module', 'lesson', 'title', 'mode', 'pass_score', 'header_text', 'order', 'is_published', 'created_at', 'questions', 'course_title', 'module_title', 'lesson_title', 'duration_minutes', 'is_duration_enabled']
         read_only_fields = ['created_at', 'questions', 'course_title', 'module_title', 'lesson_title']
 
     def validate(self, attrs):
@@ -570,18 +570,37 @@ class CQAttemptSerializer(serializers.ModelSerializer):
     user_profile_image = serializers.SerializerMethodField()
     user_email = serializers.CharField(source='user.email', read_only=True)
     cq_title = serializers.CharField(source='cq.title', read_only=True)
+    cq_name = serializers.CharField(source='cq.title', read_only=True)
+    course_name = serializers.SerializerMethodField()
+    module_name = serializers.SerializerMethodField()
 
     class Meta:
         model = CQAttempt
         fields = [
             'id', 'user', 'user_full_name', 'user_profile_image', 'user_email',
-            'cq', 'cq_title', 'total_marks', 'feedback', 'status', 'is_retake',
+            'cq', 'cq_title', 'cq_name', 'course_name', 'module_name',
+            'total_marks', 'feedback', 'status', 'is_retake',
             'submitted_at', 'answers',
         ]
         read_only_fields = [
             'user', 'user_full_name', 'user_profile_image', 'user_email',
             'cq', 'cq_title', 'submitted_at', 'answers',
         ]
+
+    def _get_module(self, obj):
+        if obj.cq.module_id:
+            return obj.cq.module
+        if obj.cq.lesson_id:
+            return obj.cq.lesson.module
+        return None
+
+    def get_course_name(self, obj):
+        module = self._get_module(obj)
+        return module.course.name if module and module.course_id else None
+
+    def get_module_name(self, obj):
+        module = self._get_module(obj)
+        return module.title if module else None
 
     def get_user_profile_image(self, obj):
         profile = getattr(obj.user, "profile", None)

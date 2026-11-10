@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -8,7 +10,6 @@ from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
-from django.utils.dateparse import parse_date
 
 from apps.mcqs.models import CQAttempt, CourseCQ, CourseMCQ
 from apps.mcqs.serializers import (
@@ -249,7 +250,7 @@ class CourseCQAPIView(APIView):
                 Q(lesson__module__course__teachers__user=user) |
                 (
                     (Q(module__course__enrollments__user=user) | Q(lesson__module__course__enrollments__user=user)) &
-                    Q(is_active=True)
+                    Q(is_published=True)
                 )
             ).prefetch_related('questions').distinct()
 
@@ -457,7 +458,12 @@ class CourseCQQuestionView(APIView):
 
 
 def _teacher_cq_attempt_queryset(user):
-    queryset = CQAttempt.objects.select_related("user", "cq").prefetch_related(
+    queryset = CQAttempt.objects.select_related(
+        "user",
+        "cq",
+        "cq__module__course",
+        "cq__lesson__module__course",
+    ).prefetch_related(
         "answers__question"
     )
     if user.is_staff:
@@ -476,15 +482,84 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         queryset = _teacher_cq_attempt_queryset(self.request.user)
-        submitted_date = self.request.query_params.get("submitted_date")
-        if submitted_date:
-            parsed_date = parse_date(submitted_date)
-            if parsed_date is None:
+
+        submission_status = (self.request.query_params.get("status") or "").strip().lower()
+        if submission_status and submission_status != "all":
+            valid_statuses = {choice[0] for choice in CQAttempt.StatusChoices.choices}
+            if submission_status not in valid_statuses:
                 raise ValidationError({
-                    "submitted_date": "Use YYYY-MM-DD format, for example 2026-01-05."
+                    "status": f"Use one of: {', '.join(sorted(valid_statuses))}, all."
                 })
-            queryset = queryset.filter(submitted_at__date=parsed_date)
-        return queryset
+            queryset = queryset.filter(status=submission_status)
+
+        def parse_submission_date(parameter):
+            raw_value = (self.request.query_params.get(parameter) or "").strip()
+            if not raw_value:
+                return None
+            try:
+                parsed_date = datetime.strptime(raw_value, "%d-%m-%Y").date()
+                if parsed_date.strftime("%d-%m-%Y") != raw_value:
+                    raise ValueError
+            except ValueError:
+                raise ValidationError({
+                    parameter: "Use DD-MM-YYYY format, for example 12-11-2026."
+                })
+            return parsed_date
+
+        date = parse_submission_date("date")
+        date_from = parse_submission_date("date_from")
+        date_to = parse_submission_date("date_to")
+
+        if date:
+            queryset = queryset.filter(submitted_at__date=date)
+        if date_from and date_to and date_from > date_to:
+            raise ValidationError({"date_to": "date_to must be on or after date_from."})
+        if date_from:
+            queryset = queryset.filter(submitted_at__date__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(submitted_at__date__lte=date_to)
+
+        # CQ can be attached directly to a module or to a lesson in that module.
+        id_filters = (
+            ("course_id", "Course"),
+            ("category_id", "Category"),
+            ("subcategory_id", "Subcategory"),
+        )
+        parsed_ids = {}
+        for parameter, label in id_filters:
+            raw_value = (self.request.query_params.get(parameter) or "").strip()
+            if not raw_value or raw_value.lower() == "all":
+                continue
+            try:
+                parsed_id = int(raw_value)
+                if parsed_id < 1:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise ValidationError({parameter: f"Provide a valid {label.lower()} ID."})
+            parsed_ids[parameter] = parsed_id
+
+        if "course_id" in parsed_ids:
+            course_id = parsed_ids["course_id"]
+            queryset = queryset.filter(
+                Q(cq__module__course_id=course_id)
+                | Q(cq__lesson__module__course_id=course_id)
+            )
+
+        if "category_id" in parsed_ids:
+            category_id = parsed_ids["category_id"]
+            queryset = queryset.filter(
+                Q(cq__module__course__subcategory__category_id=category_id)
+                | Q(cq__lesson__module__course__subcategory__category_id=category_id)
+            )
+
+        if "subcategory_id" in parsed_ids:
+            subcategory_id = parsed_ids["subcategory_id"]
+            queryset = queryset.filter(
+                Q(cq__module__course__subcategory_id=subcategory_id)
+                | Q(cq__lesson__module__course__subcategory_id=subcategory_id)
+            )
+
+        return queryset.distinct()
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())

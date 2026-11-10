@@ -200,7 +200,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
 
     # ----------------------------------------------------------------- GET
     def get(self, request, course_slug):
-        active_cqs = CourseCQ.objects.filter(is_active=True).order_by("order", "-id")
+        active_cqs = CourseCQ.objects.filter(is_published=True).order_by("order", "-id")
         active_mcqs = CourseMCQ.objects.filter(is_published=True).order_by("order", "-id")
         published_lessons = Lesson.objects.filter(is_published=True).order_by("order", "created_at")
         published_videos = ModuleVideoLecture.objects.filter(is_published=True).order_by("order", "created_at")
@@ -362,7 +362,7 @@ class StudentCourseDetailView(APIView):
     permission_classes = [IsAuthenticated]
     
     def get(self, request, course_slug):
-        active_cqs = CourseCQ.objects.filter(is_active=True).order_by("order", "-created_at")
+        active_cqs = CourseCQ.objects.filter(is_published=True).order_by("order", "-created_at")
         active_mcqs = CourseMCQ.objects.filter(is_published=True).order_by("order", "-created_at")
         published_lessons = Lesson.objects.filter(is_published=True).order_by(
             "order", "created_at"
@@ -422,7 +422,7 @@ class StudentCourseDetailView(APIView):
             ).values_list("video_lecture_id", flat=True))
             completed_cqs = set(CQAttempt.objects.filter(
                 user=request.user, cq__in=CourseCQ.objects.filter(
-                    is_active=True,
+                    is_published=True,
                 ).filter(Q(module__course=course) | Q(lesson__module__course=course)),
             ).values_list("cq_id", flat=True))
             completed_mcqs = set(MCQAttempt.objects.filter(
