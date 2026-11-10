@@ -6,6 +6,7 @@ from rest_framework import viewsets
 from rest_framework.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Prefetch, Q
+from django.http import QueryDict
 from django.shortcuts import get_object_or_404
 from django.utils.dateparse import parse_date
 
@@ -16,6 +17,16 @@ from apps.mcqs.serializers import (
     CourseMCQQuestionSerializer, CQAttemptSerializer,
 )
 from apps.mcqs.models import CourseCQQuestion, CourseMCQQuestion
+
+
+def _copy_request_data(data):
+    """Make request data mutable without deepcopying uploaded file handles."""
+    if isinstance(data, QueryDict):
+        copied = QueryDict("", mutable=True, encoding=data.encoding)
+        for key, values in data.lists():
+            copied.setlist(key, values)
+        return copied
+    return dict(data)
 
 
 
@@ -125,7 +136,7 @@ class MCQListView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        payload = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        payload = _copy_request_data(request.data)
 
         # Allow module_id/lesson_id to be supplied as query params too,
         # mirroring the lesson-creation flow (?module_id=...).
@@ -276,7 +287,7 @@ class CourseCQAPIView(APIView):
         return Response({"message": "CQ list retrieved successfully", "data": serializer.data})
 
     def post(self, request):
-        payload = request.data.copy()
+        payload = _copy_request_data(request.data)
         for field in ("module", "lesson"):
             query_value = request.query_params.get(f"{field}_id")
             if query_value and not payload.get(field):
@@ -379,7 +390,7 @@ class CourseCQQuestionView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        payload = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        payload = _copy_request_data(request.data)
         payload["cq"] = cq_id
         serializer = CourseCQQuestionSerializer(data=payload, context={"request": request})
         if not serializer.is_valid():
@@ -709,7 +720,7 @@ class McqQuestionsView(APIView):
         if error:
             return error
 
-        payload = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        payload = _copy_request_data(request.data)
         payload["mcq"] = mcq.pk
         serializer = CourseMCQQuestionCreateSerializer(
             data=payload, context={"request": request}
@@ -758,7 +769,7 @@ class McqQuestionsView(APIView):
         if error:
             return error
 
-        payload = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        payload = _copy_request_data(request.data)
         # A question cannot be moved to another MCQ through this endpoint.
         payload["mcq"] = question.mcq_id
         serializer = CourseMCQQuestionCreateSerializer(
