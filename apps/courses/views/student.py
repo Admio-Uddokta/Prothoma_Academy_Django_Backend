@@ -211,7 +211,6 @@ class UnauthorizedStudentCourseDetailView(APIView):
                 Prefetch(
                     "lessons",
                     queryset=published_lessons.prefetch_related(
-                        Prefetch("cqs", queryset=active_cqs),
                         Prefetch("mcqs", queryset=active_mcqs),
                     ),
                 ),
@@ -380,7 +379,6 @@ class StudentCourseDetailView(APIView):
                         Prefetch(
                             "lessons",
                             queryset=published_lessons.prefetch_related(
-                                Prefetch("cqs", queryset=active_cqs),
                                 Prefetch("mcqs", queryset=active_mcqs),
                             ),
                         ),

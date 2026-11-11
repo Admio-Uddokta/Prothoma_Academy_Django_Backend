@@ -17,6 +17,8 @@ class ReviewListSerializer(serializers.ModelSerializer):
             "video_url",
             "image",
             "image_url",
+            "is_published",
+            "role",
             "created_at",
         )
         read_only_fields = ("id", "image_url", "created_at")
