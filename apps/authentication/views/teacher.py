@@ -10,6 +10,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.views import APIView
 
 from apps.access_management.models import ManagerProfile
+from apps.access_management.common import _paginate
 from apps.courses.models import Course
 from apps.authentication.models import UserRole, OTP, PasswordResetSession, User
 from apps.authentication.google import authenticate_google_user
@@ -179,8 +180,14 @@ class TeacherDirectoryView(APIView):
             data["courses"] = TeacherCourseSerializer(courses, many=True, context={"request": request}).data
             return api_response("Teacher profile retrieved successfully", data=data)
 
-        serializer = TeacherDirectoryListSerializer(profiles, many=True, context={"request": request})
-        return api_response("Teacher profiles retrieved successfully", data=serializer.data)
+        items, pagination = _paginate(request, profiles, default_limit=15)
+        serializer = TeacherDirectoryListSerializer(items, many=True, context={"request": request})
+        return Response({
+            "success": True,
+            "message": "Teacher profiles retrieved successfully",
+            "data": serializer.data,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
 
 
 class SettingsProfileView(APIView):

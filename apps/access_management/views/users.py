@@ -138,8 +138,8 @@ class AdminUserManagementListView(APIView):
                 search_q |= Q(id=int(search))
             queryset = queryset.filter(search_q)
 
-        users = list(queryset)
-        data = UserSummarySerializer(users, many=True, context={"request": request}).data
+        items, pagination = _paginate(request, queryset, default_limit=15)
+        data = UserSummarySerializer(items, many=True, context={"request": request}).data
 
         extra_kwargs = {}
         if request.query_params.get("include_stats") == "true":
@@ -147,12 +147,14 @@ class AdminUserManagementListView(APIView):
             extra_kwargs["cards"] = stats_data["cards"]
             extra_kwargs["stats"] = stats_data["stats"]
 
-        return api_response(
-            message="User list retrieved successfully",
-            status_code=status.HTTP_200_OK,
-            data=data,
-            **extra_kwargs,
-        )
+        response_data = {
+            "success": True,
+            "message": "User list retrieved successfully",
+            "data": data,
+            "pagination": pagination,
+        }
+        response_data.update(extra_kwargs)
+        return Response(response_data, status=status.HTTP_200_OK)
 
     def post(self, request):
         if not has_custom_permission(request.user, "user.edit"):

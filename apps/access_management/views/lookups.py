@@ -1,11 +1,13 @@
 from django.db.models import Q
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.authentication.models import UserRole
 from apps.teacher_dashboard.models import TeacherProfile
 from apps.access_management.permissions import HasCustomPermission
+from apps.access_management.common import _paginate
 from apps.authentication.utils.common import api_response
 from apps.access_management.services import (
     get_aggregated_institutions,
@@ -27,11 +29,13 @@ class AdminInstitutionListView(APIView):
         search = request.query_params.get("search")
         ordering = request.query_params.get("ordering")
         results = get_aggregated_institutions(search=search, role=role, ordering=ordering)
-        return api_response(
-            message="Institution list retrieved successfully",
-            status_code=status.HTTP_200_OK,
-            data=results,
-        )
+        items, pagination = _paginate(request, results, default_limit=15)
+        return Response({
+            "success": True,
+            "message": "Institution list retrieved successfully",
+            "data": items,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
 
 
 class AdminLevelListView(APIView):

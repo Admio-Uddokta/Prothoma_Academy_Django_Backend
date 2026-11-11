@@ -3,6 +3,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access_management.common import _paginate
@@ -95,12 +96,12 @@ class ActivityLogListView(APIView):
         items, pagination = _paginate(request, logs, default_limit=15)
         serializer = ActivityLogSerializer(items, many=True, context={"request": request})
 
-        return api_response(
-            message="Activity logs retrieved successfully",
-            status_code=status.HTTP_200_OK,
-            data=serializer.data,
-            pagination=pagination,
-        )
+        return Response({
+            "success": True,
+            "message": "Activity logs retrieved successfully",
+            "data": serializer.data,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
 
 
 class ActivityStatsView(APIView):

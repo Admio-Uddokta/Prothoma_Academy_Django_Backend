@@ -139,18 +139,18 @@ class AdminNotificationListView(APIView):
 
         items, pagination = _paginate(request, qs, default_limit=15)
 
-        return api_response(
-            message="Notifications retrieved successfully",
-            status_code=status.HTTP_200_OK,
-            counts={
+        return Response({
+            "success": True,
+            "message": "Notifications retrieved successfully",
+            "counts": {
                 "all": all_count,
                 "announcement": my_announcement_count,
                 "my_announcement": my_announcement_count,
                 "unread": unread_count,
             },
-            data=NotificationSerializer(items, many=True).data,
-            pagination=pagination,
-        )
+            "data": NotificationSerializer(items, many=True).data,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
 
 
 class AdminNotificationReadView(APIView):
@@ -219,11 +219,12 @@ class AnnouncementListCreateView(APIView):
             qs = qs.filter(search_q)
 
         items, pagination = _paginate(request, qs, default_limit=15)
-        return api_response(
-            message="Announcements retrieved successfully",
-            data=AnnouncementSerializer(items, many=True).data,
-            pagination=pagination,
-        )
+        return Response({
+            "success": True,
+            "message": "Announcements retrieved successfully",
+            "data": AnnouncementSerializer(items, many=True).data,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
 
     def post(self, request):
         # Optional check: Only teachers, managers, admins can broadcast

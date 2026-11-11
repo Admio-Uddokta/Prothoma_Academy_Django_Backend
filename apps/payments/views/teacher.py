@@ -5,6 +5,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access_management.common import _paginate
@@ -115,12 +116,12 @@ class AdminPaymentApprovalListView(APIView):
             queryset = queryset.filter(search_q)
 
         items, pagination = _paginate(request, queryset, default_limit=15)
-        return api_response(
-            message="Payment list retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-            data=AdminPaymentSubmissionSerializer(items, many=True, context={"request": request}).data,
-            pagination=pagination,
-        )
+        return Response({
+            "success": True,
+            "message": "Payment list retrieved successfully.",
+            "data": AdminPaymentSubmissionSerializer(items, many=True, context={"request": request}).data,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
 
 
 class AdminPaymentStatsView(APIView):
@@ -399,12 +400,12 @@ class AdminManualEnrollmentListView(APIView):
             queryset = queryset.filter(search_q)
 
         items, pagination = _paginate(request, queryset, default_limit=15)
-        return api_response(
-            message="Course enrollments retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-            data=AdminManualEnrollmentSerializer(items, many=True, context={"request": request}).data,
-            pagination=pagination,
-        )
+        return Response({
+            "success": True,
+            "message": "Course enrollments retrieved successfully.",
+            "data": AdminManualEnrollmentSerializer(items, many=True, context={"request": request}).data,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
 
     def post(self, request):
         if not has_custom_permission(request.user, "enrollment.edit"):
@@ -608,11 +609,6 @@ class AdminStudentSearchListView(APIView):
             or request.query_params.get("q")
             or ""
         ).strip()
-        try:
-            limit = min(int(request.query_params.get("limit", 5)), 20)
-        except (ValueError, TypeError):
-            limit = 5
-
         queryset = (
             User.objects.filter(role=UserRole.STUDENT, is_active=True)
             .select_related("student_profile")
@@ -629,15 +625,15 @@ class AdminStudentSearchListView(APIView):
                 | id_filter
             )
 
-        items = list(queryset[:limit])
+        items, pagination = _paginate(request, queryset, default_limit=5)
         serializer = AdminStudentSearchSerializer(items, many=True, context={"request": request})
 
-        return api_response(
-            message="Student search results retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-            data=serializer.data,
-            count=len(items),
-        )
+        return Response({
+            "success": True,
+            "message": "Student search results retrieved successfully.",
+            "data": serializer.data,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
 
 
 

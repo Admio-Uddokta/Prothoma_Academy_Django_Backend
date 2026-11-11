@@ -5,6 +5,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access_management.common import _paginate
@@ -121,12 +122,12 @@ class AdminApprovalListView(APIView):
         items, pagination = _paginate(request, queryset, default_limit=15)
         serializer = ApprovalRequestListSerializer(items, many=True, context={"request": request})
 
-        return api_response(
-            message="Approval requests retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-            data=serializer.data,
-            pagination=pagination,
-        )
+        return Response({
+            "success": True,
+            "message": "Approval requests retrieved successfully.",
+            "data": serializer.data,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
 
 
 class AdminApprovalStatsView(APIView):
@@ -343,12 +344,12 @@ class AdminDeviceSessionListView(APIView):
             queryset = queryset.filter(user_id=int(user_id))
 
         items, pagination = _paginate(request, queryset, default_limit=15)
-        return api_response(
-            message="Device sessions retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-            data=AdminDeviceSessionListSerializer(items, many=True, context={"request": request}).data,
-            pagination=pagination,
-        )
+        return Response({
+            "success": True,
+            "message": "Device sessions retrieved successfully.",
+            "data": AdminDeviceSessionListSerializer(items, many=True, context={"request": request}).data,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
 
 
 class AdminDeviceSessionDetailView(APIView):
@@ -412,9 +413,9 @@ class AdminOTPListView(APIView):
             queryset = queryset.filter(channel=channel)
 
         items, pagination = _paginate(request, queryset, default_limit=15)
-        return api_response(
-            message="OTP list retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-            data=AdminOTPLogSerializer(items, many=True, context={"request": request}).data,
-            pagination=pagination,
-        )
+        return Response({
+            "success": True,
+            "message": "OTP list retrieved successfully.",
+            "data": AdminOTPLogSerializer(items, many=True, context={"request": request}).data,
+            "pagination": pagination,
+        }, status=status.HTTP_200_OK)
