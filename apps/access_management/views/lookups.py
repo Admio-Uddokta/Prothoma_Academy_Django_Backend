@@ -27,7 +27,11 @@ class AdminInstitutionListView(APIView):
         search = request.query_params.get("search")
         ordering = request.query_params.get("ordering")
         results = get_aggregated_institutions(search=search, role=role, ordering=ordering)
-        return format_lookup_response(request, results, entity_name="Institution")
+        return api_response(
+            message="Institution list retrieved successfully",
+            status_code=status.HTTP_200_OK,
+            data=results,
+        )
 
 
 class AdminLevelListView(APIView):
