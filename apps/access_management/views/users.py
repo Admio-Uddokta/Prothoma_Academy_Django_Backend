@@ -138,8 +138,8 @@ class AdminUserManagementListView(APIView):
                 search_q |= Q(id=int(search))
             queryset = queryset.filter(search_q)
 
-        items, pagination = _paginate(request, queryset, default_limit=15)
-        data = UserSummarySerializer(items, many=True, context={"request": request}).data
+        users = list(queryset)
+        data = UserSummarySerializer(users, many=True, context={"request": request}).data
 
         extra_kwargs = {}
         if request.query_params.get("include_stats") == "true":
@@ -151,7 +151,6 @@ class AdminUserManagementListView(APIView):
             message="User list retrieved successfully",
             status_code=status.HTTP_200_OK,
             data=data,
-            pagination=pagination,
             **extra_kwargs,
         )
 
