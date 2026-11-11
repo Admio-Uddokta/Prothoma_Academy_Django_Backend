@@ -180,7 +180,7 @@ class TeacherDirectoryView(APIView):
             return api_response("Teacher profile retrieved successfully", data=data)
 
         serializer = TeacherDirectoryListSerializer(profiles, many=True, context={"request": request})
-        return api_response("Teacher profiles retrieved successfully", data=serializer.data, count=len(serializer.data))
+        return api_response("Teacher profiles retrieved successfully", data=serializer.data)
 
 
 class SettingsProfileView(APIView):
