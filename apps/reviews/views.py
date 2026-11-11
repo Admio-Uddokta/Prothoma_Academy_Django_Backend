@@ -3,6 +3,7 @@ from rest_framework.parsers import FormParser, MultiPartParser, JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from django.shortcuts import get_object_or_404
 
 from apps.access_management.permissions import HasCustomPermission
 from apps.authentication.models import UserRole
@@ -14,7 +15,11 @@ class ReviewView(APIView):
     parser_classes = (JSONParser, MultiPartParser, FormParser)
 
     def get_permissions(self):
-        permission = "review.view" if self.request.method == "GET" else "review.edit"
+        permission_by_method = {
+            "GET": "review.view",
+            "DELETE": "review.delete",
+        }
+        permission = permission_by_method.get(self.request.method, "review.edit")
         return [IsAuthenticated(), HasCustomPermission(permission)]
 
     def get(self, request):
@@ -57,4 +62,32 @@ class ReviewView(APIView):
         return Response(
             {"message": "Invalid data", "data": serializer.errors},
             status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    def patch(self, request, pk):
+        review = get_object_or_404(Review, pk=pk)
+        serializer = ReviewListSerializer(
+            review,
+            data=request.data,
+            partial=True,
+            context={"request": request},
+        )
+        if not serializer.is_valid():
+            return Response(
+                {"message": "Invalid data", "data": serializer.errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer.save()
+        return Response({
+            "message": "Review updated successfully",
+            "data": serializer.data,
+        }, status=status.HTTP_200_OK)
+
+    def delete(self, request, pk):
+        review = get_object_or_404(Review, pk=pk)
+        review.delete()
+        return Response(
+            {"message": "Review deleted successfully"},
+            status=status.HTTP_200_OK,
         )
