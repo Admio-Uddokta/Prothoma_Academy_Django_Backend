@@ -22,21 +22,46 @@ class ReviewView(APIView):
         permission = permission_by_method.get(self.request.method, "review.edit")
         return [IsAuthenticated(), HasCustomPermission(permission)]
 
-    def get(self, request):
-        reviews = Review.objects.all().order_by("-created_at")
+    def get(self, request, pk=None):
+        if pk is not None:
+            review = get_object_or_404(Review, pk=pk)
+            serializer = ReviewListSerializer(review, context={"request": request})
+            return Response({
+                "message": "Review retrieved successfully",
+                "data": serializer.data,
+            }, status=status.HTTP_200_OK)
+
+        reviews = Review.objects.all()
+
         role = request.query_params.get("role")
         if role:
+            role = role.strip().lower()
+            valid_roles = {value for value, _ in Review.CHOICES}
+            if role not in valid_roles:
+                return Response(
+                    {
+                        "message": "Invalid role. Choose student or teacher.",
+                        "data": None,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             reviews = reviews.filter(role=role)
 
-        publish_status = (
-            request.query_params.get("is_published")
-        )
+        publish_status = request.query_params.get("is_published")
         if publish_status is not None:
             publish_status = publish_status.strip().lower()
-            if publish_status == "true":
-                reviews = reviews.filter(is_published=True)
-            elif publish_status == "false":
-                reviews = reviews.filter(is_published=False)
+            if publish_status not in {"true", "false"}:
+                return Response(
+                    {
+                        "message": "Invalid is_published value. Use true or false.",
+                        "data": None,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            reviews = reviews.filter(is_published=(publish_status == "true"))
+
+        reviews = reviews.order_by("-created_at")
+        count = reviews.count()
 
         serializer = ReviewListSerializer(
             reviews,
@@ -46,7 +71,7 @@ class ReviewView(APIView):
         return Response({
             "message": "Reviews retrieved successfully",
             "data": serializer.data,
-            "count": reviews.count(),
+            "count": count,
         }, status=status.HTTP_200_OK)
 
     def post(self, request):
