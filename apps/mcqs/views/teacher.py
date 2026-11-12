@@ -443,6 +443,7 @@ class CourseCQQuestionView(APIView):
 def _teacher_cq_attempt_queryset(user):
     queryset = CQAttempt.objects.select_related(
         "user",
+        "user__student_profile",
         "cq",
         "cq__module__course",
     ).prefetch_related(
@@ -530,6 +531,32 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
             queryset = queryset.filter(
                 cq__module__course__subcategory_id=parsed_ids["subcategory_id"]
             )
+
+        search = (
+            self.request.query_params.get("search")
+            or self.request.query_params.get("q")
+            or ""
+        ).strip()
+        if search:
+            search_filter = (
+                Q(user__student_profile__full_name__icontains=search)
+                | Q(user__teacher_profile__full_name__icontains=search)
+                | Q(user__email__icontains=search)
+                | Q(user__phone_number__icontains=search)
+                | Q(cq__title__icontains=search)
+                | Q(cq__module__title__icontains=search)
+                | Q(cq__module__course__name__icontains=search)
+            )
+            if search.isdigit():
+                search_id = int(search)
+                search_filter |= (
+                    Q(id=search_id)
+                    | Q(user_id=search_id)
+                    | Q(cq_id=search_id)
+                    | Q(cq__module_id=search_id)
+                    | Q(cq__module__course_id=search_id)
+                )
+            queryset = queryset.filter(search_filter)
 
         return queryset.distinct()
 
@@ -628,23 +655,33 @@ class GradeCQAttemptView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        attempt_feedback = request.data.get("feedback", attempt.feedback)
+        if not isinstance(attempt_feedback, str):
+            return Response(
+                {"message": "Attempt feedback must be text.", "data": None},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         answer_updates = request.data.get("answers")
         if answer_updates is None:
             answer_id = request.data.get("answer_id")
             if answer_id is None:
-                return Response(
-                    {"message": "Provide answer_id or an answers list.", "data": None},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            answer_updates = [{
-                "answer_id": answer_id,
-                "marks_obtained": request.data.get("marks_obtained"),
-                **({"feedback": request.data.get("feedback")} if "feedback" in request.data else {}),
-            }]
+                if "feedback" not in request.data:
+                    return Response(
+                        {"message": "Provide feedback, answer_id, or an answers list.", "data": None},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                answer_updates = []
+            else:
+                answer_updates = [{
+                    "answer_id": answer_id,
+                    "marks_obtained": request.data.get("marks_obtained"),
+                    **({"feedback": request.data.get("answer_feedback")} if "answer_feedback" in request.data else {}),
+                }]
 
-        if not isinstance(answer_updates, list) or not answer_updates:
+        if not isinstance(answer_updates, list) or (not answer_updates and "feedback" not in request.data):
             return Response(
-                {"message": "answers must be a non-empty list.", "data": None},
+                {"message": "answers must be a list with at least one item unless updating attempt feedback only.", "data": None},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -723,7 +760,8 @@ class GradeCQAttemptView(APIView):
                 if answers and all(answer.is_graded for answer in answers)
                 else CQAttempt.StatusChoices.PENDING
             )
-            attempt.save(update_fields=["total_marks", "status"])
+            attempt.feedback = attempt_feedback
+            attempt.save(update_fields=["total_marks", "feedback", "status"])
 
         attempt.refresh_from_db()
         return Response({

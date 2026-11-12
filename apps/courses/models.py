@@ -105,6 +105,17 @@ class Course(models.Model):
                 counter += 1
             self.slug = slug
         super().save(*args, **kwargs)
+        # Keep bundle regular prices aligned when an included course is repriced.
+        bundles = Bundle.objects.filter(bundle_courses__course=self).distinct()
+        for bundle in bundles:
+            bundle.recalculate_regular_price()
+
+    def delete(self, *args, **kwargs):
+        bundle_ids = list(self.bundle_courses.values_list("bundle_id", flat=True).distinct())
+        result = super().delete(*args, **kwargs)
+        for bundle in Bundle.objects.filter(pk__in=bundle_ids):
+            bundle.recalculate_regular_price()
+        return result
 
     @property
     def is_free(self):
@@ -129,8 +140,11 @@ class Bundle(models.Model):
     slug = models.SlugField(unique=True, blank=True, allow_unicode=True)
     description = models.TextField(blank=True, default="")
     cover_image = models.ImageField(upload_to="bundle_covers/", blank=True, null=True)
-    price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    original_price = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    cover_image_url = models.URLField(max_length=1000, blank=True, default="")
+    regular_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discounted_price = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    category = models.ForeignKey("Category", on_delete=models.SET_NULL, blank=True, null=True, related_name="bundles")
+    subcategory = models.ForeignKey("Subcategory", on_delete=models.SET_NULL, blank=True, null=True, related_name="bundles")
     is_published = models.BooleanField(default=False)
     courses = models.ManyToManyField(Course, through="BundleCourse", related_name="bundles")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -158,6 +172,15 @@ class Bundle(models.Model):
     def total_courses_count(self):
         return self.courses.count()
 
+    def recalculate_regular_price(self):
+        total = sum(
+            (course.effective_price or 0 for course in self.courses.only("id", "regular_price", "discounted_price")),
+            start=0,
+        )
+        Bundle.objects.filter(pk=self.pk).update(regular_price=total)
+        self.regular_price = total
+        return total
+
 
 class BundleCourse(models.Model):
     bundle = models.ForeignKey(Bundle, on_delete=models.CASCADE, related_name="bundle_courses")
@@ -171,4 +194,23 @@ class BundleCourse(models.Model):
 
     def __str__(self):
         return f"{self.bundle.name} -> {self.course.name}"
+
+    def save(self, *args, **kwargs):
+        old_bundle_id = None
+        if self.pk:
+            old_bundle_id = BundleCourse.objects.filter(pk=self.pk).values_list("bundle_id", flat=True).first()
+        super().save(*args, **kwargs)
+        affected_ids = {self.bundle_id}
+        if old_bundle_id:
+            affected_ids.add(old_bundle_id)
+        for bundle in Bundle.objects.filter(pk__in=affected_ids):
+            bundle.recalculate_regular_price()
+
+    def delete(self, *args, **kwargs):
+        bundle_id = self.bundle_id
+        result = super().delete(*args, **kwargs)
+        bundle = Bundle.objects.filter(pk=bundle_id).first()
+        if bundle:
+            bundle.recalculate_regular_price()
+        return result
 

@@ -7,6 +7,7 @@ from apps.courses.views import (
 )
 
 from apps.courses.views.teacher import CourseDetailView, CourseListView
+from apps.courses.views.bundles import BundleDetailView, BundleListCreateView
 
 urlpatterns = [
     # Categories (List with search & metrics / Create)
@@ -19,4 +20,8 @@ urlpatterns = [
     # Courses (List with search & filters / Create)
     path("list/", CourseListView.as_view(), name="teacher_course_list"),
     path("<int:course_id>/", CourseDetailView.as_view(), name="teacher_course_detail"),
+
+    # Bundle management
+    path("bundles/", BundleListCreateView.as_view(), name="teacher_bundle_list_create"),
+    path("bundles/<int:pk>/", BundleDetailView.as_view(), name="teacher_bundle_detail"),
 ]

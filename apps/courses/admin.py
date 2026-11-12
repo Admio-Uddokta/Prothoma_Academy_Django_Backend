@@ -129,7 +129,7 @@ class BundleCourseInline(TabularInline):
 
 @admin.register(Bundle)
 class BundleAdmin(ModelAdmin):
-    list_display = ("id", "name", "price", "is_published")
+    list_display = ("id", "name", "regular_price", "discounted_price", "is_published")
     list_filter = ("is_published",)
     search_fields = ("name", "description")
     inlines = [BundleCourseInline]

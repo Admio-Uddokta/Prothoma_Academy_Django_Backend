@@ -1,5 +1,6 @@
 
 from django.utils.text import slugify
+from django.db import transaction
 from apps.teacher_dashboard.models import TeacherProfile
 from apps.lessons.models import Lesson, Module, ModuleVideoLecture
 from apps.lessons.serializers import LessonResourceSerializer, ModuleVideoLectureSerializer
@@ -7,7 +8,7 @@ from apps.mcqs.models import CourseCQ, CourseMCQ
 from apps.mcqs.serializers import CourseCQSerializer, CourseMCQListSerializer
 from rest_framework import serializers
 from django.db.models import Q
-from apps.courses.models import Category, Subcategory, Course, Bundle, CourseHighlight
+from apps.courses.models import Category, Subcategory, Course, Bundle, BundleCourse, CourseHighlight
 
 class CategorySimpleSerializer(serializers.ModelSerializer):
     class Meta:
@@ -168,6 +169,7 @@ class CourseListSerializer(serializers.ModelSerializer):
     subcategory = SubcategorySimpleSerializer(read_only=True)
     cover_image_url = serializers.SerializerMethodField(read_only=True)
     is_free = serializers.BooleanField(read_only=True)
+    effective_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     modules_count = serializers.SerializerMethodField(read_only=True)
     mcq_count = serializers.SerializerMethodField()
     cq_count = serializers.SerializerMethodField()
@@ -185,6 +187,7 @@ class CourseListSerializer(serializers.ModelSerializer):
             "price",
             "regular_price",
             "discounted_price",
+            "effective_price",
             "is_free",
             "enrollment_count",
             "is_published",
@@ -264,6 +267,8 @@ class StudentBundleSerializer(serializers.ModelSerializer):
     total_mcq_count = serializers.IntegerField(read_only=True)
     category = serializers.SerializerMethodField(read_only=True)
     subcategory = serializers.SerializerMethodField(read_only=True)
+    price = serializers.DecimalField(source="discounted_price", max_digits=10, decimal_places=2, read_only=True)
+    original_price = serializers.DecimalField(source="regular_price", max_digits=10, decimal_places=2, read_only=True)
 
     class Meta:
         model = Bundle
@@ -275,6 +280,8 @@ class StudentBundleSerializer(serializers.ModelSerializer):
             "cover_image_url",
             "price",
             "original_price",
+            "regular_price",
+            "discounted_price",
             "is_published",
             "courses",
             "total_courses_count",
@@ -289,6 +296,8 @@ class StudentBundleSerializer(serializers.ModelSerializer):
         )
 
     def get_category(self, obj):
+        if obj.category_id:
+            return {"id": obj.category_id, "name": obj.category.name, "slug": obj.category.slug}
         first_course = obj.courses.first()
         if not first_course:
             return None
@@ -303,6 +312,8 @@ class StudentBundleSerializer(serializers.ModelSerializer):
         }
 
     def get_subcategory(self, obj):
+        if obj.subcategory_id:
+            return {"id": obj.subcategory_id, "name": obj.subcategory.name, "slug": obj.subcategory.slug}
         first_course = obj.courses.first()
         if not first_course:
             return None
@@ -317,12 +328,179 @@ class StudentBundleSerializer(serializers.ModelSerializer):
 
     def get_cover_image_url(self, obj):
         if not obj.cover_image:
-            return None
+            return obj.cover_image_url or None
         request = self.context.get("request")
         url = obj.cover_image.url
         if request is not None:
             return request.build_absolute_uri(url)
         return url
+
+
+class BundleCourseAdminSerializer(serializers.ModelSerializer):
+    category = serializers.SerializerMethodField()
+    subcategory = serializers.SerializerMethodField()
+    cover_image_url = serializers.SerializerMethodField()
+    effective_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = Course
+        fields = (
+            "id", "name", "slug", "description", "cover_image_url", "price",
+            "regular_price", "discounted_price", "effective_price", "is_published",
+            "category", "subcategory",
+        )
+
+    def get_category(self, obj):
+        category = obj.subcategory.category
+        return {"id": category.id, "name": category.name, "slug": category.slug}
+
+    def get_subcategory(self, obj):
+        subcategory = obj.subcategory
+        return {"id": subcategory.id, "name": subcategory.name, "slug": subcategory.slug}
+
+    def get_cover_image_url(self, obj):
+        if not obj.cover_image:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(obj.cover_image.url) if request else obj.cover_image.url
+
+
+class BundleAdminSerializer(serializers.ModelSerializer):
+    courses = BundleCourseAdminSerializer(many=True, read_only=True)
+    course_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), write_only=True, required=False)
+    regular_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    discounted_price = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True, min_value=0)
+    category_id = serializers.PrimaryKeyRelatedField(source="category", queryset=Category.objects.all(), write_only=True, required=False, allow_null=True)
+    subcategory_id = serializers.PrimaryKeyRelatedField(source="subcategory", queryset=Subcategory.objects.select_related("category"), write_only=True, required=False, allow_null=True)
+    category = serializers.SerializerMethodField(read_only=True)
+    subcategory = serializers.SerializerMethodField(read_only=True)
+    cover_image_url = serializers.URLField(required=False, allow_blank=True, max_length=1000)
+
+    class Meta:
+        model = Bundle
+        fields = (
+            "id", "name", "slug", "description", "cover_image", "cover_image_url",
+            "category", "category_id", "subcategory", "subcategory_id", "regular_price",
+            "discounted_price", "is_published", "courses", "course_ids", "created_at", "updated_at",
+        )
+        read_only_fields = ("id", "slug", "created_at", "updated_at")
+
+    def get_category(self, obj):
+        category = obj.category if obj.category_id else (obj.courses.select_related("subcategory__category").first().subcategory.category if obj.courses.exists() else None)
+        if not category:
+            return None
+        return {"id": category.id, "name": category.name, "slug": category.slug}
+
+    def get_subcategory(self, obj):
+        subcategory = obj.subcategory if obj.subcategory_id else (obj.courses.select_related("subcategory").first().subcategory if obj.courses.exists() else None)
+        if not subcategory:
+            return None
+        return {"id": subcategory.id, "name": subcategory.name, "slug": subcategory.slug}
+
+    def validate(self, attrs):
+        if "cover_image" in attrs and "cover_image_url" not in attrs:
+            attrs["cover_image_url"] = ""
+        elif attrs.get("cover_image_url"):
+            attrs["cover_image"] = None
+
+        category = attrs.get("category", getattr(self.instance, "category", None))
+        subcategory = attrs.get("subcategory", getattr(self.instance, "subcategory", None))
+        if subcategory and not category:
+            raise serializers.ValidationError({"subcategory_id": "A category is required when a subcategory is selected."})
+        if subcategory and category and subcategory.category_id != category.id:
+            raise serializers.ValidationError({"subcategory_id": "Subcategory must belong to the selected category."})
+
+        course_ids = attrs.get("course_ids")
+        selected_courses = None
+        if course_ids is not None:
+            if len(course_ids) != len(set(course_ids)):
+                raise serializers.ValidationError({"course_ids": "Duplicate course IDs are not allowed."})
+            courses = Course.objects.filter(id__in=course_ids).select_related("subcategory__category")
+            found_ids = set(courses.values_list("id", flat=True))
+            missing_ids = sorted(set(course_ids) - found_ids)
+            if missing_ids:
+                raise serializers.ValidationError({"course_ids": f"Unknown course IDs: {missing_ids}."})
+            for course in courses:
+                if category and course.subcategory.category_id != category.id:
+                    raise serializers.ValidationError({"course_ids": f"Course {course.id} is outside the selected category."})
+                if subcategory and course.subcategory_id != subcategory.id:
+                    raise serializers.ValidationError({"course_ids": f"Course {course.id} is outside the selected subcategory."})
+            selected_courses = list(courses)
+            draft_course_ids = [course.id for course in selected_courses if not course.is_published]
+            if draft_course_ids:
+                raise serializers.ValidationError({
+                    "course_ids": f"Draft courses cannot be added to a bundle: {draft_course_ids}."
+                })
+            user = self.context.get("request").user if self.context.get("request") else None
+            profile = getattr(user, "teacher_profile", None) if user else None
+            if user and not (user.is_staff or user.is_superuser or getattr(user, "role", "") in ("admin", "super_admin")):
+                if not profile:
+                    raise serializers.ValidationError({"course_ids": "Teacher profile not found."})
+                owned_ids = set(Course.objects.filter(id__in=course_ids).filter(
+                    Q(teacher=profile) | Q(teachers=profile)
+                ).values_list("id", flat=True).distinct())
+                if owned_ids != set(course_ids):
+                    raise serializers.ValidationError({"course_ids": "You can only bundle courses assigned to you."})
+        elif self.instance:
+            selected_courses = list(self.instance.courses.select_related("subcategory__category"))
+            if category and any(c.subcategory.category_id != category.id for c in selected_courses):
+                raise serializers.ValidationError({"category_id": "The selected category must match all included courses."})
+            if subcategory and any(c.subcategory_id != subcategory.id for c in selected_courses):
+                raise serializers.ValidationError({"subcategory_id": "The selected subcategory must match all included courses."})
+        is_published = attrs.get("is_published", getattr(self.instance, "is_published", False))
+        if is_published and selected_courses is not None:
+            draft_course_ids = [course.id for course in selected_courses if not course.is_published]
+            if draft_course_ids:
+                raise serializers.ValidationError({
+                    "is_published": f"A bundle cannot be published while it contains draft courses: {draft_course_ids}."
+                })
+        discount = attrs.get("discounted_price", getattr(self.instance, "discounted_price", None))
+        if selected_courses is not None:
+            calculated_regular_price = sum((course.effective_price or 0 for course in selected_courses), start=0)
+        else:
+            calculated_regular_price = getattr(self.instance, "regular_price", 0)
+        if discount is not None and discount > calculated_regular_price:
+            raise serializers.ValidationError({"discounted_price": "Discounted price cannot exceed the bundle regular price."})
+        return attrs
+
+    def _save_bundle(self, instance, validated_data, creating=False):
+        course_ids = validated_data.pop("course_ids", None)
+        with transaction.atomic():
+            bundle = instance or Bundle()
+            for field, value in validated_data.items():
+                setattr(bundle, field, value)
+            if creating:
+                selected_courses = Course.objects.filter(id__in=course_ids or []).only(
+                    "id", "regular_price", "discounted_price"
+                )
+                bundle.regular_price = sum(
+                    (course.effective_price or 0 for course in selected_courses),
+                    start=0,
+                )
+                if bundle.discounted_price is None:
+                    # Without a bundle discount, charge the total effective price of its courses.
+                    bundle.discounted_price = bundle.regular_price
+            bundle.save()
+            if course_ids is not None:
+                bundle.bundle_courses.all().delete()
+                BundleCourse.objects.bulk_create([
+                    BundleCourse(bundle=bundle, course_id=course_id, order=index)
+                    for index, course_id in enumerate(course_ids)
+                ])
+            bundle.regular_price = sum(
+                (course.effective_price or 0 for course in bundle.courses.only("id", "regular_price", "discounted_price")),
+                start=0,
+            )
+            if bundle.discounted_price is not None and bundle.discounted_price > bundle.regular_price:
+                raise serializers.ValidationError({"discounted_price": "Discounted price cannot exceed the bundle regular price."})
+            bundle.save(update_fields=["regular_price", "discounted_price", "updated_at"])
+            return bundle
+
+    def create(self, validated_data):
+        return self._save_bundle(None, validated_data, creating=True)
+
+    def update(self, instance, validated_data):
+        return self._save_bundle(instance, validated_data)
 
 
 class CourseBundleSerializer(serializers.ModelSerializer):

@@ -12,6 +12,7 @@ from .teacher import (
     SubcategoryDetailUpdateDeleteView,
     SubcategoryListCreateView,
 )
+from .bundles import BundleDetailView, BundleListCreateView
 
 __all__ = [
     # Teacher
@@ -19,6 +20,8 @@ __all__ = [
     "CategoryDetailUpdateDeleteView",
     "SubcategoryListCreateView",
     "SubcategoryDetailUpdateDeleteView",
+    "BundleListCreateView",
+    "BundleDetailView",
     # Student
     "StudentCategorySubCategoryListView",
     "StudentCourseListView",

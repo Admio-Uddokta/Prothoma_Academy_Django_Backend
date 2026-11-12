@@ -264,6 +264,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
         # ── 2. Try BUNDLE ─────────────────────────────────────────────────────
         bundle = (
             Bundle.objects.filter(slug=course_slug, is_published=True)
+            .select_related("category", "subcategory")
             .prefetch_related(
                 Prefetch(
                     "courses",
@@ -286,7 +287,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
 
         # Cover image URL
         cover_image_url = (
-            request.build_absolute_uri(bundle.cover_image.url) if bundle.cover_image else None
+            request.build_absolute_uri(bundle.cover_image.url) if bundle.cover_image else (bundle.cover_image_url or None)
         )
 
         # Courses data (cards)
@@ -340,8 +341,12 @@ class UnauthorizedStudentCourseDetailView(APIView):
                         "slug": bundle.slug,
                         "description": bundle.description,
                         "cover_image_url": cover_image_url,
-                        "price": bundle.price,
-                        "original_price": bundle.original_price,
+                        "price": bundle.discounted_price,
+                        "original_price": bundle.regular_price,
+                        "regular_price": bundle.regular_price,
+                        "discounted_price": bundle.discounted_price,
+                        "category": {"id": bundle.category_id, "name": bundle.category.name} if bundle.category_id else None,
+                        "subcategory": {"id": bundle.subcategory_id, "name": bundle.subcategory.name} if bundle.subcategory_id else None,
                         "total_courses_count": len(bundle_courses),
                     },
                     "has_access": False,  # bundle-level access check can be added later

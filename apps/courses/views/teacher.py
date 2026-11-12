@@ -16,6 +16,7 @@ from apps.courses.serializers import (
 )
 from apps.courses.serializers import CourseDetailSerializer, CourseListSerializer, CourseWriteSerializer
 from apps.courses.models import Course
+from apps.authentication.models import UserRole
 
 # ==============================================================================
 # Category & Subcategory Management Views (Admin / Teacher Dashboard)
@@ -329,7 +330,7 @@ class CourseListView(APIView):
     def get(self, request):
         user = request.user
         profile = getattr(user, "teacher_profile", None)
-        if user.is_staff:
+        if user.is_staff or user.is_superuser or getattr(user, "role", "") in (UserRole.SUPER_ADMIN, UserRole.ADMIN):
             courses = Course.objects.select_related("subcategory__category")
         elif profile:
             courses = Course.objects.filter(Q(teacher=profile) | Q(teachers=profile)).select_related("subcategory__category").distinct()
@@ -410,7 +411,7 @@ class CourseDetailView(APIView):
             "modules__lessons__mcqs__questions",
             "modules__video_lectures", "modules__course_mcqs__questions", "modules__cqs__questions",
         )
-        if user.is_staff:
+        if user.is_staff or user.is_superuser or getattr(user, "role", "") in (UserRole.SUPER_ADMIN, UserRole.ADMIN):
             return get_object_or_404(courses, pk=course_id)
         profile = getattr(user, "teacher_profile", None)
         if not profile:

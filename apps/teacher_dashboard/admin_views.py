@@ -13,7 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from apps.authentication.models import OTP, User
 from apps.student_dashboard.models import StudentDeviceSession, StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile
-from apps.courses.models import Category, Course, Subcategory, Bundle
+from apps.courses.models import Category, Course, Subcategory
 from apps.lessons.models import Lesson, Module
 from apps.payments.models import (
     CourseEnrollment,
@@ -23,7 +23,6 @@ from apps.payments.models import (
 )
 from apps.mcqs.models import CourseCQ, CourseMCQ
 from .admin_serializers import (
-    AdminBundleSerializer,
     AdminDeviceSessionSerializer,
     AdminEnrollmentSerializer,
     AdminOTPSerializer,
@@ -748,94 +747,5 @@ class AdminTeacherCategoryUpdateView(APIView):
         )
 
 
-def _is_teacher_or_staff(user):
-    if not user or not user.is_authenticated:
-        return False
-    return user.is_staff or getattr(user, "role", "") in ("teacher", "admin") or hasattr(user, "teacher_profile")
-
-
-class AdminBundleListCreateView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        if not _is_teacher_or_staff(request.user):
-            return _forbidden_response()
-
-        bundles = Bundle.objects.all().prefetch_related("courses")
-        serializer = AdminBundleSerializer(bundles, many=True, context={"request": request})
-        return Response(
-            {
-                "message": "Bundles retrieved successfully",
-                "data": serializer.data,
-            },
-            status=status.HTTP_200_OK,
-        )
-
-    def post(self, request):
-        if not _is_teacher_or_staff(request.user):
-            return _forbidden_response()
-
-        serializer = AdminBundleSerializer(data=request.data, context={"request": request})
-        if serializer.is_valid():
-            serializer.save()
-            return Response(
-                {
-                    "message": "Bundle created successfully",
-                    "data": serializer.data,
-                },
-                status=status.HTTP_201_CREATED,
-            )
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-
-class AdminBundleDetailView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request, pk):
-        if not _is_teacher_or_staff(request.user):
-            return _forbidden_response()
-
-        bundle = get_object_or_404(Bundle.objects.prefetch_related("courses"), pk=pk)
-        serializer = AdminBundleSerializer(bundle, context={"request": request})
-        return Response(
-            {
-                "message": "Bundle details retrieved successfully",
-                "data": serializer.data,
-            },
-            status=status.HTTP_200_OK,
-        )
-
-    def patch(self, request, pk):
-        if not _is_teacher_or_staff(request.user):
-            return _forbidden_response()
-
-        bundle = get_object_or_404(Bundle, pk=pk)
-        serializer = AdminBundleSerializer(bundle, data=request.data, partial=True, context={"request": request})
-        if serializer.is_valid():
-            serializer.save()
-            return Response(
-                {
-                    "message": "Bundle updated successfully",
-                    "data": serializer.data,
-                },
-                status=status.HTTP_200_OK,
-            )
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-    def put(self, request, pk):
-        return self.patch(request, pk)
-
-    def delete(self, request, pk):
-        if not _is_teacher_or_staff(request.user):
-            return _forbidden_response()
-
-        bundle = get_object_or_404(Bundle, pk=pk)
-        bundle.delete()
-        return Response(
-            {
-                "message": "Bundle deleted successfully",
-            },
-            status=status.HTTP_200_OK,
-        )
 
 
