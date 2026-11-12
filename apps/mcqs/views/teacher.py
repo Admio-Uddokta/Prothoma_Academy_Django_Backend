@@ -645,15 +645,7 @@ class GradeCQAttemptView(APIView):
 
     def patch(self, request, pk):
         attempt = get_object_or_404(_teacher_cq_attempt_queryset(request.user), pk=pk)
-
-        if attempt.is_retake:
-            return Response(
-                {
-                    "message": "Retake submissions cannot be graded. The first exam score is retained.",
-                    "data": None,
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        is_retake = attempt.is_retake
 
         attempt_feedback = request.data.get("feedback", attempt.feedback)
         if not isinstance(attempt_feedback, str):
@@ -673,11 +665,12 @@ class GradeCQAttemptView(APIView):
                     )
                 answer_updates = []
             else:
-                answer_updates = [{
-                    "answer_id": answer_id,
-                    "marks_obtained": request.data.get("marks_obtained"),
-                    **({"feedback": request.data.get("answer_feedback")} if "answer_feedback" in request.data else {}),
-                }]
+                answer_update = {"answer_id": answer_id}
+                if not is_retake:
+                    answer_update["marks_obtained"] = request.data.get("marks_obtained")
+                if "answer_feedback" in request.data:
+                    answer_update["feedback"] = request.data.get("answer_feedback")
+                answer_updates = [answer_update]
 
         if not isinstance(answer_updates, list) or (not answer_updates and "feedback" not in request.data):
             return Response(
@@ -715,25 +708,32 @@ class GradeCQAttemptView(APIView):
                 )
             seen_answer_ids.add(answer.id)
 
-            raw_marks = item.get("marks_obtained")
-            try:
-                if isinstance(raw_marks, bool):
-                    raise ValueError
-                marks_obtained = int(raw_marks)
-            except (TypeError, ValueError):
+            marks_obtained = None
+            if not is_retake:
+                raw_marks = item.get("marks_obtained")
+                try:
+                    if isinstance(raw_marks, bool):
+                        raise ValueError
+                    marks_obtained = int(raw_marks)
+                except (TypeError, ValueError):
+                    return Response(
+                        {
+                            "message": f"A valid marks_obtained value is required for answer {answer.id}.",
+                            "data": None,
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if marks_obtained < 0 or marks_obtained > answer.question.marks:
+                    return Response(
+                        {
+                            "message": f"Marks for answer {answer.id} must be between 0 and {answer.question.marks}.",
+                            "data": None,
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            elif "feedback" not in item:
                 return Response(
-                    {
-                        "message": f"A valid marks_obtained value is required for answer {answer.id}.",
-                        "data": None,
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            if marks_obtained < 0 or marks_obtained > answer.question.marks:
-                return Response(
-                    {
-                        "message": f"Marks for answer {answer.id} must be between 0 and {answer.question.marks}.",
-                        "data": None,
-                    },
+                    {"message": f"Feedback is required for answer {answer.id} on a retake.", "data": None},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             feedback = item.get("feedback", answer.feedback)
@@ -746,26 +746,32 @@ class GradeCQAttemptView(APIView):
 
         with transaction.atomic():
             for answer, marks_obtained, feedback in validated_updates:
-                answer.marks_obtained = marks_obtained
                 answer.feedback = feedback
-                answer.is_graded = True
-                answer.save(update_fields=["marks_obtained", "feedback", "is_graded"])
+                if is_retake:
+                    answer.save(update_fields=["feedback"])
+                else:
+                    answer.marks_obtained = marks_obtained
+                    answer.is_graded = True
+                    answer.save(update_fields=["marks_obtained", "feedback", "is_graded"])
 
-            answers = list(attempt.answers.all())
-            attempt.total_marks = sum(
-                answer.marks_obtained for answer in answers if answer.is_graded
-            )
-            attempt.status = (
-                CQAttempt.StatusChoices.GRADED
-                if answers and all(answer.is_graded for answer in answers)
-                else CQAttempt.StatusChoices.PENDING
-            )
             attempt.feedback = attempt_feedback
-            attempt.save(update_fields=["total_marks", "feedback", "status"])
+            if is_retake:
+                attempt.save(update_fields=["feedback"])
+            else:
+                answers = list(attempt.answers.all())
+                attempt.total_marks = sum(
+                    answer.marks_obtained for answer in answers if answer.is_graded
+                )
+                attempt.status = (
+                    CQAttempt.StatusChoices.GRADED
+                    if answers and all(answer.is_graded for answer in answers)
+                    else CQAttempt.StatusChoices.PENDING
+                )
+                attempt.save(update_fields=["total_marks", "feedback", "status"])
 
         attempt.refresh_from_db()
         return Response({
-            "message": "Answer grading saved successfully",
+            "message": "Retake feedback saved successfully" if is_retake else "Answer grading saved successfully",
             "data": CQAttemptSerializer(attempt, context={"request": request}).data,
         })
 
