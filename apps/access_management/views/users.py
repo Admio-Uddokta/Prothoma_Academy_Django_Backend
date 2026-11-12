@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils.dateparse import parse_date
@@ -6,7 +7,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.authentication.models import User
+from apps.authentication.models import User, UserRole
+from apps.courses.models import Category
+from apps.teacher_dashboard.models import TeacherProfile
 from apps.access_management.permissions import (
     HasCustomPermission,
     has_custom_permission,
@@ -220,3 +223,61 @@ class AdminUserManagementDetailView(APIView):
             description=f"Deleted user '{user_info}'.",
         )
         return Response({"message": "User deleted successfully"}, status=status.HTTP_200_OK)
+
+
+class TeacherAssignedCategoriesView(APIView):
+    """Replace the categories assigned to a teacher."""
+    permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
+
+    def put(self, request, pk):
+        if not has_custom_permission(request.user, "user.edit"):
+            return Response(
+                {"message": "Permission denied. 'user.edit' required."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        teacher = get_object_or_404(User, pk=pk, role=UserRole.TEACHER)
+        category_ids = request.data.get("assigned_categories")
+        if not isinstance(category_ids, list):
+            return Response(
+                {"assigned_categories": "Provide a list of category IDs."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if any(isinstance(category_id, bool) or not str(category_id).isdigit() for category_id in category_ids):
+            return Response(
+                {"assigned_categories": "Every category ID must be a positive integer."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        category_ids = list(dict.fromkeys(int(category_id) for category_id in category_ids))
+        categories = Category.objects.filter(pk__in=category_ids).order_by("name")
+        if categories.count() != len(category_ids):
+            return Response(
+                {"assigned_categories": "One or more category IDs do not exist."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            profile, _ = TeacherProfile.objects.get_or_create(user=teacher)
+            profile.assigned_categories.set(categories)
+
+        assigned_categories = list(
+            profile.assigned_categories.order_by("name").values("id", "name")
+        )
+        log_admin_activity(
+            request=request,
+            action="teacher.categories_assigned",
+            resource="User Management",
+            description=f"Updated assigned categories for teacher '{teacher.email or teacher.pk}'.",
+            details={"teacher_id": teacher.pk, "category_ids": category_ids},
+        )
+        return Response(
+            {
+                "message": "Teacher categories updated successfully.",
+                "data": {
+                    "teacher_id": teacher.pk,
+                    "assigned_categories": assigned_categories,
+                },
+            },
+            status=status.HTTP_200_OK,
+        )

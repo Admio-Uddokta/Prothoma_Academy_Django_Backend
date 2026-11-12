@@ -17,6 +17,7 @@ from apps.access_management.views.users import (
     AdminUserStatsView,
     AdminUserManagementListView,
     AdminUserManagementDetailView,
+    TeacherAssignedCategoriesView,
 )
 from apps.access_management.views.lookups import (
     AdminInstitutionListView,
@@ -57,6 +58,8 @@ __all__ = [
     "AdminUserStatsView",
     "AdminUserManagementListView",
     "AdminUserManagementDetailView",
+    "TeacherAssignedCategoriesView",
+    "TeacherAssignedCategoriesView",
     # Lookups
     "AdminInstitutionListView",
     "AdminLevelListView",

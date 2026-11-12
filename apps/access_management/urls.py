@@ -11,6 +11,7 @@ from apps.access_management.views import (
     AdminUserStatsView,
     RoleDefaultPermissionsView,
     SystemPermissionListView,
+    TeacherAssignedCategoriesView,
     TeacherManagerDetailView,
     TeacherManagerListCreateView,
     TeacherManagerMatrixTemplateView,
@@ -34,6 +35,7 @@ urlpatterns = [
     path("users/group-list/", AdminGroupListView.as_view(), name="admin_group_list"),
     path("users/teachers-search/", AdminTeacherSearchListView.as_view(), name="admin_teachers_search"),
     path("users/<int:pk>/", AdminUserManagementDetailView.as_view(), name="admin_user_detail_update_delete"),
+    path("teachers/<int:pk>/assigned-categories/", TeacherAssignedCategoriesView.as_view(), name="teacher_assigned_categories"),
 
     # 3. Teacher Perspective: Manager Management
     path("teacher-managers/", TeacherManagerListCreateView.as_view(), name="teacher_managers_list_create"),

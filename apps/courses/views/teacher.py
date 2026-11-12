@@ -17,6 +17,7 @@ from apps.courses.serializers import (
 from apps.courses.serializers import CourseDetailSerializer, CourseListSerializer, CourseWriteSerializer
 from apps.courses.models import Course
 from apps.authentication.models import UserRole
+from apps.teacher_dashboard.models import TeacherAccess
 
 # ==============================================================================
 # Category & Subcategory Management Views (Admin / Teacher Dashboard)
@@ -24,7 +25,8 @@ from apps.authentication.models import UserRole
 
 class CategoryListCreateView(APIView):
     """
-    GET: List all categories with nested subcategories, counts, and search filter.
+    GET: List all categories with nested subcategories, counts, and search filter for super admins.
+         List only assigned categories with nested subcategories, counts, and search filter for teachers and managers.
          Provides metrics: total_categories, total_subcategories.
     POST: Create a new category (Figma: Add Categories modal).
           Permissions: Super Admin, or Admin with 'category.edit'. Teachers blocked (403).
@@ -34,10 +36,29 @@ class CategoryListCreateView(APIView):
     def get(self, request):
         search_query = request.query_params.get("search", "").strip()
 
-        categories = Category.objects.prefetch_related(
+        categories = Category.objects.all()
+
+        # Teachers see their directly assigned categories. Managers inherit the
+        # categories of the teacher whose access they were granted.
+        if request.user.role == UserRole.TEACHER:
+            categories = categories.filter(assigned_teachers__user=request.user)
+        elif request.user.role == UserRole.MANAGER:
+            assigned_teacher_ids = TeacherAccess.objects.filter(
+                grantee=request.user
+            ).values_list("teacher_id", flat=True)
+            categories = categories.filter(assigned_teachers__user_id__in=assigned_teacher_ids)
+
+        categories = categories.prefetch_related(
             "subcategories__courses",
             "subcategories"
-        ).all()
+        ).distinct()
+
+        # Metrics describe the full scope available to this user, independent
+        # of the current search or single-category filter.
+        total_categories = categories.count()
+        total_subcategories = Subcategory.objects.filter(
+            category__in=categories
+        ).distinct().count()
 
         cat_id = request.query_params.get("id") or request.query_params.get("category_id")
         if cat_id and str(cat_id).isdigit():
@@ -58,9 +79,6 @@ class CategoryListCreateView(APIView):
             many=True,
             context={"request": request}
         )
-
-        total_categories = Category.objects.count()
-        total_subcategories = Subcategory.objects.count()
 
         return Response(
             {

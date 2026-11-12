@@ -14,6 +14,7 @@ from rest_framework.permissions import BasePermission, SAFE_METHODS
 from apps.access_management.permissions import (
     is_super_admin,
     is_admin,
+    is_manager,
     has_custom_permission,
 )
 from apps.authentication.models import UserRole
@@ -51,6 +52,19 @@ class CategoryPermission(BasePermission):
             if request.method in SAFE_METHODS:
                 return True
             self.message = "Teachers are not permitted to add, edit, or delete categories."
+            return False
+
+        # Managers are read-only for categories and are scoped to categories
+        # owned by the teacher whose access they have been granted.
+        if is_manager(user) and not is_admin(user):
+            if request.method in SAFE_METHODS:
+                from apps.teacher_dashboard.models import TeacherAccess
+
+                if TeacherAccess.objects.filter(grantee=user).exists():
+                    return True
+                self.message = "Managers need an assigned teacher to view categories."
+                return False
+            self.message = "Managers are not permitted to add, edit, or delete categories."
             return False
 
         # 3. Admin / Staff with granular permissions
