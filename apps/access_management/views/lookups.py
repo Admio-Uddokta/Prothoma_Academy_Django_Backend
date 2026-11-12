@@ -128,6 +128,5 @@ class AdminTeacherSearchListView(APIView):
             message="Teacher search results retrieved successfully",
             status_code=status.HTTP_200_OK,
             data=results,
-            count=len(results),
         )
 
