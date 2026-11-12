@@ -423,8 +423,8 @@ class BundleAdminSerializer(serializers.ModelSerializer):
             for course in courses:
                 if category and course.subcategory.category_id != category.id:
                     raise serializers.ValidationError({"course_ids": f"Course {course.id} is outside the selected category."})
-                if subcategory and course.subcategory_id != subcategory.id:
-                    raise serializers.ValidationError({"course_ids": f"Course {course.id} is outside the selected subcategory."})
+                # if subcategory and course.subcategory_id != subcategory.id:
+                #     raise serializers.ValidationError({"course_ids": f"Course {course.id} is outside the selected subcategory."})
             selected_courses = list(courses)
             draft_course_ids = [course.id for course in selected_courses if not course.is_published]
             if draft_course_ids:
