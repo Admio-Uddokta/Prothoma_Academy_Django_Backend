@@ -28,7 +28,7 @@ NAV_GROUPS_CONFIG = [
             {
                 "name": "Activity Log",
                 "path": "/dashboard/activity-log",
-                "icon": "Zap",
+                "icon": "History",
                 "permission": "activity_log.view",
                 "badge_key": None,
             },
@@ -89,7 +89,7 @@ NAV_GROUPS_CONFIG = [
             {
                 "name": "CQ grading",
                 "path": "/dashboard/cq-grading",
-                "icon": "FileText",
+                "icon": "FileCheck",
                 "permission": "cq_exam.view",
                 "badge_key": "cq_grading",
             },

@@ -5,6 +5,6 @@ from .views import (
 )
 urlpatterns = [
     # Admin URLs
-    path('dashboard/', AdminDashboardView.as_view(), name='admin_dashboard'),
+    # path('dashboard/', AdminDashboardView.as_view(), name='admin_dashboard'),
     path('', AdminDashboardView.as_view(), name='admin_dashboard_root'),
 ]
