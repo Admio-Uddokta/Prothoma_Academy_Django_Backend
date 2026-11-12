@@ -2,6 +2,7 @@ from django.db import transaction
 from apps.lessons.models import Lesson, Module
 from apps.teacher_dashboard.models import TeacherProfile
 from rest_framework import serializers
+from django.db.models import Sum
 
 from apps.mcqs.models import (
     CQAttempt,
@@ -579,6 +580,7 @@ class CQQuestionAnswerSerializer(serializers.ModelSerializer):
 
 class CQAttemptSerializer(serializers.ModelSerializer):
     answers = CQQuestionAnswerSerializer(many=True, read_only=True)
+    total_marks = serializers.SerializerMethodField()
     user_full_name = serializers.CharField(source="user.get_full_name", read_only=True)
     user_profile_image = serializers.SerializerMethodField()
     user_email = serializers.CharField(source='user.email', read_only=True)
@@ -602,6 +604,13 @@ class CQAttemptSerializer(serializers.ModelSerializer):
 
     def _get_module(self, obj):
         return obj.cq.module if obj.cq.module_id else None
+
+    def get_total_marks(self, obj):
+        """Return the latest sum of graded answers, including immediately updated marks."""
+        total = obj.answers.filter(is_graded=True).aggregate(
+            total=Sum("marks_obtained")
+        )["total"]
+        return total or 0
 
     def get_course_name(self, obj):
         module = self._get_module(obj)
