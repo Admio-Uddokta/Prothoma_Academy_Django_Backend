@@ -63,8 +63,8 @@ class TeacherLoginSerializer(_PhoneMixin, serializers.Serializer):
         user = authenticate(username=contact.replace(" ", "").replace("-", "") if self._is_phone(contact) else contact.lower(), password=password)
         if not user:
             raise serializers.ValidationError({"detail": "Invalid credentials"})
-        if user.role != UserRole.TEACHER and not user.is_staff:
-            raise serializers.ValidationError({"detail": "Teacher account required"})
+        if user.role != UserRole.TEACHER and not user.is_staff and not UserRole.MANAGER:
+            raise serializers.ValidationError({"detail": "Teacher account or manager account required"})
         if not user.is_active:
             raise serializers.ValidationError({"detail": "Account is inactive"})
         data["user"] = user
