@@ -4,6 +4,18 @@ from django.core.cache import cache
 
 
 class PermissionModule(models.TextChoices):
+    # Primary Sidebar Modules (Matching Figma UI)
+    DASHBOARD = "dashboard", "Dashboard"
+    MONITOR = "monitor", "Monitor"
+    LEARNING_MANAGEMENT = "learning_management", "Learning Management"
+    CONTENT_MANAGEMENT = "content_management", "Content Management"
+    ACCESS_MANAGEMENT = "access_management", "Access Management"
+    OPERATIONS = "operations", "Operations"
+    SETTINGS = "settings", "Settings"
+    HELP_CENTER = "help_center", "Help Center"
+    GENERAL = "general", "General"
+
+    # Legacy choices for backward compatibility
     COURSE = "course", "Course Management"
     LESSON = "lesson", "Lesson Management"
     PAYMENT = "payment", "Payment & Enrollment"

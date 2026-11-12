@@ -191,6 +191,8 @@ class UserSummarySerializer(serializers.ModelSerializer):
 class PermissionMatrixRowSerializer(serializers.Serializer):
     resource = serializers.CharField()
     resource_slug = serializers.CharField()
+    module = serializers.CharField(required=False)
+    module_display = serializers.CharField(required=False)
     view = serializers.BooleanField(default=False)
     add = serializers.BooleanField(default=False, required=False)
     edit = serializers.BooleanField(default=False)

@@ -8,145 +8,192 @@ Each resource defines View, Edit, and Delete actions.
 
 from apps.access_management.models import PermissionModule, RoleSystemPermission, SystemPermission, UserSystemPermission
 
-# Standard resources matching Figma table matrix rows:
+# Standard resources matching Figma table matrix rows and Sidebar Navigation:
 FIGMA_RESOURCE_MATRIX = [
+    # 1. MONITOR MODULE
+    {
+        "resource_slug": "activity_log",
+        "resource_name": "Activity Log",
+        "module": PermissionModule.MONITOR,
+        "actions": ["view", "delete"],
+    },
+    {
+        "resource_slug": "analytics",
+        "resource_name": "Earnings & Analytics",
+        "module": PermissionModule.MONITOR,
+        "actions": ["view"],
+    },
+    {
+        "resource_slug": "student_monitor",
+        "resource_name": "Students Monitor",
+        "module": PermissionModule.MONITOR,
+        "actions": ["view"],
+    },
+    {
+        "resource_slug": "teacher_monitor",
+        "resource_name": "Teacher Monitor",
+        "module": PermissionModule.MONITOR,
+        "actions": ["view"],
+    },
+    {
+        "resource_slug": "course_insights",
+        "resource_name": "Course Insights",
+        "module": PermissionModule.MONITOR,
+        "actions": ["view"],
+    },
+
+    # 2. LEARNING MANAGEMENT MODULE
     {
         "resource_slug": "category",
         "resource_name": "Categories",
-        "module": PermissionModule.COURSE,
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete"],
     },
     {
         "resource_slug": "subcategory",
         "resource_name": "Subcategories",
-        "module": PermissionModule.COURSE,
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete"],
     },
     {
         "resource_slug": "course",
-        "resource_name": "Course",
-        "module": PermissionModule.COURSE,
+        "resource_name": "Courses",
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "bundle",
-        "resource_name": "Bundle",
-        "module": PermissionModule.COURSE,
+        "resource_name": "Bundles",
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "module",
-        "resource_name": "Module",
-        "module": PermissionModule.LESSON,
+        "resource_name": "Modules",
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "lesson",
-        "resource_name": "Lesson",
-        "module": PermissionModule.LESSON,
+        "resource_name": "Lessons",
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "video",
-        "resource_name": "Video",
-        "module": PermissionModule.LESSON,
+        "resource_name": "Videos",
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "mcq",
-        "resource_name": "MCQ",
-        "module": PermissionModule.MCQ,
+        "resource_name": "MCQs",
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "quiz",
-        "resource_name": "Quiz",
-        "module": PermissionModule.MCQ,
+        "resource_name": "Quizzes",
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "cq_practice",
         "resource_name": "CQ Practice",
-        "module": PermissionModule.MCQ,
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete", "publish"],
     },
     {
         "resource_slug": "cq_exam",
-        "resource_name": "CQ Exam",
-        "module": PermissionModule.MCQ,
+        "resource_name": "CQ grading",
+        "module": PermissionModule.LEARNING_MANAGEMENT,
         "actions": ["view", "edit", "delete", "publish"],
     },
-    {
-        "resource_slug": "activity_log",
-        "resource_name": "Activity Logs",
-        "module": PermissionModule.SYSTEM,
-        "actions": ["view", "delete"],
-    },
-    {
-        "resource_slug": "user",
-        "resource_name": "User Management",
-        "module": PermissionModule.USER_MGMT,
-        "actions": ["view", "edit", "delete"],
-    },
-    {
-        "resource_slug": "manager",
-        "resource_name": "Managers",
-        "module": PermissionModule.USER_MGMT,
-        "actions": ["view", "edit", "delete"],
-    },
-    {
-        "resource_slug": "permission",
-        "resource_name": "Roles & Permissions",
-        "module": PermissionModule.SYSTEM,
-        "actions": ["view", "edit"],
-    },
-    {
-        "resource_slug": "device_session",
-        "resource_name": "Device Sessions",
-        "module": PermissionModule.USER_MGMT,
-        "actions": ["view", "delete"],
-    },
-    {
-        "resource_slug": "otp",
-        "resource_name": "OTPs",
-        "module": PermissionModule.USER_MGMT,
-        "actions": ["view"],
-    },
-    {
-        "resource_slug": "payment",
-        "resource_name": "Payments",
-        "module": PermissionModule.PAYMENT,
-        "actions": ["view", "edit", "delete"],
-    },
-    {
-        "resource_slug": "enrollment",
-        "resource_name": "Enrollments",
-        "module": PermissionModule.PAYMENT,
-        "actions": ["view", "edit", "delete"],
-    },
+
+    # 3. CONTENT MANAGEMENT MODULE
     {
         "resource_slug": "review",
         "resource_name": "Reviews",
-        "module": PermissionModule.REVIEW,
+        "module": PermissionModule.CONTENT_MANAGEMENT,
         "actions": ["view", "edit", "delete"],
     },
     {
         "resource_slug": "payment_method",
         "resource_name": "Payment Method",
-        "module": PermissionModule.PAYMENT,
+        "module": PermissionModule.CONTENT_MANAGEMENT,
         "actions": ["view", "edit", "delete"],
     },
     {
         "resource_slug": "terms_policy",
         "resource_name": "Terms & Policies",
-        "module": PermissionModule.POLICY,
+        "module": PermissionModule.CONTENT_MANAGEMENT,
+        "actions": ["view", "edit"],
+    },
+
+    # 4. ACCESS MANAGEMENT MODULE
+    {
+        "resource_slug": "user",
+        "resource_name": "User Management",
+        "module": PermissionModule.ACCESS_MANAGEMENT,
+        "actions": ["view", "edit", "delete"],
+    },
+    {
+        "resource_slug": "manager",
+        "resource_name": "Managers",
+        "module": PermissionModule.ACCESS_MANAGEMENT,
+        "actions": ["view", "edit", "delete"],
+    },
+    {
+        "resource_slug": "permission",
+        "resource_name": "Roles & Permissions",
+        "module": PermissionModule.ACCESS_MANAGEMENT,
         "actions": ["view", "edit"],
     },
     {
+        "resource_slug": "device_session",
+        "resource_name": "Device Sessions",
+        "module": PermissionModule.ACCESS_MANAGEMENT,
+        "actions": ["view", "delete"],
+    },
+    {
+        "resource_slug": "otp",
+        "resource_name": "OTPs",
+        "module": PermissionModule.ACCESS_MANAGEMENT,
+        "actions": ["view"],
+    },
+
+    # 5. OPERATIONS MODULE
+    {
+        "resource_slug": "enrollment",
+        "resource_name": "Enrollments",
+        "module": PermissionModule.OPERATIONS,
+        "actions": ["view", "edit", "delete"],
+    },
+    {
+        "resource_slug": "payment",
+        "resource_name": "Payments",
+        "module": PermissionModule.OPERATIONS,
+        "actions": ["view", "edit", "delete"],
+    },
+    {
+        "resource_slug": "approval",
+        "resource_name": "Approvals",
+        "module": PermissionModule.OPERATIONS,
+        "actions": ["view", "edit", "delete"],
+    },
+
+    # 6. GENERAL / SETTINGS MODULE
+    {
         "resource_slug": "setting",
         "resource_name": "Settings",
-        "module": PermissionModule.SYSTEM,
+        "module": PermissionModule.SETTINGS,
         "actions": ["view", "edit"],
+    },
+    {
+        "resource_slug": "help_center",
+        "resource_name": "Help center",
+        "module": PermissionModule.HELP_CENTER,
+        "actions": ["view"],
     },
 ]
 
@@ -226,6 +273,14 @@ ROLE_DEFAULT_PERMISSIONS = {
         "name": "Admin / Staff",
         "description": "Platform administrator with operational and content management permissions.",
         "permissions": [
+            # Monitor
+            "activity_log.view", "activity_log.delete",
+            "analytics.view",
+            "student_monitor.view",
+            "teacher_monitor.view",
+            "course_insights.view",
+
+            # Learning Management
             "category.view", "category.edit", "category.delete",
             "subcategory.view", "subcategory.edit", "subcategory.delete",
             "course.view", "course.edit", "course.delete", "course.publish",
@@ -237,23 +292,39 @@ ROLE_DEFAULT_PERMISSIONS = {
             "quiz.view", "quiz.edit", "quiz.delete", "quiz.publish",
             "cq_practice.view", "cq_practice.edit", "cq_practice.delete", "cq_practice.publish",
             "cq_exam.view", "cq_exam.edit", "cq_exam.delete", "cq_exam.publish",
-            "payment.view", "payment.edit",
-            "enrollment.view", "enrollment.edit",
+
+            # Operations
+            "payment.view", "payment.edit", "payment.delete",
+            "enrollment.view", "enrollment.edit", "enrollment.delete",
+            "approval.view", "approval.edit", "approval.delete",
+
+            # Content Management
             "review.view", "review.edit", "review.delete",
             "payment_method.view", "payment_method.edit", "payment_method.delete",
             "terms_policy.view", "terms_policy.edit",
+
+            # Access Management
             "user.view", "user.edit",
             "manager.view", "manager.edit", "manager.delete",
             "device_session.view", "device_session.delete",
             "otp.view",
-            "activity_log.view",
-            "setting.view",
+
+            # General / Settings
+            "setting.view", "setting.edit",
+            "help_center.view",
         ],
     },
     "teacher": {
         "name": "Teacher",
         "description": "Content creator with control over own courses, lectures, exams, and student evaluations.",
         "permissions": [
+            # Monitor
+            # "activity_log.view",
+            "course_insights.view",
+            "student_monitor.view",
+            # "analytics.view",
+
+            # Learning Management
             "course.view", "course.edit",
             "module.view", "module.edit", "module.delete",
             "lesson.view", "lesson.edit", "lesson.delete",
@@ -262,10 +333,14 @@ ROLE_DEFAULT_PERMISSIONS = {
             "quiz.view", "quiz.edit", "quiz.delete",
             "cq_practice.view", "cq_practice.edit", "cq_practice.delete",
             "cq_exam.view", "cq_exam.edit", "cq_exam.delete",
-            "review.view",
-            "enrollment.view",
-            "user.view",
+
+            # Content & Operations
+            # "review.view",
+            # "enrollment.view",
+            # "user.view",
             "manager.view", "manager.edit", "manager.delete",
+            "setting.view",
+            "help_center.view",
         ],
     },
     "manager": {
@@ -280,22 +355,22 @@ ROLE_DEFAULT_PERMISSIONS = {
             "quiz.view", "quiz.edit",
             "cq_practice.view", "cq_practice.edit",
             "cq_exam.view", "cq_exam.edit",
-            "payment.view",
-            "enrollment.view",
+            "setting.view",
+            "help_center.view",
         ],
     },
-    "student": {
-        "name": "Student",
-        "description": "Standard enrolled student with public platform access.",
-        "permissions": [
-            "course.view",
-            "lesson.view",
-            "video.view",
-            "mcq.view",
-            "cq_practice.view",
-            "cq_exam.view",
-        ],
-    },
+    # "student": {
+    #     "name": "Student",
+    #     "description": "Standard enrolled student with public platform access.",
+    #     "permissions": [
+    #         "course.view",
+    #         "lesson.view",
+    #         "video.view",
+    #         "mcq.view",
+    #         "cq_practice.view",
+    #         "cq_exam.view",
+    #     ],
+    # },
 }
 
 
@@ -361,10 +436,13 @@ def get_role_permission_matrix(role_name: str, granted_override: set[str] = None
         r_slug = item["resource_slug"]
         r_name = item["resource_name"]
         actions = item["actions"]
+        mod = item.get("module", PermissionModule.GENERAL)
 
         row = {
             "resource": r_name,
             "resource_slug": r_slug,
+            "module": mod,
+            "module_display": dict(PermissionModule.choices).get(mod, str(mod).replace("_", " ").title()),
             "view": True if is_all else (f"{r_slug}.view" in granted if "view" in actions else False),
             "edit": True if is_all else (f"{r_slug}.edit" in granted if "edit" in actions else False),
             "delete": True if is_all else (f"{r_slug}.delete" in granted if "delete" in actions else False),

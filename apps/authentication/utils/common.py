@@ -1,4 +1,4 @@
-﻿from datetime import timedelta
+from datetime import timedelta
 import secrets
 
 from django.conf import settings
@@ -227,15 +227,32 @@ def api_response(message="Success", status_code=200, success=None, **kwargs):
     if message is None:
         message = "Success" if success else "Request failed."
 
+    payload = {"status": bool(success), "success": bool(success), "message": message}
     if kwargs:
         if data is None:
             data = kwargs
+            payload["data"] = data
+            for k, v in kwargs.items():
+                if k not in payload:
+                    payload[k] = v
         elif isinstance(data, dict):
             data = {**data, **kwargs}
+            payload["data"] = data
+            for k, v in data.items():
+                if k not in payload:
+                    payload[k] = v
         else:
-            data = {"result": data, **kwargs}
+            payload["data"] = data
+            for k, v in kwargs.items():
+                if k not in payload:
+                    payload[k] = v
+    else:
+        payload["data"] = data
+        if isinstance(data, dict):
+            for k, v in data.items():
+                if k not in payload:
+                    payload[k] = v
 
-    payload = {"success": bool(success), "message": message, "data": data}
     if errors is not None:
         payload["errors"] = errors
     return Response(payload, status=status_code)

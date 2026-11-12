@@ -23,6 +23,12 @@ class AdminNavigationMenuView(APIView):
                 for group in nav_groups
                 for item in group.get("items", [])
             ]
+            if "/dashboard/overview" in allowed_paths and "/" not in allowed_paths:
+                allowed_paths.insert(0, "/")
+            if "/dashboard/users" in allowed_paths and "/users" not in allowed_paths:
+                allowed_paths.append("/users")
+            if "/dashboard/managers" in allowed_paths and "/dashboard/teacher-managers" not in allowed_paths:
+                allowed_paths.append("/dashboard/teacher-managers")
             return Response(
                 {
                     "nav_groups": nav_groups,

@@ -36,6 +36,11 @@ def get_user_permission_codenames(user) -> set[str]:
     if user.is_superuser or getattr(user, "role", "") == UserRole.SUPER_ADMIN:
         return {"*"}
 
+    if not getattr(user, "pk", None):
+        from apps.access_management.default_permissions import get_effective_role_permissions
+        role = getattr(user, "role", None)
+        return get_effective_role_permissions(role) if role else set()
+
     cache_key = f"system_perms:user:{user.id}"
     cached = cache.get(cache_key)
     if cached is not None:
@@ -43,13 +48,21 @@ def get_user_permission_codenames(user) -> set[str]:
 
     from apps.access_management.models import UserSystemPermission
 
-    codenames = list(
+    codenames = set(
         UserSystemPermission.objects.filter(
             user=user,
             permission__is_active=True,
         ).values_list("permission__codename", flat=True)
     )
-    cache.set(cache_key, codenames, timeout=CACHE_TIMEOUT)
+
+    # Fallback to role-based default permissions if no individual custom overrides exist
+    if not codenames:
+        from apps.access_management.default_permissions import get_effective_role_permissions
+        role = getattr(user, "role", None)
+        if role:
+            codenames = get_effective_role_permissions(role)
+
+    cache.set(cache_key, list(codenames), timeout=CACHE_TIMEOUT)
     return set(codenames)
 
 

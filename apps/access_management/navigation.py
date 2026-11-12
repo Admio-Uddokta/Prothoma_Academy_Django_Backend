@@ -6,6 +6,7 @@ Matches the frontend NAV_GROUPS structure (groupTitle, items: name, path, icon, 
 """
 
 from apps.access_management.permissions import has_custom_permission
+from apps.authentication.models import UserRole
 from apps.courses.models import Bundle, Category, Course
 from apps.payments.models import PaymentSubmission, PaymentSubmissionStatus
 
@@ -28,7 +29,7 @@ NAV_GROUPS_CONFIG = [
             {
                 "name": "Activity Log",
                 "path": "/dashboard/activity-log",
-                "icon": "History",
+                "icon": "Zap",
                 "permission": "activity_log.view",
                 "badge_key": None,
             },
@@ -36,28 +37,28 @@ NAV_GROUPS_CONFIG = [
             #     "name": "Earnings & Analytics",
             #     "path": "/dashboard/analytics",
             #     "icon": "TrendingUp",
-            #     "permission": "payment.view",
-            #     "badge_key": "analytics",
+            #     "permission": ["analytics.view", "payment.view"],
+            #     "badge_key": None,
             # },
             # {
             #     "name": "Students",
             #     "path": "/dashboard/students",
             #     "icon": "GraduationCap",
-            #     "permission": "user.view",
-            #     "badge_key": "students",
+            #     "permission": ["student_monitor.view", "user.view"],
+            #     "badge_key": None,
             # },
             # {
             #     "name": "Teacher",
             #     "path": "/dashboard/teachers",
             #     "icon": "Users",
-            #     "permission": "user.view",
-            #     "badge_key": "teachers",
+            #     "permission": ["teacher_monitor.view", "user.view"],
+            #     "badge_key": None,
             # },
             # {
             #     "name": "Course Insights",
             #     "path": "/dashboard/course-insights",
             #     "icon": "BookOpen",
-            #     "permission": "course.view",
+            #     "permission": ["course_insights.view", "course.view"],
             #     "badge_key": None,
             # },
         ],
@@ -101,9 +102,9 @@ NAV_GROUPS_CONFIG = [
             {
                 "name": "Reviews",
                 "path": "/dashboard/reviews",
-                "icon": "MessageSquareQuote",
+                "icon": "Star",
                 "permission": "review.view",
-                "badge_key": "reviews",
+                "badge_key": None,
             },
             {
                 "name": "Payment Method",
@@ -129,7 +130,15 @@ NAV_GROUPS_CONFIG = [
                 "path": "/dashboard/users",
                 "icon": "Users",
                 "permission": "user.view",
-                "badge_key": "users",
+                "badge_key": None,
+            },
+            {
+                "name": "Manager",
+                "path": "/dashboard/managers",
+                "icon": "UserCog",
+                "permission": "manager.view",
+                "badge_key": None,
+                "teacher_only": True,
             },
             {
                 "name": "Roles & Permissions",
@@ -143,14 +152,14 @@ NAV_GROUPS_CONFIG = [
                 "path": "/dashboard/sessions",
                 "icon": "MonitorSmartphone",
                 "permission": "device_session.view",
-                "badge_key": "sessions",
+                "badge_key": None,
             },
             {
                 "name": "OTPs",
                 "path": "/dashboard/otps",
                 "icon": "KeyRound",
                 "permission": "otp.view",
-                "badge_key": "otps",
+                "badge_key": None,
             },
         ],
     },
@@ -162,12 +171,12 @@ NAV_GROUPS_CONFIG = [
                 "path": "/dashboard/enrollments",
                 "icon": "UserCheck",
                 "permission": "enrollment.view",
-                "badge_key": "enrollments",
+                "badge_key": None,
             },
             {
                 "name": "Payments",
                 "path": "/dashboard/payments",
-                "icon": "Wallet",
+                "icon": "CreditCard",
                 "permission": "payment.view",
                 "badge_key": "payments",
             },
@@ -175,7 +184,7 @@ NAV_GROUPS_CONFIG = [
                 "name": "Approvals",
                 "path": "/dashboard/approvals",
                 "icon": "Hourglass",
-                "permission": "payment.edit",
+                "permission": ["approval.view", "payment.edit"],
                 "badge_key": "approvals",
             },
         ],
@@ -203,8 +212,36 @@ NAV_GROUPS_CONFIG = [
 
 
 def get_live_badge_counts(user=None) -> dict[str, str]:
-    """Calculate live badge counts from database safely."""
+    """Calculate live badge counts from database safely matching the Figma UI."""
     badges = {}
+
+    try:
+        from apps.courses.models import Category
+        cat_count = Category.objects.count()
+        if cat_count > 0:
+            badges["categories"] = str(cat_count)
+    except Exception:
+        pass
+
+    try:
+        from apps.courses.models import Course
+        course_count = Course.objects.filter(is_published=True).count()
+        if course_count == 0:
+            course_count = Course.objects.count()
+        if course_count > 0:
+            badges["courses"] = str(course_count)
+    except Exception:
+        pass
+
+    try:
+        from apps.courses.models import Bundle
+        bundle_count = Bundle.objects.filter(is_active=True).count()
+        if bundle_count == 0:
+            bundle_count = Bundle.objects.count()
+        if bundle_count > 0:
+            badges["bundles"] = str(bundle_count)
+    except Exception:
+        pass
 
     try:
         from apps.mcqs.models import CQAttempt
@@ -215,80 +252,24 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        cat_count = Category.objects.count()
-        if cat_count > 0:
-            badges["categories"] = str(cat_count)
+        from apps.payments.models import PaymentSubmission, PaymentSubmissionStatus
+        pending_payments = PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.PENDING).count()
+        if pending_payments > 0:
+            badges["payments"] = str(pending_payments)
+        else:
+            total_payments = PaymentSubmission.objects.count()
+            if total_payments > 0:
+                badges["payments"] = str(total_payments)
     except Exception:
         pass
 
     try:
-        course_count = Course.objects.filter(is_published=True).count()
-        if course_count > 0:
-            badges["courses"] = str(course_count)
-    except Exception:
-        pass
-
-    try:
-        bundle_count = Bundle.objects.filter(is_active=True).count()
-        if bundle_count > 0:
-            badges["bundles"] = str(bundle_count)
-    except Exception:
-        pass
-
-    # try:
-    #     from apps.reviews.models import Review
-    #     rev_count = Review.objects.count()
-    #     if rev_count > 0:
-    #         badges["reviews"] = str(rev_count)
-    # except Exception:
-    #     pass
-
-    # try:
-    #     from apps.authentication.models import User, UserRole
-    #     user_count = User.objects.filter(is_active=True).count()
-    #     if user_count > 0:
-    #         badges["users"] = str(user_count)
-
-    #     student_count = User.objects.filter(role=UserRole.STUDENT, is_active=True).count()
-    #     if student_count > 0:
-    #         badges["students"] = str(student_count)
-
-    #     teacher_count = User.objects.filter(role=UserRole.TEACHER, is_active=True).count()
-    #     if teacher_count > 0:
-    #         badges["teachers"] = str(teacher_count)
-    # except Exception:
-    #     pass
-
-    # try:
-    #     from apps.student_dashboard.models import StudentDeviceSession
-    #     from django.utils import timezone
-    #     session_count = StudentDeviceSession.objects.filter(expires_at__gt=timezone.now()).count()
-    #     if session_count > 0:
-    #         badges["sessions"] = str(session_count)
-    # except Exception:
-    #     pass
-
-    # try:
-    #     from apps.authentication.models import OTP
-    #     from django.utils import timezone
-    #     otp_count = OTP.objects.filter(is_used=False, expires_at__gt=timezone.now()).count()
-    #     if otp_count > 0:
-    #         badges["otps"] = str(otp_count)
-    # except Exception:
-    #     pass
-
-    try:
-        # enroll_count = CourseEnrollment.objects.filter(status=EnrollmentStatus.ACTIVE).count()
-        # if enroll_count > 0:
-        #     badges["enrollments"] = str(enroll_count)
-
-        pending_approvals = PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.SUBMITTED).count()
+        from apps.operations.models import ApprovalRequest
+        pending_approvals = ApprovalRequest.objects.filter(
+            status=ApprovalRequest.ApprovalStatus.PENDING
+        ).count()
         if pending_approvals > 0:
             badges["approvals"] = str(pending_approvals)
-
-        pay_count = PaymentSubmission.objects.count()
-        if pay_count > 0:
-            badges["payments"] = str(pay_count)
     except Exception:
         pass
 
@@ -310,9 +291,26 @@ def build_user_navigation(user) -> list[dict]:
     for group in NAV_GROUPS_CONFIG:
         visible_items = []
         for item in group["items"]:
+            # Teacher-only items: only genuine teachers see this item, super admin/admin do NOT
+            if item.get("teacher_only"):
+                is_pure_teacher = (
+                    (getattr(user, "role", "") == UserRole.TEACHER or hasattr(user, "teacher_profile"))
+                    and not user.is_superuser
+                    and getattr(user, "role", "") not in (UserRole.SUPER_ADMIN, UserRole.ADMIN)
+                )
+                if not is_pure_teacher:
+                    continue
+
             req_perm = item.get("permission")
             # Permission check: If None or user has permission
-            if req_perm is None or has_custom_permission(user, req_perm):
+            if req_perm is None:
+                is_visible = True
+            elif isinstance(req_perm, (list, tuple, set)):
+                is_visible = has_custom_permission(user, *req_perm)
+            else:
+                is_visible = has_custom_permission(user, req_perm)
+
+            if is_visible:
                 nav_item = {
                     "name": item["name"],
                     "path": item["path"],
