@@ -1,0 +1,143 @@
+from django.core.files.uploadedfile import UploadedFile
+
+
+def create_approval(request, request_type, action, payload=None, target_id=None, submitted_by=None):
+    """Create a request in the existing Operations approval queue."""
+    from apps.operations.services import create_approval_request
+
+    payload = payload or {}
+    owner = submitted_by or request.user
+    display_changes = None
+    if request_type == "teacher_profile":
+        from apps.teacher_dashboard.models import TeacherProfile
+
+        profile = TeacherProfile.objects.filter(user=owner).first()
+        if profile:
+            fields = (
+                "full_name", "phone_number", "bio", "address", "quote",
+                "teacher_qualification", "teacher_institution", "teacher_subject",
+                "teacher_experience_years", "institution", "designation",
+                "preferred_level", "preferred_group",
+            )
+            aliases = {
+                "institution_name": "teacher_institution",
+                "education": "teacher_qualification",
+                "experience_years": "teacher_experience_years",
+                "teaching_subject": "teacher_subject",
+            }
+            proposed = {aliases.get(key, key): value for key, value in payload.items()}
+            display_changes = {
+                field: {
+                    "current": getattr(profile, field),
+                    "new": proposed.get(field, getattr(profile, field)),
+                }
+                for field in fields
+            }
+            if profile.profile_picture:
+                picture_url = request.build_absolute_uri(profile.profile_picture.url) if request else profile.profile_picture.url
+            else:
+                picture_url = None
+            display_changes["profile_picture"] = {"current": picture_url, "new": picture_url}
+            category_ids = list(profile.assigned_categories.order_by("id").values_list("id", flat=True))
+            display_changes["assigned_categories"] = {"current": category_ids, "new": category_ids}
+            display_changes["assigned_categories_count"] = {"current": len(category_ids), "new": len(category_ids)}
+            display_changes["email"] = {"current": owner.email or "", "new": owner.email or ""}
+            display_changes["phone_number"] = {
+                "current": profile.phone_number or owner.phone_number or "",
+                "new": proposed.get("phone_number", profile.phone_number or owner.phone_number or ""),
+            }
+    title = payload.get("name") or payload.get("full_name") or {
+        "teacher_profile": "Teacher profile update",
+        "teacher_signup": "Teacher signup",
+        "manual_enrollment": "Manual enrollment",
+    }.get(request_type, request_type.replace("_", " ").title())
+    content_payload = {
+        "workflow_action": action,
+        "target_id": target_id,
+        "payload": payload,
+    }
+    if display_changes is not None:
+        content_payload["display_changes"] = display_changes
+    return create_approval_request(
+        title=str(title)[:255],
+        subtitle=f"{action.title()} request awaiting Prothoma super admin review",
+        request_type={"teacher_profile": "profile", "manual_enrollment": "manual_enrollment"}.get(request_type, request_type),
+        course_name=str(payload.get("name", ""))[:255] if request_type in ("course", "bundle") else "",
+        submitted_by=owner,
+        content_payload=content_payload,
+        request=request,
+    )
+
+
+def approval_payload(data):
+    """Convert DRF input into JSON data; binary uploads need a separate media workflow."""
+    result = {}
+    entries = data.lists() if hasattr(data, "lists") else data.items()
+    for key, value in entries:
+        if isinstance(value, list) and len(value) == 1:
+            value = value[0]
+        if isinstance(value, UploadedFile):
+            raise ValueError(f"'{key}' file upload cannot be queued for approval yet; submit a hosted URL instead.")
+        if isinstance(value, (list, tuple)):
+            if any(isinstance(entry, UploadedFile) for entry in value):
+                raise ValueError(f"'{key}' file upload cannot be queued for approval yet.")
+            result[key] = list(value)
+        elif value is None or isinstance(value, (str, int, float, bool)):
+            result[key] = value
+        else:
+            result[key] = str(value)
+    return result
+
+
+def apply_approval_request(item, request):
+    """Apply one of the staged teacher/admin changes when super admin approves it."""
+    from django.shortcuts import get_object_or_404
+    from apps.authentication.serializers import TeacherProfileSerializer
+    from apps.teacher_dashboard.models import TeacherProfile
+    from apps.courses.models import Course, Bundle
+    from apps.courses.serializers import CourseWriteSerializer, BundleAdminSerializer
+    from apps.payments.serializers.teacher import AdminCreateManualEnrollmentSerializer
+
+    workflow = item.content_payload or {}
+    action = workflow.get("workflow_action")
+    if not action:
+        return  # Preserve existing approvals for lessons, modules, MCQs, etc.
+    payload = workflow.get("payload") or {}
+    target_id = workflow.get("target_id")
+
+    if item.request_type == "teacher_signup":
+        profile = get_object_or_404(TeacherProfile, user_id=item.submitted_by_id)
+        profile.is_active = True
+        profile.save(update_fields=["is_active", "updated_at"])
+    elif item.request_type == "profile":
+        profile = get_object_or_404(TeacherProfile, user_id=item.submitted_by_id)
+        serializer = TeacherProfileSerializer(profile, data=payload, partial=True, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+    elif item.request_type == "course":
+        instance = get_object_or_404(Course, pk=target_id) if action in ("update", "delete") else None
+        if action == "delete":
+            instance.delete()
+        else:
+            data = payload.copy()
+            if action == "create" and "teachers" not in data:
+                profile = TeacherProfile.objects.filter(user_id=item.submitted_by_id).first()
+                if profile:
+                    data["teachers"] = [profile.pk]
+            serializer = CourseWriteSerializer(instance, data=data, partial=action == "update", context={"request": request})
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+    elif item.request_type == "bundle":
+        instance = get_object_or_404(Bundle, pk=target_id) if action in ("update", "delete") else None
+        if action == "delete":
+            instance.delete()
+        else:
+            serializer = BundleAdminSerializer(instance, data=payload, partial=action == "update", context={"request": request})
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+    elif item.request_type == "manual_enrollment":
+        serializer = AdminCreateManualEnrollmentSerializer(data=payload, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+    else:
+        raise ValueError(f"Unsupported approval workflow: {item.request_type}.")

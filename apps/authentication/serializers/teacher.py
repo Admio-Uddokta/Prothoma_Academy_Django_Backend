@@ -67,6 +67,10 @@ class TeacherLoginSerializer(_PhoneMixin, serializers.Serializer):
             raise serializers.ValidationError({"detail": "Teacher account or manager account required"})
         if not user.is_active:
             raise serializers.ValidationError({"detail": "Account is inactive"})
+        if user.role == UserRole.TEACHER:
+            profile = getattr(user, "teacher_profile", None)
+            if profile and not profile.is_active:
+                raise serializers.ValidationError({"detail": "Teacher account is pending Prothoma super admin approval."})
         data["user"] = user
         return data
 

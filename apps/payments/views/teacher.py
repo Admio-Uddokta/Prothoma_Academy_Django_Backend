@@ -9,6 +9,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access_management.common import _paginate
+from apps.access_management.approval_views import create_approval, approval_payload
+from apps.access_management.permissions import is_super_admin
 from apps.access_management.permissions import HasCustomPermission, has_custom_permission
 from apps.authentication.models import User, UserRole
 from apps.authentication.utils.common import api_error, api_response
@@ -420,6 +422,18 @@ class AdminManualEnrollmentListView(APIView):
                 message="Invalid enrollment data.",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors=serializer.errors,
+            )
+
+        if not is_super_admin(request.user):
+            try:
+                payload = approval_payload(request.data)
+            except ValueError as exc:
+                return api_error(str(exc), status.HTTP_400_BAD_REQUEST)
+            approval = create_approval(request, "manual_enrollment", "create", payload)
+            return api_response(
+                message="Manual enrollment submitted for Prothoma super admin approval.",
+                status_code=status.HTTP_202_ACCEPTED,
+                data={"approval_id": approval.pk, "status": approval.status},
             )
 
         enrollment = serializer.save()

@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from apps.authentication.models import UserRole
 from apps.courses.models import Bundle, Course
 from apps.courses.serializers import BundleAdminSerializer
+from apps.access_management.approval_views import create_approval, approval_payload
 
 
 def _can_manage_bundles(user):
@@ -69,6 +70,13 @@ class BundleListCreateView(APIView):
         serializer = BundleAdminSerializer(data=request.data, context={"request": request})
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        if getattr(request.user, "role", "") == UserRole.TEACHER:
+            try:
+                payload = approval_payload(request.data)
+            except ValueError as exc:
+                return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            approval = create_approval(request, "bundle", "create", payload)
+            return Response({"message": "Bundle submitted for Prothoma super admin approval.", "approval_id": approval.pk, "status": approval.status}, status=status.HTTP_202_ACCEPTED)
         bundle = serializer.save()
         return Response(
             {"message": "Bundle created successfully", "data": BundleAdminSerializer(bundle, context={"request": request}).data},
@@ -96,6 +104,13 @@ class BundleDetailView(APIView):
         serializer = BundleAdminSerializer(bundle, data=request.data, partial=True, context={"request": request})
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        if getattr(request.user, "role", "") == UserRole.TEACHER:
+            try:
+                payload = approval_payload(request.data)
+            except ValueError as exc:
+                return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            approval = create_approval(request, "bundle", "update", payload, bundle.pk)
+            return Response({"message": "Bundle update submitted for Prothoma super admin approval.", "approval_id": approval.pk, "status": approval.status}, status=status.HTTP_202_ACCEPTED)
         bundle = serializer.save()
         bundle = _bundle_queryset().get(pk=bundle.pk)
         return Response({
@@ -108,6 +123,9 @@ class BundleDetailView(APIView):
 
     def delete(self, request, pk):
         bundle = get_object_or_404(Bundle, pk=pk)
+        if getattr(request.user, "role", "") == UserRole.TEACHER:
+            approval = create_approval(request, "bundle", "delete", {"name": bundle.name}, bundle.pk)
+            return Response({"message": "Bundle deletion submitted for Prothoma super admin approval.", "approval_id": approval.pk, "status": approval.status}, status=status.HTTP_202_ACCEPTED)
         name = bundle.name
         bundle.delete()
         return Response({"message": f'Bundle "{name}" deleted successfully.'})

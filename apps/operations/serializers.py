@@ -21,6 +21,7 @@ class ApprovalRequestListSerializer(serializers.ModelSerializer):
     reviewer = serializers.SerializerMethodField()
     submitted_at = serializers.SerializerMethodField()
     action = serializers.SerializerMethodField()
+    content_payload = serializers.SerializerMethodField()
 
     class Meta:
         model = ApprovalRequest
@@ -36,6 +37,7 @@ class ApprovalRequestListSerializer(serializers.ModelSerializer):
             "submitted_at",
             "status",
             "action",
+            "content_payload",
         )
 
     def get_request(self, obj):
@@ -84,6 +86,12 @@ class ApprovalRequestListSerializer(serializers.ModelSerializer):
         # In Figma: Pending items show 'ReView', Approved/Rejected items show 'View'
         return "ReView" if obj.status == ApprovalRequest.ApprovalStatus.PENDING else "View"
 
+    def get_content_payload(self, obj):
+        payload = obj.content_payload or {}
+        if payload.get("workflow_action"):
+            return payload.get("display_changes") or payload.get("payload", {})
+        return payload
+
 
 class ApprovalRequestDetailSerializer(ApprovalRequestListSerializer):
     """
@@ -95,7 +103,6 @@ class ApprovalRequestDetailSerializer(ApprovalRequestListSerializer):
 
     class Meta(ApprovalRequestListSerializer.Meta):
         fields = ApprovalRequestListSerializer.Meta.fields + (
-            "content_payload",
             "rejection_reason",
             "reviewed_at",
             "reviewed_by",

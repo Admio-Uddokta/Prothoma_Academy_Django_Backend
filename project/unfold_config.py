@@ -65,6 +65,14 @@ UNFOLD = {
                 ],
             },
             {
+                "title": "Operations",
+                "separator": True,
+                "collapsible": False,
+                "items": [
+                    {"title": "Approval Requests", "icon": "approval", "link": reverse_lazy("admin:operations_approvalrequest_changelist")},
+                ],
+            },
+            {
                 "title": "Reviews",
                 "separator": True,
                 "collapsible": False,

@@ -10,6 +10,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.views import APIView
 
 from apps.access_management.models import ManagerProfile
+from apps.access_management.approval_views import create_approval, approval_payload
 from apps.access_management.common import _paginate
 from apps.courses.models import Course
 from apps.authentication.models import UserRole, OTP, PasswordResetSession, User
@@ -49,6 +50,10 @@ class RegisterView(APIView):
         if not serializer.is_valid():
             return api_error(serializer.errors, status.HTTP_400_BAD_REQUEST)
         user = serializer.save()
+        profile = getattr(user, "teacher_profile", None)
+        if profile:
+            profile.is_active = False
+            profile.save(update_fields=["is_active", "updated_at"])
         channel = OTP.CHANNEL_EMAIL if user.email else OTP.CHANNEL_SMS
         sent, error_message = send_user_otp(
             user,
@@ -100,6 +105,9 @@ class VerifyOTPView(APIView):
         if otp_type == "register":
             user.is_verified = True
             user.save(update_fields=["is_verified"])
+            if user.role == UserRole.TEACHER:
+                create_approval(request, "teacher_signup", "create", {"full_name": user.get_full_name()}, submitted_by=user)
+                return api_response("Account verified. Teacher access is pending Prothoma super admin approval.", approval_required=True)
             return api_response("Account verified successfully.", **get_tokens_for_user(user))
         elif otp_type == "forgot_password":
             session = PasswordResetSession.objects.create(
@@ -155,14 +163,22 @@ class LoginView(APIView):
                 "preferred_level": profile.preferred_level,
                 "preferred_group": profile.preferred_group,
             })
-        return api_response("Login successful.", user=data, **get_tokens_for_user(user))
+        return Response({
+            "status": True,
+            "success": True,
+            "message": "Login successful.",
+            "data": {
+                "user": data,
+                **get_tokens_for_user(user),
+            },
+        }, status=status.HTTP_200_OK)
 
 
 class TeacherDirectoryView(APIView):
     """Public teacher directory: list profiles or retrieve one profile by ID."""
 
     def get(self, request, pk=None):
-        profiles = TeacherProfile.objects.select_related("user").order_by("full_name", "id")
+        profiles = TeacherProfile.objects.filter(is_active=True, user__is_verified=True).select_related("user").order_by("full_name", "id")
         if pk is not None:
             profile = profiles.filter(pk=pk).first()
             if not profile:
@@ -227,7 +243,13 @@ class SettingsProfileView(APIView):
                 profile, _ = TeacherProfile.objects.get_or_create(user=user)
             serializer = TeacherProfileSerializer(profile, data=request.data, partial=partial, context={"request": request})
             if serializer.is_valid():
-                serializer.save()
+                try:
+                    payload = approval_payload(request.data)
+                except ValueError as exc:
+                    return api_error(str(exc), status.HTTP_400_BAD_REQUEST)
+                allowed_fields = {"full_name", "address", "bio", "quote", "teacher_qualification", "teacher_institution", "teacher_subject", "teacher_experience_years", "institution_name", "education", "experience_years", "teaching_subject"}
+                payload = {key: value for key, value in payload.items() if key in allowed_fields}
+                approval = create_approval(request, "teacher_profile", "update", payload, profile.pk)
                 log_activity(
                     request=request,
                     actor=user,
@@ -238,7 +260,7 @@ class SettingsProfileView(APIView):
                     subtitle="Profile settings updated",
                     description=f"{user.get_full_name()} updated their teacher profile settings.",
                 )
-                return api_response("Teacher profile updated successfully", data=serializer.data)
+                return api_response("Teacher profile update sent for Prothoma super admin approval.", data={"approval_id": approval.pk, "status": approval.status, "submitted_profile": payload})
             return api_error("Teacher profile update failed.", status.HTTP_400_BAD_REQUEST, errors=serializer.errors)
         else:
             serializer = StaffProfileSerializer(user, data=request.data, partial=partial, context={"request": request})
@@ -506,6 +528,14 @@ class TeacherGoogleOAuthLoginView(APIView):
             return api_error(error_msg, err_status)
 
         profile = getattr(user, "teacher_profile", None) or getattr(user, "profile", None)
+        if created and user.role == UserRole.TEACHER:
+            profile, _ = TeacherProfile.objects.get_or_create(user=user)
+            profile.is_active = False
+            profile.save(update_fields=["is_active", "updated_at"])
+            create_approval(request, "teacher_signup", "create", {"full_name": user.get_full_name()}, submitted_by=user)
+            return api_response("Teacher signup sent for Prothoma super admin approval.", created=True, approval_required=True, user_id=user.pk)
+        if user.role == UserRole.TEACHER and profile and not profile.is_active:
+            return api_error("Teacher account is pending Prothoma super admin approval.", status.HTTP_403_FORBIDDEN)
         picture = profile.profile_picture.url if profile and getattr(profile, "profile_picture", None) else None
         if picture and request is not None:
             picture = request.build_absolute_uri(picture)

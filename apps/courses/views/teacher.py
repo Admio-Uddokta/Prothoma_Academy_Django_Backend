@@ -18,6 +18,7 @@ from apps.courses.serializers import CourseDetailSerializer, CourseListSerialize
 from apps.courses.models import Course
 from apps.authentication.models import UserRole
 from apps.teacher_dashboard.models import TeacherAccess
+from apps.access_management.approval_views import create_approval, approval_payload
 
 # ==============================================================================
 # Category & Subcategory Management Views (Admin / Teacher Dashboard)
@@ -406,6 +407,15 @@ class CourseListView(APIView):
         serializer = CourseWriteSerializer(data=request.data, context={"request": request})
 
         if serializer.is_valid():
+            if getattr(user, "role", "") == UserRole.TEACHER:
+                try:
+                    payload = approval_payload(request.data)
+                except ValueError as exc:
+                    return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+                if "teachers" not in payload:
+                    payload["teachers"] = [profile.pk]
+                approval = create_approval(request, "course", "create", payload)
+                return Response({"message": "Course submitted for Prothoma super admin approval.", "approval_id": approval.pk, "status": approval.status}, status=status.HTTP_202_ACCEPTED)
             course = serializer.save()
             data = CourseDetailSerializer(course, context={"request": request}).data
             return Response(
@@ -448,6 +458,13 @@ class CourseDetailView(APIView):
         serializer = CourseWriteSerializer(course, data=request.data, partial=True, context={"request": request})
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        if getattr(request.user, "role", "") == UserRole.TEACHER:
+            try:
+                payload = approval_payload(request.data)
+            except ValueError as exc:
+                return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            approval = create_approval(request, "course", "update", payload, course.pk)
+            return Response({"message": "Course update submitted for Prothoma super admin approval.", "approval_id": approval.pk, "status": approval.status}, status=status.HTTP_202_ACCEPTED)
         course = serializer.save()
         return Response({
             "message": "Course updated successfully",
@@ -456,6 +473,9 @@ class CourseDetailView(APIView):
 
     def delete(self, request, course_id):
         course = self.get_object(request, course_id)
+        if getattr(request.user, "role", "") == UserRole.TEACHER:
+            approval = create_approval(request, "course", "delete", {"name": course.name}, course.pk)
+            return Response({"message": "Course deletion submitted for Prothoma super admin approval.", "approval_id": approval.pk, "status": approval.status}, status=status.HTTP_202_ACCEPTED)
         course_name = course.name
         course.delete()
         return Response({"message": f'"{course_name}" deleted successfully'}, status=status.HTTP_200_OK)

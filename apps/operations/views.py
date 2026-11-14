@@ -10,6 +10,8 @@ from rest_framework.views import APIView
 
 from apps.access_management.common import _paginate
 from apps.access_management.permissions import HasCustomPermission, has_custom_permission
+from apps.access_management.permissions import is_super_admin
+from apps.access_management.approval_views import apply_approval_request
 from apps.authentication.models import OTP, User, UserRole
 from apps.authentication.utils.common import api_error, api_response
 from apps.courses.models import Course
@@ -219,7 +221,22 @@ class AdminApprovalActionView(APIView):
         action = serializer.validated_data["action"]
         now = timezone.now()
 
+        has_staged_change = bool((approval.content_payload or {}).get("workflow_action"))
+        if has_staged_change and not is_super_admin(request.user):
+            return api_error("Only Prothoma super admins can approve or reject this request.", status.HTTP_403_FORBIDDEN)
+        if approval.status != ApprovalRequest.ApprovalStatus.PENDING:
+            return api_error("This approval request has already been reviewed.", status.HTTP_409_CONFLICT)
+
         if action == "approve":
+            if has_staged_change:
+                try:
+                    apply_approval_request(approval, request)
+                except Exception as exc:
+                    return api_error(
+                        message="Could not apply the requested change.",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        errors=getattr(exc, "detail", str(exc)),
+                    )
             approval.status = ApprovalRequest.ApprovalStatus.APPROVED
             approval.rejection_reason = ""
             approval.reviewed_at = now

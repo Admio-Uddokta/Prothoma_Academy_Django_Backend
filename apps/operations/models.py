@@ -26,6 +26,9 @@ class ApprovalRequest(models.Model):
         VIDEO = "video", "Video"
         COURSE = "course", "Course"
         PROFILE = "profile", "Profile"
+        BUNDLE = "bundle", "Bundle"
+        MANUAL_ENROLLMENT = "manual_enrollment", "Manual Enrollment"
+        TEACHER_SIGNUP = "teacher_signup", "Teacher Signup"
 
     class ApprovalStatus(models.TextChoices):
         PENDING = "pending", "Pending"
