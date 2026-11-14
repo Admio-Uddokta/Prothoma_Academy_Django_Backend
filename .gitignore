@@ -6,7 +6,9 @@ __pycache__/
 venv/
 
 # Environment files
-
+# .env
+# .env.local
+# .env.*.local
 
 # Django build/runtime
 staticfiles/
@@ -29,7 +31,7 @@ db.sqlite3
 *.swo
 
 # OS files
-.DS_Store   
+.DS_Store
 
 # AI
 .codex/
@@ -38,9 +40,11 @@ db.sqlite3
 # media
 media/
 
-# firebase-service-account.json
+# logs
+logs/
+*.log
 
-
+# Temporary files
 move_content.py
 backlog.md
 repomix-output.xml

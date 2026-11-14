@@ -1,3 +1,4 @@
+import re
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -56,7 +57,7 @@ class StudentSubmitPaymentFormView(APIView):
         )
 
     def post(self, request, course_id):
-        
+
         # Check that is already submitted or not
         payment_submissions = PaymentSubmission.objects.filter(user=request.user, course_id=course_id, status=PaymentSubmissionStatus.PENDING)
         if payment_submissions.exists():
@@ -88,9 +89,44 @@ class StudentSubmitPaymentFormView(APIView):
                 {"message": "Please provide a transaction ID."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        # Validate transaction ID format (alphanumeric, 8-30 characters)
+        if not re.match(r'^[A-Za-z0-9]{8,30}$', transaction_id):
+            return Response(
+                {"message": "Invalid transaction ID format. Must be 8-30 alphanumeric characters."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Check for duplicate transaction ID (already approved)
+        if PaymentSubmission.objects.filter(
+            transaction_id=transaction_id,
+            status=PaymentSubmissionStatus.APPROVED
+        ).exists():
+            return Response(
+                {"message": "This transaction ID has already been used for an approved payment."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Check for duplicate transaction ID (pending review)
+        if PaymentSubmission.objects.filter(
+            transaction_id=transaction_id,
+            status=PaymentSubmissionStatus.PENDING
+        ).exclude(user=request.user).exists():
+            return Response(
+                {"message": "This transaction ID is already under review."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         if not bkash_phone_number:
             return Response(
                 {"message": "Please provide your Bkash number."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Validate Bangladesh phone number format (11 digits starting with 01)
+        if not re.match(r'^01[3-9]\d{8}$', bkash_phone_number):
+            return Response(
+                {"message": "Invalid phone number. Must be a valid Bangladesh mobile number (01XXXXXXXXX)."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

@@ -79,6 +79,12 @@ def _otp_window_key(contact):
     return f"otp_window_{str(contact).lower().strip()}"
 
 
+def _otp_daily_key(contact):
+    """Generate daily tracking key for OTP attempts."""
+    today = timezone.localdate().isoformat()
+    return f"otp_daily_{str(contact).lower().strip()}_{today}"
+
+
 def _is_otp_locked(user_or_contact, kind="send"):
     if isinstance(user_or_contact, str):
         return bool(cache.get(_otp_lock_key(user_or_contact)))
@@ -87,14 +93,28 @@ def _is_otp_locked(user_or_contact, kind="send"):
 
 def _register_otp_event(user_or_contact, kind="send"):
     window_timeout = getattr(settings, "OTP_WINDOW_SECONDS", getattr(settings, "OTP_ATTEMPT_WINDOW", 300))
-    max_attempts = getattr(settings, "OTP_MAX_ATTEMPTS", getattr(settings, "OTP_ATTEMPT_LIMIT", 5))
-    lock_timeout = getattr(settings, "OTP_LOCK_SECONDS", getattr(settings, "OTP_LOCKOUT_SECONDS", 600))
+    max_attempts = getattr(settings, "OTP_MAX_ATTEMPTS", getattr(settings, "OTP_ATTEMPT_LIMIT", 3))  # Changed default from 5 to 3
+    lock_timeout = getattr(settings, "OTP_LOCK_SECONDS", getattr(settings, "OTP_LOCKOUT_SECONDS", 3600))  # Changed from 600 to 3600
+    max_daily_attempts = getattr(settings, "OTP_MAX_DAILY_ATTEMPTS", 10)
 
     if isinstance(user_or_contact, str):
         window_key = _otp_window_key(user_or_contact)
         lock_key = _otp_lock_key(user_or_contact)
+        daily_key = _otp_daily_key(user_or_contact)
+
+        # Check daily limit first
+        daily_count = cache.get(daily_key, 0)
+        if daily_count >= max_daily_attempts:
+            cache.set(lock_key, True, timeout=86400)  # Lock for 24 hours
+            return False
+
+        # Check window attempts
         attempts = cache.get(window_key, 0) + 1
         cache.set(window_key, attempts, timeout=window_timeout)
+
+        # Update daily counter
+        cache.set(daily_key, daily_count + 1, timeout=86400)  # 24 hours
+
         if attempts >= max_attempts:
             cache.set(lock_key, True, timeout=lock_timeout)
             return False
@@ -102,8 +122,21 @@ def _register_otp_event(user_or_contact, kind="send"):
 
     count_key = _rate_limit_key(user_or_contact, kind, "count")
     lock_key = _rate_limit_key(user_or_contact, kind, "lock")
+    daily_key = _rate_limit_key(user_or_contact, kind, "daily")
+
+    # Check daily limit for user
+    daily_count = cache.get(daily_key, 0)
+    if daily_count >= max_daily_attempts:
+        cache.set(lock_key, True, timeout=86400)  # Lock for 24 hours
+        return False
+
+    # Check window attempts
     attempts = cache.get(count_key, 0) + 1
     cache.set(count_key, attempts, timeout=window_timeout)
+
+    # Update daily counter
+    cache.set(daily_key, daily_count + 1, timeout=86400)  # 24 hours
+
     if attempts >= max_attempts:
         cache.set(lock_key, True, timeout=lock_timeout)
         return False
@@ -114,10 +147,12 @@ def _clear_otp_limits(user_or_contact, *kinds):
     if isinstance(user_or_contact, str):
         cache.delete(_otp_window_key(user_or_contact))
         cache.delete(_otp_lock_key(user_or_contact))
+        cache.delete(_otp_daily_key(user_or_contact))
         return
     for kind in (kinds or ["send", "verify"]):
         cache.delete(_rate_limit_key(user_or_contact, kind, "count"))
         cache.delete(_rate_limit_key(user_or_contact, kind, "lock"))
+        cache.delete(_rate_limit_key(user_or_contact, kind, "daily"))
 
 
 def can_attempt_otp(user, kind="send"):

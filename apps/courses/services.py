@@ -16,8 +16,14 @@ def has_course_access(user, course):
 def get_module_access(user, module):
     """Return the access state for a module in the learning flow.
 
-    The first published module is a public preview. Every later module
-    requires an active enrollment; anonymous users must log in first.
+    Business Logic:
+    - Module browsing: Everyone can see module list/details
+    - Content access: Must be logged in
+    - First module content: Free after login
+    - Other modules content: Requires enrollment
+
+    The first published module is free after login.
+    Every later module requires an active enrollment.
     """
     first_module_id = (
         Module.objects.filter(course=module.course, is_published=True)
@@ -25,14 +31,24 @@ def get_module_access(user, module):
         .values_list("id", flat=True)
         .first()
     )
+
+    # First module: Free after login
     if module.id == first_module_id:
+        if not user or not user.is_authenticated:
+            return {
+                "is_accessible": False,
+                "status": "login_required",
+                "requires_login": True,
+                "requires_purchase": False,
+            }
         return {
             "is_accessible": True,
-            "status": "public_preview",
+            "status": "free_preview",
             "requires_login": False,
             "requires_purchase": False,
         }
 
+    # Other modules: Requires login first
     if not user or not user.is_authenticated:
         return {
             "is_accessible": False,
@@ -41,6 +57,7 @@ def get_module_access(user, module):
             "requires_purchase": False,
         }
 
+    # Check if user has purchased
     if has_course_access(user, module.course):
         return {
             "is_accessible": True,
@@ -49,6 +66,7 @@ def get_module_access(user, module):
             "requires_purchase": False,
         }
 
+    # Logged in but not purchased
     return {
         "is_accessible": False,
         "status": "purchase_required",

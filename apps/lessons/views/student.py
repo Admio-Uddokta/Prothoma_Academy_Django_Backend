@@ -166,11 +166,26 @@ class ModuleDetailView(APIView):
 
 
 class ModuleContentDetailView(APIView):
-    """Return full content only after a student selects a module list item."""
+    """Return full content only after a student selects a module list item.
 
-    # permission_classes = [IsAuthenticated]
+    Business Logic:
+    - Module list/details: Free for everyone (browsing)
+    - Content access (lesson/video/mcq/cq): Requires login
+    - First module content: Free after login
+    - Other modules content: Requires enrollment
+    """
 
     def get(self, request, content_type, content_id):
+        # Step 1: Check if user is authenticated
+        if not request.user.is_authenticated:
+            return Response(
+                {
+                    "message": "Please login to access course content.",
+                    "requires_login": True,
+                },
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
         original_content_type = content_type.lower()
         content_type = original_content_type
 
@@ -227,12 +242,22 @@ class ModuleContentDetailView(APIView):
         if not content or not module:
             return Response({"message": "Content not found."}, status=status.HTTP_404_NOT_FOUND)
 
+        # Step 2: Check module access (after login check)
         access = get_module_access(request.user, module)
         if not access["is_accessible"]:
-            return Response(
-                {"message": "Purchase this course to unlock this content."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            if access["requires_purchase"]:
+                return Response(
+                    {
+                        "message": "Purchase this course to unlock this content.",
+                        "requires_purchase": True,
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            else:
+                return Response(
+                    {"message": "You don't have access to this content."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         # Opening a lesson detail is the student's latest learning activity,
         # and this endpoint treats the opened lesson as completed.

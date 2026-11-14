@@ -20,7 +20,9 @@ def _cast_debug(value):
 
 SECRET_KEY = config('SECRET_KEY', default='django-insecure-change-me')
 DEBUG = config('DEBUG', default=True, cast=_cast_debug)
-ALLOWED_HOSTS = ["api.prothomaacademy.com", "*"]
+ALLOWED_HOSTS = [
+    "api.prothomaacademy.com",
+    "*",]
 
 
 CORS_ALLOWED_ORIGINS = [
@@ -188,11 +190,13 @@ GOOGLE_OAUTH_CLIENT_ID = config('GOOGLE_OAUTH_CLIENT_ID', default='')
 
 
 
-OTP_ATTEMPT_WINDOW = config('OTP_ATTEMPT_WINDOW', default=300, cast=int)
-OTP_ATTEMPT_LIMIT = config('OTP_ATTEMPT_LIMIT', default=5, cast=int)
-OTP_LOCKOUT_SECONDS = config('OTP_LOCKOUT_SECONDS', default=600, cast=int)
-OTP_RESEND_WINDOW = config('OTP_RESEND_WINDOW', default=900, cast=int)
-OTP_RESEND_LIMIT = config('OTP_RESEND_LIMIT', default=3, cast=int)
+# OTP Security Settings - Enhanced Rate Limiting
+OTP_ATTEMPT_WINDOW = config('OTP_ATTEMPT_WINDOW', default=300, cast=int)      # 5 minutes
+OTP_ATTEMPT_LIMIT = config('OTP_ATTEMPT_LIMIT', default=3, cast=int)          # Reduced from 5 to 3 attempts
+OTP_LOCKOUT_SECONDS = config('OTP_LOCKOUT_SECONDS', default=3600, cast=int)   # Increased from 10 min to 1 hour
+OTP_RESEND_WINDOW = config('OTP_RESEND_WINDOW', default=900, cast=int)        # 15 minutes
+OTP_RESEND_LIMIT = config('OTP_RESEND_LIMIT', default=3, cast=int)            # 3 resends per window
+OTP_MAX_DAILY_ATTEMPTS = config('OTP_MAX_DAILY_ATTEMPTS', default=10, cast=int)  # New: Daily limit
 
 
 # SMS settings
@@ -218,3 +222,67 @@ SIMPLE_JWT = {
 }
 
 
+# ─── Logging (Production only) ────────────────────────────────────────────────
+if not DEBUG:
+    LOGS_DIR = BASE_DIR / 'logs'
+    LOGS_DIR.mkdir(exist_ok=True)
+
+    LOGGING = {
+        'version': 1,
+        'disable_existing_loggers': False,
+
+        'formatters': {
+            'standard': {
+                'format': '[{asctime}] {levelname} {name}: {message}',
+                'style': '{',
+                'datefmt': '%Y-%m-%d %H:%M:%S',
+            },
+        },
+
+        'handlers': {
+            'console': {
+                'class': 'logging.StreamHandler',
+                'formatter': 'standard',
+            },
+            'general': {
+                'class': 'logging.handlers.RotatingFileHandler',
+                'filename': LOGS_DIR / 'general.log',
+                'maxBytes': 1024 * 1024 * 5,  # 5 MB
+                'backupCount': 5,
+                'formatter': 'standard',
+            },
+            'security': {
+                'class': 'logging.handlers.RotatingFileHandler',
+                'filename': LOGS_DIR / 'security.log',
+                'maxBytes': 1024 * 1024 * 5,  # 5 MB
+                'backupCount': 10,
+                'formatter': 'standard',
+            },
+            'errors': {
+                'class': 'logging.handlers.RotatingFileHandler',
+                'filename': LOGS_DIR / 'errors.log',
+                'level': 'ERROR',
+                'maxBytes': 1024 * 1024 * 5,  # 5 MB
+                'backupCount': 10,
+                'formatter': 'standard',
+            },
+        },
+
+        'loggers': {
+            'apps': {
+                'handlers': ['console', 'general', 'errors'],
+                'level': 'INFO',
+                'propagate': False,
+            },
+            'django.security': {
+                'handlers': ['console', 'security', 'errors'],
+                'level': 'WARNING',
+                'propagate': False,
+            },
+            'django': {
+                'handlers': ['console', 'errors'],
+                'level': 'WARNING',
+                'propagate': False,
+            },
+        },
+    }
