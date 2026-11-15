@@ -18,16 +18,7 @@ from apps.mcqs.serializers import (
     CourseMCQQuestionSerializer, CQAttemptSerializer,
 )
 from apps.mcqs.models import CourseCQQuestion, CourseMCQQuestion
-
-
-def _copy_request_data(data):
-    """Make request data mutable without deepcopying uploaded file handles."""
-    if isinstance(data, QueryDict):
-        copied = QueryDict("", mutable=True, encoding=data.encoding)
-        for key, values in data.lists():
-            copied.setlist(key, values)
-        return copied
-    return dict(data)
+from apps.teacher_dashboard.utils import _copy_request_data, get_teacher_profile_or_404
 
 
 
@@ -75,13 +66,10 @@ class MCQListView(APIView):
         )
 
     def get(self, request):
+        profile, err = get_teacher_profile_or_404(request)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-        if not profile and not user.is_staff:
-            return Response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
 
         # course_id = request.query_params.get("course_id")
         # module_id = request.query_params.get("module_id")
@@ -129,13 +117,10 @@ class MCQListView(APIView):
         )
 
     def post(self, request):
+        profile, err = get_teacher_profile_or_404(request)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-        if not profile and not user.is_staff:
-            return Response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
 
         payload = _copy_request_data(request.data)
 
@@ -160,13 +145,10 @@ class MCQListView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def patch(self, request):
+        profile, err = get_teacher_profile_or_404(request)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-        if not profile and not user.is_staff:
-            return Response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
 
         mcq_id = request.query_params.get("mcq_id")
         if not mcq_id:
@@ -200,13 +182,10 @@ class MCQListView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request):
+        profile, err = get_teacher_profile_or_404(request)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-        if not profile and not user.is_staff:
-            return Response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
 
         mcq_id = request.query_params.get("mcq_id")
         if not mcq_id:
@@ -783,12 +762,10 @@ class McqQuestionsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def _get_mcq(self, request, mcq_id):
+        profile, err = get_teacher_profile_or_404(request)
+        if err:
+            return None, err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-        if not profile and not user.is_staff:
-            return None, Response(
-                {"message": "Teacher profile not found."}, status=status.HTTP_404_NOT_FOUND
-            )
 
         queryset = CourseMCQ.objects.all()
         if not user.is_staff:

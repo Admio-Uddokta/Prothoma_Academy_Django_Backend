@@ -9,129 +9,27 @@ from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_http_methods
 from django.http import JsonResponse, QueryDict
 from django.utils.text import slugify
+
+from apps.access_management.common import _paginate
 from apps.authentication.utils.common import api_response, api_error
+from apps.courses.models import Course
 from apps.lessons.models import Lesson, Module, ModuleVideoLecture, LessonResource, LessonResourceType
 from apps.lessons.serializers import ModuleVideoLectureSerializer, LessonCreateSerializer, LessonSerializer, ModuleSerializer
 from apps.lessons.services import ensure_primary_lesson
-from apps.courses.models import Course
 from apps.teacher_dashboard.models import TeacherProfile
-from apps.access_management.common import _paginate
-import json
-from django.http import JsonResponse
-from django.shortcuts import get_object_or_404
-from django.views.decorators.http import require_http_methods
-from django.utils.text import slugify
-from apps.lessons.models import LessonResource, LessonResourceType
-from apps.lessons.services import ensure_primary_lesson
+from apps.teacher_dashboard.utils import _copy_request_data, get_teacher_profile_or_404
 
-
-def _copy_request_data(data):
-    """Make request data mutable without deep-copying uploaded file handles."""
-    if isinstance(data, QueryDict):
-        copied = QueryDict("", mutable=True, encoding=data.encoding)
-        for key, values in data.lists():
-            copied.setlist(key, values)
-        return copied
-    return dict(data)
-
-# def _serialize_resource(resource):
-#     file_url = resource.file.url if resource.file else ""
-#     youtube_embed_url = resource.get_youtube_embed_url()
-#     content_type = resource.content_type
-#     if content_type == LessonResourceType.VIDEO and youtube_embed_url:
-#         content_type = "youtube"
-#     external_url = resource.external_url or ""
-#     if resource.content_type == LessonResourceType.IMAGE:
-#         image_url = file_url or external_url
-#     elif resource.content_type == LessonResourceType.AUDIO:
-#         image_url = ""
-#         audio_url = file_url or external_url
-#     else:
-#         image_url = ""
-#         audio_url = ""
-#     video_url = file_url or external_url if resource.content_type == LessonResourceType.VIDEO else ""
-#     return {
-#         "ok": True,
-#         "id": resource.id,
-#         "lesson_id": resource.lesson_id,
-#         "module_id": resource.lesson.module_id,
-#         "title": resource.title,
-#         "content_type": content_type,
-#         "text_content": resource.text_content or "",
-#         "file_url": file_url,
-#         "image_url": image_url,
-#         "audio_url": audio_url,
-#         "video_url": video_url,
-#         "youtube_url": external_url if resource.get_youtube_embed_url() else "",
-#         "youtube_embed_url": youtube_embed_url,
-#         "external_url": external_url,
-#         "embed_url": resource.embed_url or "",
-#         "duration_seconds": resource.duration_seconds,
-#         "created_at": resource.created_at.isoformat(),
-#     }
-
-# def _parse_api_payload(request):
-#     data = {}
-#     files = request.FILES
-#     if request.content_type and "multipart/form-data" in request.content_type:
-#         data = request.POST.dict()
-#     elif request.body:
-#         try:
-#             data = json.loads(request.body.decode("utf-8"))
-#         except (ValueError, UnicodeDecodeError):
-#             return {}, {}, JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
-#     return data, files, None
-
-# def _build_resource_slug(title, lesson):
-#     base = slugify(title) or "resource"
-#     slug = base
-#     counter = 1
-#     while lesson.resources.exclude(pk=getattr(lesson, "pk", None)).filter(slug=slug).exists():
-#         slug = f"{base}-{counter}"
-#         counter += 1
-#     return slug
-
-# @require_http_methods(["POST"])
-# def api_ic_create(request, module_id):
-#     module = get_object_or_404(Module, id=module_id)
-#     lesson = ensure_primary_lesson(module)
-#     data, files, error = _parse_api_payload(request)
-#     if error:
-#         return error
-#     resource = LessonResource(
-#         lesson=lesson,
-#         title=(data.get("title") or "Untitled").strip() or "Untitled",
-#         content_type=data.get("content_type", LessonResourceType.TEXT),
-#         order=lesson.resources.count() + 1,
-#         is_preview=lesson.is_preview,
-#         is_published=True,
-#         text_content=data.get("text_content", ""),
-#         external_url=data.get("youtube_url") or data.get("external_url") or "",
-#         embed_url=data.get("embed_url") or "",
-#     )
-#     uploaded_file = files.get("image") or files.get("audio") or files.get("video") or files.get("file")
-#     if uploaded_file:
-#         resource.file = uploaded_file
-#     if resource.content_type == LessonResourceType.VIDEO and data.get("video_url"):
-#         resource.external_url = data.get("video_url")
-#     resource.slug = _build_resource_slug(resource.title, lesson)
-#     resource.save()
-#     return JsonResponse(_serialize_resource(resource), status=201)
 
 class ModuleListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, course_id=None):
+        profile, err = get_teacher_profile_or_404(request, use_api_response=True)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
         course_id = course_id or request.query_params.get("course_id")
         module_id = request.query_params.get("module_id")
-
-        if not profile and not user.is_staff:
-            return api_response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
 
         if course_id:
             courses = Course.objects.all()
@@ -177,16 +75,11 @@ class ModuleListView(APIView):
             status=status.HTTP_200_OK,
         )
     def post(self, request):
+        profile, err = get_teacher_profile_or_404(request, use_api_response=True)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-
         course_id = request.query_params.get("course_id")
-
-        if not profile and not user.is_staff:
-            return api_response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
 
         try:
             if user.is_staff:
@@ -214,17 +107,12 @@ class ModuleListView(APIView):
         return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def patch(self, request):
+        profile, err = get_teacher_profile_or_404(request, use_api_response=True)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-
         course_id = request.query_params.get("course_id")
         module_id = request.query_params.get("module_id")
-
-        if not profile and not user.is_staff:
-            return api_response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
 
         try:
             if user.is_staff:
@@ -255,15 +143,10 @@ class ModuleListView(APIView):
         return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request):
+        profile, err = get_teacher_profile_or_404(request, use_api_response=True)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-
-        if not profile and not user.is_staff:
-            return api_response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
-
         course_id = request.query_params.get("course_id")
         module_id = request.query_params.get("module_id")
 
@@ -295,14 +178,10 @@ class LessonListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        profile, err = get_teacher_profile_or_404(request)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-
-        if not profile and not user.is_staff:
-            return Response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
 
         lesson_id = request.query_params.get("lesson_id")
         # module_id = request.query_params.get("module_id")
@@ -364,14 +243,10 @@ class LessonListView(APIView):
             status=status.HTTP_200_OK,
         )
     def post(self, request):
+        profile, err = get_teacher_profile_or_404(request, use_api_response=True)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-
-        if not profile and not user.is_staff:
-            return api_response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
 
         module_id = request.query_params.get("module_id")
         if not module_id:
@@ -427,14 +302,10 @@ class LessonListView(APIView):
 
 
     def patch(self, request):
+        profile, err = get_teacher_profile_or_404(request, use_api_response=True)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-
-        if not profile and not user.is_staff:
-            return api_response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
 
         lesson_id = request.query_params.get("lesson_id")
         if not lesson_id:
@@ -484,14 +355,10 @@ class LessonListView(APIView):
         )
 
     def delete(self, request):
+        profile, err = get_teacher_profile_or_404(request, use_api_response=True)
+        if err:
+            return err
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-
-        if not profile and not user.is_staff:
-            return api_response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
 
         lesson_id = request.query_params.get("lesson_id")
         if not lesson_id:
@@ -530,17 +397,9 @@ class NextResourceIdView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        profile = getattr(request.user, "teacher_profile", None)
-
-        category = request.query_params.get("category")
-        subcategory = request.query_params.get("subcategory")
-        course = request.query_params.get("course")
-
-        if not profile:
-            return api_response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+        profile, err = get_teacher_profile_or_404(request, use_api_response=True)
+        if err:
+            return err
 
         # Build base queryset
         queryset = LessonResource.objects.all()

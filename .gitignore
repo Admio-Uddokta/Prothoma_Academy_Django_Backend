@@ -48,3 +48,5 @@ logs/
 move_content.py
 backlog.md
 repomix-output.xml
+
+CODE_OPTIMIZATION_GUIDE.md

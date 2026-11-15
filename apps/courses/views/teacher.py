@@ -18,6 +18,7 @@ from apps.courses.serializers import CourseDetailSerializer, CourseListSerialize
 from apps.courses.models import Course
 from apps.authentication.models import UserRole
 from apps.teacher_dashboard.models import TeacherAccess
+from apps.teacher_dashboard.utils import get_teacher_profile_or_404
 from apps.access_management.approval_views import create_approval, approval_payload
 
 # ==============================================================================
@@ -348,16 +349,13 @@ class CourseListView(APIView):
 
     def get(self, request):
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
+        profile, err = get_teacher_profile_or_404(request)
         if user.is_staff or user.is_superuser or getattr(user, "role", "") in (UserRole.SUPER_ADMIN, UserRole.ADMIN):
             courses = Course.objects.select_related("subcategory__category")
         elif profile:
             courses = Course.objects.filter(Q(teacher=profile) | Q(teachers=profile)).select_related("subcategory__category").distinct()
         else:
-            return Response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            return err
 
         search = request.query_params.get("search", "").strip()
         if search:
@@ -396,13 +394,9 @@ class CourseListView(APIView):
 
     def post(self, request):
         user = request.user
-        profile = getattr(user, "teacher_profile", None)
-
-        if not profile and not (user.is_staff or user.is_superuser):
-            return Response(
-                {"message": "Teacher profile not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+        profile, err = get_teacher_profile_or_404(request)
+        if err:
+            return err
 
         serializer = CourseWriteSerializer(data=request.data, context={"request": request})
 
