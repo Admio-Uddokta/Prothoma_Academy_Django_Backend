@@ -1,7 +1,7 @@
 from django.urls import path
 from apps.operations.views import (
     AdminApprovalActionView,
-    AdminApprovalApproveView,
+    # AdminApprovalApproveView,
     AdminApprovalDetailView,
     AdminApprovalListView,
     AdminApprovalRejectView,
@@ -18,7 +18,7 @@ urlpatterns = [
     path("approvals/stats/", AdminApprovalStatsView.as_view(), name="teacher_approvals_stats"),
     path("approvals/<int:pk>/", AdminApprovalDetailView.as_view(), name="teacher_approval_detail"),
     path("approvals/<int:pk>/action/", AdminApprovalActionView.as_view(), name="teacher_approval_action"),
-    path("approvals/<int:pk>/approve/", AdminApprovalApproveView.as_view(), name="teacher_approval_approve"),
+    # path("approvals/<int:pk>/approve/", AdminApprovalApproveView.as_view(), name="teacher_approval_approve"),
     path("approvals/<int:pk>/reject/", AdminApprovalRejectView.as_view(), name="teacher_approval_reject"),
 
     # Device Sessions

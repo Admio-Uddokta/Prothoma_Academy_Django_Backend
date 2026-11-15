@@ -8,27 +8,26 @@ class ApprovalRequest(models.Model):
     """
     Unified Polymorphic Approval Request model for Prothoma Academy
     (Figma: OPERATIONS -> Approvals #1066:14513 & #1066:15674).
-    Supports review and approval lifecycle for:
-      - Module
-      - Lesson
-      - MCQ (Quiz / Practice)
-      - CQ (Creative Questions)
-      - Video
+    Only live request types are:
+      - Teacher Profile (Teacher profile updates)
+      - Teacher Signup (New teacher account approval)
       - Course
-      - Profile (Teacher profile updates)
+      - Bundle
+      - Enrollment (Manual enrollment approval)
     """
 
     class RequestType(models.TextChoices):
+        COURSE = "course", "Course"
+        BUNDLE = "bundle", "Bundle"
+        PROFILE = "profile", "Teacher Profile"
+        MANUAL_ENROLLMENT = "manual_enrollment", "Enrollment"
+        TEACHER_SIGNUP = "teacher_signup", "Teacher Signup"
+        # Legacy types kept for backward compatibility with old rows
         MODULE = "module", "Module"
         LESSON = "lesson", "Lesson"
         MCQ = "mcq", "MCQ"
         CQ = "cq", "CQ"
         VIDEO = "video", "Video"
-        COURSE = "course", "Course"
-        PROFILE = "profile", "Profile"
-        BUNDLE = "bundle", "Bundle"
-        MANUAL_ENROLLMENT = "manual_enrollment", "Manual Enrollment"
-        TEACHER_SIGNUP = "teacher_signup", "Teacher Signup"
 
     class ApprovalStatus(models.TextChoices):
         PENDING = "pending", "Pending"

@@ -21,7 +21,6 @@ class ApprovalRequestListSerializer(serializers.ModelSerializer):
     reviewer = serializers.SerializerMethodField()
     submitted_at = serializers.SerializerMethodField()
     action = serializers.SerializerMethodField()
-    content_payload = serializers.SerializerMethodField()
 
     class Meta:
         model = ApprovalRequest
@@ -30,14 +29,11 @@ class ApprovalRequestListSerializer(serializers.ModelSerializer):
             "request",
             "type",
             "type_display",
-            "course_name",
-            "category_name",
             "submitted_by",
             "reviewer",
             "submitted_at",
             "status",
             "action",
-            "content_payload",
         )
 
     def get_request(self, obj):
@@ -100,9 +96,11 @@ class ApprovalRequestDetailSerializer(ApprovalRequestListSerializer):
     """
     reviewed_at = serializers.SerializerMethodField()
     reviewed_by = serializers.SerializerMethodField()
+    content_payload = serializers.SerializerMethodField()
 
     class Meta(ApprovalRequestListSerializer.Meta):
         fields = ApprovalRequestListSerializer.Meta.fields + (
+            "content_payload",
             "rejection_reason",
             "reviewed_at",
             "reviewed_by",

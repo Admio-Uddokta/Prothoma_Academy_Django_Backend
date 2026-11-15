@@ -255,6 +255,37 @@ class AdminApprovalActionView(APIView):
 
             msg = f"{approval.get_request_type_display()} '{approval.title}' has been rejected."
 
+            # Teacher signup rejects: remove the pending account entirely from the database.
+            # Only an activity log entry remains.
+            if approval.request_type == ApprovalRequest.RequestType.TEACHER_SIGNUP and approval.submitted_by_id:
+                owner = approval.submitted_by
+                owner_email = owner.email or ""
+                owner_name = owner.get_full_name() or owner_email
+                try:
+                    owner.delete()
+                    log_activity(
+                        request=request,
+                        actor=request.user,
+                        category="security",
+                        title="Teacher signup rejected — account removed",
+                        subtitle=owner_name,
+                        action="approval.teacher_signup_rejected",
+                        resource="Accounts",
+                        description=f"Teacher signup for {owner_name} ({owner_email}) was rejected and the account was deleted. Reason: {reason}",
+                        details={"approval_id": approval.id, "type": "teacher_signup", "teacher_email": owner_email, "rejection_reason": reason},
+                    )
+                    msg = f"Teacher signup for {owner_name} rejected. The account was removed."
+                except Exception:
+                    pass
+
+        if action == "reject" and approval.request_type == ApprovalRequest.RequestType.TEACHER_SIGNUP:
+            # Row was deleted by the cascade; return a message-only response.
+            return api_response(
+                message=msg,
+                status_code=status.HTTP_200_OK,
+                data={"approval_id": approval.id, "type": "teacher_signup", "status": "rejected"},
+            )
+
         return api_response(
             message=msg,
             status_code=status.HTTP_200_OK,

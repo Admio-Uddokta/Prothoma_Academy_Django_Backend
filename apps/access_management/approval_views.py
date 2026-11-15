@@ -57,11 +57,38 @@ def create_approval(request, request_type, action, payload=None, target_id=None,
                 "current": profile.phone_number or owner.phone_number or "",
                 "new": proposed.get("phone_number", profile.phone_number or owner.phone_number or ""),
             }
-    title = payload.get("name") or payload.get("full_name") or {
-        "teacher_profile": "Teacher profile update",
-        "teacher_signup": "Teacher signup",
-        "manual_enrollment": "Manual enrollment",
-    }.get(request_type, request_type.replace("_", " ").title())
+    owner_name = str(owner.get_full_name() or owner.email)
+    action_label = {"create": "add", "update": "update", "delete": "delete"}.get(str(action).lower(), str(action))
+    subtitle = f"{action_label.capitalize()} request"
+
+    title = payload.get("name")
+    if not title:
+        if request_type == "teacher_profile":
+            owner_name = str(owner.get_full_name() or owner.email)
+            title = f"{payload.get('full_name') or owner_name} — Profile Update"
+        elif request_type == "teacher_signup":
+            owner_name = str(owner.get_full_name() or owner.email)
+            title = f"{payload.get('full_name') or owner_name} — Teacher Signup"
+        elif request_type in ("course", "bundle") and target_id:
+            from apps.courses.models import Course, Bundle
+            model = Course if request_type == "course" else Bundle
+            title = model.objects.filter(pk=target_id).values_list("name", flat=True).first()
+        elif request_type == "manual_enrollment":
+            from apps.authentication.models import User
+            from apps.courses.models import Course
+            student = User.objects.filter(pk=payload.get("user_id")).first()
+            student_name = (student.get_full_name() or student.email) if student else "Student"
+            course = Course.objects.filter(pk=payload.get("course_id")).first()
+            course_name = course.name if course else "Course"
+            title = f"{student_name} — {course_name}"
+
+    if not title:
+        title = payload.get("full_name") or {
+            "teacher_profile": "Teacher profile update",
+            "teacher_signup": "Teacher signup",
+            "manual_enrollment": "Manual enrollment",
+        }.get(request_type, str(request_type).replace("_", " ").title())
+
     content_payload = {
         "workflow_action": action,
         "target_id": target_id,
@@ -71,9 +98,9 @@ def create_approval(request, request_type, action, payload=None, target_id=None,
         content_payload["display_changes"] = display_changes
     return create_approval_request(
         title=str(title)[:255],
-        subtitle=f"{action.title()} request awaiting Prothoma super admin review",
+        subtitle=subtitle,
         request_type={"teacher_profile": "profile", "manual_enrollment": "manual_enrollment"}.get(request_type, request_type),
-        course_name=str(payload.get("name", ""))[:255] if request_type in ("course", "bundle") else "",
+        course_name=str(title)[:255] if request_type in ("course", "bundle") else "",
         submitted_by=owner,
         content_payload=content_payload,
         request=request,
