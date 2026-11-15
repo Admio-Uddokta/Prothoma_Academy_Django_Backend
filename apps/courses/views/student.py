@@ -4,6 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.access_management.common import filter_by_int_id
 from apps.courses.models import Bundle, Category, Course, Subcategory
 from apps.courses.serializers import (
     CategorySerializer,
@@ -51,17 +52,10 @@ class StudentCourseListView(APIView):
             .prefetch_related("modules", "highlights")
             .order_by("name")
         )
-        # for filter gets params
-        course_id = request.query_params.get("id") or request.query_params.get("course_id")
-        if course_id and str(course_id).isdigit():
-            courses = courses.filter(id=int(course_id))
-
-        category_id = request.query_params.get("category_id")
-        subcategory_id = request.query_params.get("subcategory_id")
-        if category_id:
-            courses = courses.filter(subcategory__category_id=category_id)
-        if subcategory_id:
-            courses = courses.filter(subcategory_id=subcategory_id)
+        p = request.query_params
+        courses = filter_by_int_id(courses, p, ("id", "course_id"), "id")
+        courses = filter_by_int_id(courses, p, "category_id", "subcategory__category_id")
+        courses = filter_by_int_id(courses, p, "subcategory_id", "subcategory_id")
 
         search = (request.query_params.get("search") or request.query_params.get("q") or "").strip()
         if search:

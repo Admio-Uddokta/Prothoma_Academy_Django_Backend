@@ -8,9 +8,87 @@ Common helper utilities and functions for the Access Management module:
 
 from datetime import timedelta
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from rest_framework.utils.urls import replace_query_param
 
 from apps.authentication.models import User, UserRole
+
+
+def filter_by_date_range(
+    queryset,
+    params,
+    field_name="created_at",
+    *,
+    date_param_names=("date", "select_date", "selected_date"),
+    start_param_names=("date_from", "start_date"),
+    end_param_names=("date_to", "end_date"),
+):
+    """
+    Applies single-date or date-range filtering to a queryset.
+    Supports ISO datetimes, 'YYYY-MM-DD', or date strings.
+    """
+    date_val = None
+    for name in date_param_names:
+        val = params.get(name)
+        if val:
+            date_val = str(val).strip().split("T")[0]
+            break
+
+    start_val = None
+    for name in start_param_names:
+        val = params.get(name)
+        if val:
+            start_val = str(val).strip().split("T")[0]
+            break
+
+    end_val = None
+    for name in end_param_names:
+        val = params.get(name)
+        if val:
+            end_val = str(val).strip().split("T")[0]
+            break
+
+    if start_val or end_val:
+        if start_val:
+            p_start = parse_date(start_val)
+            queryset = queryset.filter(**{f"{field_name}__date__gte": p_start or start_val})
+        if end_val:
+            p_end = parse_date(end_val)
+            queryset = queryset.filter(**{f"{field_name}__date__lte": p_end or end_val})
+    elif date_val:
+        p_date = parse_date(date_val)
+        queryset = queryset.filter(**{f"{field_name}__date": p_date or date_val})
+
+    return queryset
+
+
+def filter_by_int_id(queryset, params, param_names, field_name):
+    """
+    Applies integer/ID filter if any of param_names is provided and numeric.
+    param_names can be a string or a tuple of alias names.
+    """
+    if isinstance(param_names, str):
+        param_names = (param_names,)
+    for name in param_names:
+        val = params.get(name)
+        if val is not None and str(val).isdigit():
+            return queryset.filter(**{field_name: int(val)})
+    return queryset
+
+
+def filter_by_exact(queryset, params, param_names, field_name, *, exclude_values=("all", "")):
+    """
+    Applies case-insensitive exact string match if parameter is provided.
+    """
+    if isinstance(param_names, str):
+        param_names = (param_names,)
+    for name in param_names:
+        val = params.get(name)
+        if val is not None:
+            clean_val = str(val).strip()
+            if clean_val and clean_val.lower() not in exclude_values:
+                return queryset.filter(**{f"{field_name}__iexact": clean_val})
+    return queryset
 
 
 def _build_page_link(request, page_num):

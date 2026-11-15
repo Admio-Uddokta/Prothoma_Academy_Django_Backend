@@ -3,7 +3,11 @@ from rest_framework import status
 
 from apps.authentication.models import User, UserRole
 from apps.teacher_dashboard.models import TeacherProfile
-from apps.teacher_dashboard.utils import _copy_request_data, get_teacher_profile_or_404
+from apps.teacher_dashboard.utils import (
+    _copy_request_data,
+    calculate_trend,
+    get_teacher_profile_or_404,
+)
 
 
 class TeacherGuardHelperTests(TestCase):
@@ -69,3 +73,17 @@ class TeacherGuardHelperTests(TestCase):
         data = {"title": "Test", "order": "1"}
         copied = _copy_request_data(data)
         self.assertEqual(copied["title"], "Test")
+
+    def test_calculate_trend_positive(self):
+        trend = calculate_trend(150, 100, decimal_places=2, zero_prefix="+")
+        self.assertEqual(trend, "+50.00%")
+
+    def test_calculate_trend_negative(self):
+        trend = calculate_trend(80, 100, decimal_places=2, zero_prefix="+")
+        self.assertEqual(trend, "-20.00%")
+
+    def test_calculate_trend_zero_prev(self):
+        trend_pos = calculate_trend(50, 0, decimal_places=1)
+        self.assertEqual(trend_pos, "+100.0%")
+        trend_zero = calculate_trend(0, 0, decimal_places=1)
+        self.assertEqual(trend_zero, "0.0%")

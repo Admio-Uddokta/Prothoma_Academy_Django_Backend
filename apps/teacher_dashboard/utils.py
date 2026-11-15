@@ -34,3 +34,19 @@ def _copy_request_data(data):
             copied.setlist(key, values)
         return copied
     return dict(data)
+
+
+def calculate_trend(current_value, previous_value, *, decimal_places=2, zero_prefix=""):
+    """
+    Calculate percentage trend between current and previous values with +/- prefix.
+    Supports 1-decimal and 2-decimal formatting.
+    """
+    curr = float(current_value or 0)
+    prev = float(previous_value or 0)
+    if prev > 0:
+        percent = ((curr - prev) / prev) * 100
+        sign = "+" if percent >= 0 else ""
+        return f"{sign}{percent:.{decimal_places}f}%"
+    elif curr > 0:
+        return f"+100.{'0' * decimal_places}%"
+    return f"{zero_prefix}0.{'0' * decimal_places}%"

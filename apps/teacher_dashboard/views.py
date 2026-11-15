@@ -22,19 +22,11 @@ from apps.payments.models import (
 )
 from apps.student_dashboard.models import PointTransaction, StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile
+from apps.teacher_dashboard.utils import calculate_trend
 
 
 def _calculate_trend(current_value, previous_value):
-    """Calculate percentage trend with +/- prefix."""
-    curr = float(current_value or 0)
-    prev = float(previous_value or 0)
-    if prev > 0:
-        percent = ((curr - prev) / prev) * 100
-        sign = "+" if percent >= 0 else ""
-        return f"{sign}{percent:.2f}%"
-    elif curr > 0:
-        return "+100.00%"
-    return "+0.00%"
+    return calculate_trend(current_value, previous_value, decimal_places=2, zero_prefix="+")
 
 
 def _format_money(amount):

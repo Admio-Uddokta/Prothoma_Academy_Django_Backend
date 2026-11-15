@@ -8,7 +8,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.access_management.common import _paginate
+from apps.access_management.common import (
+    _paginate,
+    filter_by_date_range,
+    filter_by_exact,
+    filter_by_int_id,
+)
 from apps.access_management.approval_views import create_approval, approval_payload
 from apps.access_management.permissions import is_super_admin
 from apps.access_management.permissions import HasCustomPermission, has_custom_permission
@@ -31,16 +36,11 @@ from apps.payments.serializers import (
     AdminPaymentSubmissionSerializer,
     AdminStudentSearchSerializer,
 )
+from apps.teacher_dashboard.utils import calculate_trend
+
 
 def _calculate_trend(current_count, previous_count):
-    """Calculate percentage change between current month and previous month."""
-    if previous_count == 0:
-        if current_count > 0:
-            return "+100.0%"
-        return "0.0%"
-    change = ((current_count - previous_count) / previous_count) * 100
-    prefix = "+" if change >= 0 else ""
-    return f"{prefix}{change:.1f}%"
+    return calculate_trend(current_count, previous_count, decimal_places=1)
 
 
 class AdminPaymentApprovalListView(APIView):
@@ -59,46 +59,16 @@ class AdminPaymentApprovalListView(APIView):
             .order_by("-submitted_at")
         )
 
-        # Filter: Status (pending, approved, rejected)
-        status_param = request.query_params.get("status")
-        if status_param:
-            queryset = queryset.filter(status__iexact=status_param.strip())
-
-        # Filter: Payment Method (bkash, nagad, rocket, upay, bangla_qr, etc.)
-        method_param = request.query_params.get("payment_method") or request.query_params.get("method")
-        if method_param:
-            queryset = queryset.filter(payment_method__iexact=method_param.strip())
-
-        # Filter: Course ID
-        course_param = request.query_params.get("course_id") or request.query_params.get("course")
-        if course_param and str(course_param).isdigit():
-            queryset = queryset.filter(course_id=int(course_param))
-
-        # Filter: Category ID
-        category_param = request.query_params.get("category_id") or request.query_params.get("category")
-        if category_param and str(category_param).isdigit():
-            queryset = queryset.filter(course__subcategory__category_id=int(category_param))
-
-        # Filter: Subcategory ID
-        subcategory_param = request.query_params.get("subcategory_id") or request.query_params.get("subcategory")
-        if subcategory_param and str(subcategory_param).isdigit():
-            queryset = queryset.filter(course__subcategory_id=int(subcategory_param))
-
-        # Filter: Date range
-        date_from = request.query_params.get("date_from")
-        if date_from:
-            queryset = queryset.filter(submitted_at__date__gte=date_from)
-        date_to = request.query_params.get("date_to")
-        if date_to:
-            queryset = queryset.filter(submitted_at__date__lte=date_to)
-
-        payment_id = request.query_params.get("id") or request.query_params.get("payment_id")
-        if payment_id and str(payment_id).isdigit():
-            queryset = queryset.filter(id=int(payment_id))
-
-        user_id = request.query_params.get("user_id")
-        if user_id and str(user_id).isdigit():
-            queryset = queryset.filter(user_id=int(user_id))
+        # Filters: Status, Payment Method, Course, Category, Subcategory, Date, ID, User
+        p = request.query_params
+        queryset = filter_by_exact(queryset, p, "status", "status")
+        queryset = filter_by_exact(queryset, p, ("payment_method", "method"), "payment_method")
+        queryset = filter_by_int_id(queryset, p, ("course_id", "course"), "course_id")
+        queryset = filter_by_int_id(queryset, p, ("category_id", "category"), "course__subcategory__category_id")
+        queryset = filter_by_int_id(queryset, p, ("subcategory_id", "subcategory"), "course__subcategory_id")
+        queryset = filter_by_date_range(queryset, p, "submitted_at")
+        queryset = filter_by_int_id(queryset, p, ("id", "payment_id"), "id")
+        queryset = filter_by_int_id(queryset, p, "user_id", "user_id")
 
         # Search: Name, Email, Phone number, Transaction ID, Sender phone, ID
         search_query = request.query_params.get("search") or request.query_params.get("q")
@@ -326,61 +296,14 @@ class AdminManualEnrollmentListView(APIView):
             .order_by("-granted_at")
         )
 
-        # Filter: Status (active, pending, revoked)
-        status_param = request.query_params.get("status")
-        if status_param:
-            queryset = queryset.filter(status__iexact=status_param.strip())
-
-        # Filter: Course ID
-        course_param = request.query_params.get("course_id") or request.query_params.get("course")
-        if course_param and str(course_param).isdigit():
-            queryset = queryset.filter(course_id=int(course_param))
-
-        # Filter: Category ID
-        category_param = request.query_params.get("category_id") or request.query_params.get("category")
-        if category_param and str(category_param).isdigit():
-            queryset = queryset.filter(course__subcategory__category_id=int(category_param))
-
-        # Filter: Subcategory ID
-        subcategory_param = request.query_params.get("subcategory_id") or request.query_params.get("subcategory")
-        if subcategory_param and str(subcategory_param).isdigit():
-            queryset = queryset.filter(course__subcategory_id=int(subcategory_param))
-
-        # Filter: Date (single date or range)
-        date_param = (
-            request.query_params.get("date")
-            or request.query_params.get("select_date")
-            or request.query_params.get("selected_date")
-        )
-        if date_param:
-            try:
-                date_clean = date_param.strip().split("T")[0]
-                parsed = parse_date(date_clean)
-                if parsed:
-                    queryset = queryset.filter(granted_at__date=parsed)
-            except Exception:
-                pass
-        else:
-            date_from = request.query_params.get("date_from") or request.query_params.get("start_date")
-            if date_from:
-                try:
-                    p_from = parse_date(date_from.strip().split("T")[0])
-                    if p_from:
-                        queryset = queryset.filter(granted_at__date__gte=p_from)
-                except Exception:
-                    pass
-            date_to = request.query_params.get("date_to") or request.query_params.get("end_date")
-            if date_to:
-                try:
-                    p_to = parse_date(date_to.strip().split("T")[0])
-                    if p_to:
-                        queryset = queryset.filter(granted_at__date__lte=p_to)
-                except Exception:
-                    pass
-
-        enrollment_id = request.query_params.get("id") or request.query_params.get("enrollment_id")
-        if enrollment_id and str(enrollment_id).isdigit():
-            queryset = queryset.filter(id=int(enrollment_id))
+        # Filters: Status, Course, Category, Subcategory, Date, ID
+        p = request.query_params
+        queryset = filter_by_exact(queryset, p, "status", "status")
+        queryset = filter_by_int_id(queryset, p, ("course_id", "course"), "course_id")
+        queryset = filter_by_int_id(queryset, p, ("category_id", "category"), "course__subcategory__category_id")
+        queryset = filter_by_int_id(queryset, p, ("subcategory_id", "subcategory"), "course__subcategory_id")
+        queryset = filter_by_date_range(queryset, p, "granted_at")
+        queryset = filter_by_int_id(queryset, p, ("id", "enrollment_id"), "id")
 
         user_id = request.query_params.get("user_id")
         if user_id and str(user_id).isdigit():

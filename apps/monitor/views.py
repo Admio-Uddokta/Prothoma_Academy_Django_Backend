@@ -6,7 +6,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.access_management.common import _paginate
+from apps.access_management.common import (
+    _paginate,
+    filter_by_date_range,
+    filter_by_exact,
+    filter_by_int_id,
+)
 from apps.access_management.permissions import HasCustomPermission
 from apps.authentication.models import User
 from apps.authentication.utils.common import api_response
@@ -35,40 +40,17 @@ class ActivityLogListView(APIView):
                 | Q(actor__role__iexact=role_clean)
             )
 
-        # 2. Category filter
-        category = request.query_params.get("category")
-        if category:
-            logs = logs.filter(category__iexact=category.strip())
+        p = request.query_params
+        logs = filter_by_exact(logs, p, "category", "category")
+        logs = filter_by_date_range(logs, p, "created_at")
 
-        # 3. Date / Date Range filter (Figma: 'Select Date' picker)
-        date = request.query_params.get("date")
-        if date:
-            logs = logs.filter(created_at__date=date)
+        if p.get("resource"):
+            logs = logs.filter(resource__icontains=p["resource"].strip())
+        if p.get("action"):
+            logs = logs.filter(action__icontains=p["action"].strip())
 
-        date_from = request.query_params.get("date_from")
-        if date_from:
-            logs = logs.filter(created_at__date__gte=date_from)
-
-        date_to = request.query_params.get("date_to")
-        if date_to:
-            logs = logs.filter(created_at__date__lte=date_to)
-
-        # 4. Resource & Action filters
-        resource = request.query_params.get("resource")
-        if resource:
-            logs = logs.filter(resource__icontains=resource)
-
-        action = request.query_params.get("action")
-        if action:
-            logs = logs.filter(action__icontains=action)
-
-        actor_id = request.query_params.get("actor_id") or request.query_params.get("user_id")
-        if actor_id and str(actor_id).isdigit():
-            logs = logs.filter(actor_id=int(actor_id))
-
-        log_id = request.query_params.get("id") or request.query_params.get("log_id")
-        if log_id and str(log_id).isdigit():
-            logs = logs.filter(id=int(log_id))
+        logs = filter_by_int_id(logs, p, ("actor_id", "user_id"), "actor_id")
+        logs = filter_by_int_id(logs, p, ("id", "log_id"), "id")
 
         # 5. Global Search (Figma: 'Search by name, email or phone' + ID support)
         search = request.query_params.get("search")

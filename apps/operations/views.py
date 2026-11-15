@@ -8,7 +8,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.access_management.common import _paginate
+from apps.access_management.common import (
+    _paginate,
+    filter_by_date_range,
+    filter_by_exact,
+    filter_by_int_id,
+)
 from apps.access_management.permissions import HasCustomPermission, has_custom_permission
 from apps.access_management.permissions import is_super_admin
 from apps.access_management.approval_views import apply_approval_request
@@ -60,46 +65,16 @@ class AdminApprovalListView(APIView):
         if not (user.is_staff or user.is_superuser or getattr(user, "role", "") in ["admin", "super_admin"]):
             queryset = queryset.filter(Q(submitted_by=user) | Q(reviewer=user))
 
-        # 1. Course Filter
-        course = request.query_params.get("course")
-        if course:
-            queryset = queryset.filter(course_name__icontains=course.strip())
-
-        # 2. Category Filter
-        category = request.query_params.get("category")
-        if category:
-            queryset = queryset.filter(category_name__icontains=category.strip())
-
-        # 3. Status Filter (Pending, Approved, Rejected)
-        status_param = request.query_params.get("status")
-        if status_param and status_param.lower() != "all":
-            queryset = queryset.filter(status__iexact=status_param.strip())
-
-        # 4. Type Filter (Module, Lesson, MCQ, CQ, Video, Course, Profile)
-        type_param = request.query_params.get("type")
-        if type_param and type_param.lower() != "all":
-            queryset = queryset.filter(request_type__iexact=type_param.strip())
-
-        # 5. Date / Date Range Filter
-        date_param = request.query_params.get("date")
-        if date_param:
-            queryset = queryset.filter(submitted_at__date=date_param)
-
-        date_from = request.query_params.get("date_from")
-        if date_from:
-            queryset = queryset.filter(submitted_at__date__gte=date_from)
-
-        date_to = request.query_params.get("date_to")
-        if date_to:
-            queryset = queryset.filter(submitted_at__date__lte=date_to)
-
-        review_id = (
-            request.query_params.get("id")
-            or request.query_params.get("approval_id")
-            or request.query_params.get("review_id")
-        )
-        if review_id and str(review_id).isdigit():
-            queryset = queryset.filter(id=int(review_id))
+        # Filters: Course, Category, Status, Type, Date, ID
+        p = request.query_params
+        if p.get("course"):
+            queryset = queryset.filter(course_name__icontains=p["course"].strip())
+        if p.get("category"):
+            queryset = queryset.filter(category_name__icontains=p["category"].strip())
+        queryset = filter_by_exact(queryset, p, "status", "status")
+        queryset = filter_by_exact(queryset, p, "type", "request_type")
+        queryset = filter_by_date_range(queryset, p, "submitted_at")
+        queryset = filter_by_int_id(queryset, p, ("id", "approval_id", "review_id"), "id")
 
         # 6. Global Search (by name, email, phone, title, ID)
         search = request.query_params.get("search")
@@ -334,31 +309,18 @@ class AdminDeviceSessionListView(APIView):
                 search_query |= Q(user_id=int(search)) | Q(id=int(search))
             queryset = queryset.filter(search_query)
 
-        start_date = request.query_params.get("start_date")
-        end_date = request.query_params.get("end_date")
-        if start_date:
-            parsed_start = parse_date(start_date)
-            if parsed_start:
-                queryset = queryset.filter(created_at__date__gte=parsed_start)
-        if end_date:
-            parsed_end = parse_date(end_date)
-            if parsed_end:
-                queryset = queryset.filter(created_at__date__lte=parsed_end)
+        p = request.query_params
+        queryset = filter_by_date_range(queryset, p, "created_at")
 
-        is_active = request.query_params.get("is_active")
+        is_active = p.get("is_active")
         if is_active is not None and is_active != "":
             if is_active.lower() in ["true", "1"]:
                 queryset = queryset.filter(is_active=True)
             elif is_active.lower() in ["false", "0"]:
                 queryset = queryset.filter(is_active=False)
 
-        session_id = request.query_params.get("id") or request.query_params.get("session_id")
-        if session_id and str(session_id).isdigit():
-            queryset = queryset.filter(id=int(session_id))
-
-        user_id = request.query_params.get("user_id")
-        if user_id and str(user_id).isdigit():
-            queryset = queryset.filter(user_id=int(user_id))
+        queryset = filter_by_int_id(queryset, p, ("id", "session_id"), "id")
+        queryset = filter_by_int_id(queryset, p, "user_id", "user_id")
 
         items, pagination = _paginate(request, queryset, default_limit=15)
         return Response({

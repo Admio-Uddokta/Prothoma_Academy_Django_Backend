@@ -9,6 +9,7 @@ from apps.authentication.models import UserRole
 from apps.courses.models import Bundle, Course
 from apps.courses.serializers import BundleAdminSerializer
 from apps.access_management.approval_views import create_approval, approval_payload
+from apps.access_management.common import filter_by_int_id
 
 
 def _can_manage_bundles(user):
@@ -45,12 +46,8 @@ class BundleListCreateView(APIView):
         search = request.query_params.get("search", "").strip()
         if search:
             bundles = bundles.filter(Q(name__icontains=search) | Q(slug__icontains=search) | Q(description__icontains=search)).distinct()
-        category_id = request.query_params.get("category_id")
-        if category_id:
-            bundles = bundles.filter(category_id=category_id)
-        subcategory_id = request.query_params.get("subcategory_id")
-        if subcategory_id:
-            bundles = bundles.filter(subcategory_id=subcategory_id)
+        bundles = filter_by_int_id(bundles, request.query_params, "category_id", "category_id")
+        bundles = filter_by_int_id(bundles, request.query_params, "subcategory_id", "subcategory_id")
 
         metrics = {
             "total": bundles.count(),

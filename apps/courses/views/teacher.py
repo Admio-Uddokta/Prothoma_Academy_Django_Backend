@@ -17,6 +17,7 @@ from apps.courses.serializers import (
 from apps.courses.serializers import CourseDetailSerializer, CourseListSerializer, CourseWriteSerializer
 from apps.courses.models import Course
 from apps.authentication.models import UserRole
+from apps.access_management.common import filter_by_int_id
 from apps.teacher_dashboard.models import TeacherAccess
 from apps.teacher_dashboard.utils import get_teacher_profile_or_404
 from apps.access_management.approval_views import create_approval, approval_payload
@@ -62,9 +63,7 @@ class CategoryListCreateView(APIView):
             category__in=categories
         ).distinct().count()
 
-        cat_id = request.query_params.get("id") or request.query_params.get("category_id")
-        if cat_id and str(cat_id).isdigit():
-            categories = categories.filter(id=int(cat_id))
+        categories = filter_by_int_id(categories, request.query_params, ("id", "category_id"), "id")
 
         if search_query:
             filter_q = (
@@ -364,12 +363,8 @@ class CourseListView(APIView):
                 Q(description__icontains=search) | Q(subcategory__name__icontains=search) |
                 Q(subcategory__category__name__icontains=search)
             ).distinct()
-        category_id = request.query_params.get("category_id")
-        if category_id:
-            courses = courses.filter(subcategory__category_id=category_id)
-        subcategory_id = request.query_params.get("subcategory_id")
-        if subcategory_id:
-            courses = courses.filter(subcategory_id=subcategory_id)
+        courses = filter_by_int_id(courses, request.query_params, "category_id", "subcategory__category_id")
+        courses = filter_by_int_id(courses, request.query_params, "subcategory_id", "subcategory_id")
         metrics = {
             "total": courses.count(),
             "active": courses.filter(is_published=True).count(),

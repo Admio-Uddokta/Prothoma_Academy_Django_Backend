@@ -6,7 +6,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.access_management.common import _paginate
+from apps.access_management.common import (
+    _paginate,
+    filter_by_date_range,
+    filter_by_exact,
+    filter_by_int_id,
+)
 from apps.authentication.models import UserRole
 from apps.authentication.utils.common import api_error, api_response
 from apps.notifications.models import (
@@ -91,33 +96,10 @@ class AdminNotificationListView(APIView):
 
         qs = base_qs
 
-        # Filter by Category dropdown
-        category = (request.query_params.get("category") or "").strip().lower()
-        if category:
-            qs = qs.filter(category=category)
-
-        # Filter by Select Date or Date Range dropdown
-        date_str = (request.query_params.get("date") or "").strip()
-        start_date_str = (request.query_params.get("start_date") or request.query_params.get("date_from") or "").strip()
-        end_date_str = (request.query_params.get("end_date") or request.query_params.get("date_to") or "").strip()
-
-        if start_date_str or end_date_str:
-            if start_date_str:
-                start_date = parse_date(start_date_str)
-                if start_date:
-                    qs = qs.filter(created_at__date__gte=start_date)
-            if end_date_str:
-                end_date = parse_date(end_date_str)
-                if end_date:
-                    qs = qs.filter(created_at__date__lte=end_date)
-        elif date_str:
-            parsed = parse_date(date_str)
-            if parsed:
-                qs = qs.filter(created_at__date=parsed)
-
-        notif_id = request.query_params.get("id") or request.query_params.get("notification_id")
-        if notif_id and str(notif_id).isdigit():
-            qs = qs.filter(id=int(notif_id))
+        p = request.query_params
+        qs = filter_by_exact(qs, p, "category", "category")
+        qs = filter_by_date_range(qs, p, "created_at")
+        qs = filter_by_int_id(qs, p, ("id", "notification_id"), "id")
 
         # Filter by Search term
         search = (request.query_params.get("search") or "").strip()

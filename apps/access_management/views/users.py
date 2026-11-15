@@ -22,6 +22,8 @@ from apps.access_management.serializers import (
 from apps.authentication.utils.common import api_error, api_response
 from apps.access_management.common import (
     _paginate,
+    filter_by_date_range,
+    filter_by_int_id,
     get_user_management_stats,
 )
 from apps.access_management.services import (
@@ -90,42 +92,10 @@ class AdminUserManagementListView(APIView):
         if group:
             queryset = queryset.filter(student_profile__student_group__iexact=group.strip())
 
-        # Date filtering (single date: date/selected_date, or range: start_date & end_date)
-        date_param = (
-            request.query_params.get("date")
-            or request.query_params.get("selected_date")
-            or request.query_params.get("select_date")
-        )
-        start_date = request.query_params.get("start_date")
-        end_date = request.query_params.get("end_date")
-
-        if date_param:
-            try:
-                date_clean = date_param.strip().split("T")[0]
-                parsed = parse_date(date_clean)
-                if parsed:
-                    queryset = queryset.filter(date_joined__date=parsed)
-            except Exception:
-                pass
-        else:
-            if start_date:
-                try:
-                    parsed_start = parse_date(start_date.strip().split("T")[0])
-                    if parsed_start:
-                        queryset = queryset.filter(date_joined__date__gte=parsed_start)
-                except Exception:
-                    pass
-            if end_date:
-                try:
-                    parsed_end = parse_date(end_date.strip().split("T")[0])
-                    if parsed_end:
-                        queryset = queryset.filter(date_joined__date__lte=parsed_end)
-                except Exception:
-                    pass
-
-        user_id = request.query_params.get("id") or request.query_params.get("user_id")
-        if user_id and str(user_id).isdigit():
-            queryset = queryset.filter(id=int(user_id))
+        # Date and ID filtering
+        p = request.query_params
+        queryset = filter_by_date_range(queryset, p, "date_joined")
+        queryset = filter_by_int_id(queryset, p, ("id", "user_id"), "id")
 
         search = request.query_params.get("search")
         if search:
@@ -228,6 +198,20 @@ class AdminUserManagementDetailView(APIView):
 class TeacherAssignedCategoriesView(APIView):
     """Replace the categories assigned to a teacher."""
     permission_classes = [IsAuthenticated, HasCustomPermission("user.view")]
+
+    def get(self, request, pk):
+        teacher = get_object_or_404(User, pk=pk, role=UserRole.TEACHER)
+        profile, _ = TeacherProfile.objects.get_or_create(user=teacher)
+        assigned_categories = list(
+            profile.assigned_categories.order_by("name").values("id", "name")
+        )
+        return Response({
+            "message": "Teacher assigned categories retrieved successfully.",
+            "data": {
+                "teacher_id": teacher.pk,
+                "assigned_categories": assigned_categories,
+            },
+        }, status=status.HTTP_200_OK)
 
     def put(self, request, pk):
         if not has_custom_permission(request.user, "user.edit"):
