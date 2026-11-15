@@ -167,11 +167,12 @@ class AdminApprovalDetailView(APIView):
         )
         serializer = ApprovalRequestDetailSerializer(approval, context={"request": request})
 
-        return api_response(
-            message="Approval request details retrieved successfully.",
-            status_code=status.HTTP_200_OK,
-            data=serializer.data,
-        )
+        return Response({
+            "status": True,
+            "success": True,
+            "message": "Approval request details retrieved successfully.",
+            "data": serializer.data,
+        }, status=status.HTTP_200_OK)
 
 
 class AdminApprovalActionView(APIView):
@@ -280,17 +281,19 @@ class AdminApprovalActionView(APIView):
 
         if action == "reject" and approval.request_type == ApprovalRequest.RequestType.TEACHER_SIGNUP:
             # Row was deleted by the cascade; return a message-only response.
-            return api_response(
-                message=msg,
-                status_code=status.HTTP_200_OK,
-                data={"approval_id": approval.id, "type": "teacher_signup", "status": "rejected"},
-            )
+            return Response({
+                "status": True,
+                "success": True,
+                "message": msg,
+                "data": {"approval_id": approval.id, "type": "teacher_signup", "status": "rejected"},
+            }, status=status.HTTP_200_OK)
 
-        return api_response(
-            message=msg,
-            status_code=status.HTTP_200_OK,
-            data=ApprovalRequestDetailSerializer(approval, context={"request": request}).data,
-        )
+        return Response({
+            "status": True,
+            "success": True,
+            "message": msg,
+            "data": ApprovalRequestDetailSerializer(approval, context={"request": request}).data,
+        }, status=status.HTTP_200_OK)
 
 
 class AdminApprovalApproveView(APIView):

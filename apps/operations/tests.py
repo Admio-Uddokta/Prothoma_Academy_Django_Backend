@@ -74,7 +74,7 @@ class OperationsEndpointsTestCase(TestCase):
         )
 
     def test_operations_payments_list_endpoint(self):
-        response = self.client.get("/api/teacher/payments/")
+        response = self.client.get("/api/teacher/payments/list/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("data", response.data)
         self.assertIn("pagination", response.data)
@@ -160,18 +160,18 @@ class OperationsEndpointsTestCase(TestCase):
 
     def test_operations_payment_search_and_filter(self):
         # Filter by status
-        res = self.client.get("/api/teacher/payments/?status=pending")
+        res = self.client.get("/api/teacher/payments/list/?status=pending")
         self.assertEqual(len(res.data["data"]), 1)
 
-        res_approved = self.client.get("/api/teacher/payments/?status=approved")
+        res_approved = self.client.get("/api/teacher/payments/list/?status=approved")
         self.assertEqual(len(res_approved.data["data"]), 0)
 
         # Search by transaction ID
-        res_search = self.client.get("/api/teacher/payments/?search=ahdnsll3r3rn")
+        res_search = self.client.get("/api/teacher/payments/list/?search=ahdnsll3r3rn")
         self.assertEqual(len(res_search.data["data"]), 1)
 
         # Search by nonexistent
-        res_none = self.client.get("/api/teacher/payments/?search=nonexistent_trx")
+        res_none = self.client.get("/api/teacher/payments/list/?search=nonexistent_trx")
         self.assertEqual(len(res_none.data["data"]), 0)
 
     def test_operations_enrollments_list_and_create(self):

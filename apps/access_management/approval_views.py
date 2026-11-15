@@ -183,3 +183,95 @@ def apply_approval_request(item, request):
         serializer.save()
     else:
         raise ValueError(f"Unsupported approval workflow: {item.request_type}.")
+
+
+def get_approval_snapshots(item, request):
+    """
+    Build (current_data, new_data) snapshots for the approval detail modal.
+
+    current_data: full serialized state of the related model (before the change).
+    new_data:     only the fields being changed (the proposed payload); None for delete.
+    """
+    workflow = item.content_payload or {}
+    action = workflow.get("workflow_action")
+    payload = workflow.get("payload") or {}
+    target_id = workflow.get("target_id")
+
+    context = {"request": request} if request is not None else {}
+
+    # Teacher signup: current = pending (inactive) account, new = active account
+    if item.request_type == "teacher_signup":
+        from apps.authentication.serializers import TeacherProfileSerializer
+        from apps.teacher_dashboard.models import TeacherProfile
+        profile = TeacherProfile.objects.filter(user_id=item.submitted_by_id).select_related("user").first()
+        current = TeacherProfileSerializer(profile, context=context).data if profile else None
+        if current is not None:
+            current["is_active"] = False
+            current["is_verified"] = False
+        return current, {"is_active": True, "is_verified": True}
+
+    # Teacher profile update: current = full profile, new = only changed fields
+    if item.request_type == "profile":
+        from apps.authentication.serializers import TeacherProfileSerializer
+        from apps.teacher_dashboard.models import TeacherProfile
+        profile = TeacherProfile.objects.filter(user_id=item.submitted_by_id).first()
+        current = TeacherProfileSerializer(profile, context=context).data if profile else None
+        return current, payload
+
+    # Course create/update/delete
+    if item.request_type == "course":
+        from apps.courses.models import Course
+        from apps.courses.serializers import CourseWriteSerializer
+        instance = Course.objects.filter(pk=target_id).first() if target_id else None
+        current = CourseWriteSerializer(instance, context=context).data if instance else None
+        if action == "create":
+            return None, payload
+        if action == "delete":
+            return current, None
+        return current, payload
+
+    # Bundle create/update/delete
+    if item.request_type == "bundle":
+        from apps.courses.models import Bundle
+        from apps.courses.serializers import BundleAdminSerializer
+        instance = Bundle.objects.filter(pk=target_id).first() if target_id else None
+        current = BundleAdminSerializer(instance, context=context).data if instance else None
+        if action == "create":
+            return None, payload
+        if action == "delete":
+            return current, None
+        return current, payload
+
+    # Manual enrollment: current = existing enrollment for (user, course), new = proposed
+    if item.request_type == "manual_enrollment":
+        from apps.payments.models import CourseEnrollment
+        enrollment = None
+        user_id, course_id = payload.get("user_id"), payload.get("course_id")
+        if user_id and course_id:
+            enrollment = (
+                CourseEnrollment.objects.filter(user_id=user_id, course_id=course_id)
+                .select_related("user", "course")
+                .first()
+            )
+        if enrollment:
+            current = {
+                "id": enrollment.id,
+                "user_id": enrollment.user_id,
+                "user_name": enrollment.user.get_full_name() or enrollment.user.email,
+                "user_email": enrollment.user.email,
+                "course_id": enrollment.course_id,
+                "course_name": enrollment.course.name,
+                "status": enrollment.status,
+                "granted_at": enrollment.granted_at,
+                "updated_at": enrollment.updated_at,
+            }
+        else:
+            current = None
+        return current, payload
+
+    # Legacy/other approvals: fall back to payload snapshots
+    if action == "create":
+        return None, payload
+    if action == "delete":
+        return None, None
+    return None, payload

@@ -566,6 +566,7 @@ class CourseWriteSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         """Return nested objects on read instead of plain IDs."""
         data = super().to_representation(instance)
+        request = (self.context or {}).get("request")
         # subcategory → nested object
         if instance.subcategory:
             data["subcategory"] = SubcategorySimpleSerializer(instance.subcategory).data
@@ -577,6 +578,14 @@ class CourseWriteSerializer(serializers.ModelSerializer):
             data["category"] = {"id": cat.id, "name": cat.name}
         else:
             data["category"] = None
+        # teachers → nested teacher summaries
+        profiles = list(instance.teachers.select_related("user").all()) if hasattr(instance, "teachers") else []
+        if not profiles and instance.teacher_id:
+            try:
+                profiles = [instance.teacher]
+            except Exception:
+                profiles = []
+        data["teachers"] = [serialize_teacher_summary(p, request) for p in profiles]
         return data
 
     def _get_teacher_profile(self):
@@ -829,6 +838,34 @@ def serialize_public_teacher(teacher, request=None):
         "subjects": teacher.teacher_subject,
         "experience_years": teacher.teacher_experience_years,
         "profile_picture_url": profile_picture_url,
+    }
+
+
+def serialize_teacher_summary(teacher, request=None):
+    """Rich teacher chip for admin/ops views: id, name, email, avatar/profile_image."""
+    if not teacher:
+        return None
+    user = getattr(teacher, "user", None)
+    pic = getattr(teacher, "profile_picture", None)
+    profile_image = None
+    if pic:
+        if request is not None:
+            profile_image = request.build_absolute_uri(pic.url)
+        else:
+            profile_image = pic.url
+    full_name = teacher.full_name or (user.email if user else "")
+    return {
+        "id": teacher.id,
+        "name": full_name,
+        "full_name": full_name,
+        "email": user.email if user else "",
+        "qualification": teacher.teacher_qualification,
+        "institution": teacher.teacher_institution,
+        "subjects": teacher.teacher_subject,
+        "experience_years": teacher.teacher_experience_years,
+        "avatar": profile_image,
+        "profile_image": profile_image,
+        "profile_picture_url": profile_image,
     }
 
 

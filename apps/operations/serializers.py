@@ -45,11 +45,13 @@ class ApprovalRequestListSerializer(serializers.ModelSerializer):
     def get_submitted_by(self, obj):
         request = self.context.get("request")
         user = obj.submitted_by
+        avatar = get_user_avatar_url(user, request)
         return {
             "id": user.id if user else None,
             "name": (user.get_full_name() or user.email) if user else "Unknown",
             "email": user.email if user else "",
-            "avatar": get_user_avatar_url(user, request),
+            "avatar": avatar,
+            "profile_image": avatar,
         }
 
     def get_reviewer(self, obj):
@@ -62,13 +64,16 @@ class ApprovalRequestListSerializer(serializers.ModelSerializer):
                 "email": "",
                 "role": obj.reviewer_role or "Admin",
                 "avatar": None,
+                "profile_image": None,
             }
+        avatar = get_user_avatar_url(reviewer, request)
         return {
             "id": reviewer.id,
             "name": reviewer.get_full_name() or reviewer.email,
             "email": reviewer.email,
             "role": obj.reviewer_role or "Admin",
-            "avatar": get_user_avatar_url(reviewer, request),
+            "avatar": avatar,
+            "profile_image": avatar,
         }
 
     def get_submitted_at(self, obj):
@@ -97,10 +102,14 @@ class ApprovalRequestDetailSerializer(ApprovalRequestListSerializer):
     reviewed_at = serializers.SerializerMethodField()
     reviewed_by = serializers.SerializerMethodField()
     content_payload = serializers.SerializerMethodField()
+    current_data = serializers.SerializerMethodField()
+    new_data = serializers.SerializerMethodField()
 
     class Meta(ApprovalRequestListSerializer.Meta):
         fields = ApprovalRequestListSerializer.Meta.fields + (
             "content_payload",
+            "current_data",
+            "new_data",
             "rejection_reason",
             "reviewed_at",
             "reviewed_by",
@@ -120,6 +129,22 @@ class ApprovalRequestDetailSerializer(ApprovalRequestListSerializer):
             "name": obj.reviewed_by.get_full_name() or obj.reviewed_by.email,
             "email": obj.reviewed_by.email,
         }
+
+    def _snapshots(self, obj):
+        cache = getattr(obj, "_snapshots_cache", None)
+        if cache is None:
+            from apps.access_management.approval_views import get_approval_snapshots
+            cache = get_approval_snapshots(obj, self.context.get("request"))
+            obj._snapshots_cache = cache
+        return cache
+
+    def get_current_data(self, obj):
+        current, _ = self._snapshots(obj)
+        return current
+
+    def get_new_data(self, obj):
+        _, new = self._snapshots(obj)
+        return new
 
 
 class ApprovalReviewActionSerializer(serializers.Serializer):
