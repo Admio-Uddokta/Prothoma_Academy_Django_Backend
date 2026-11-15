@@ -1,10 +1,15 @@
 from django.urls import path
 
 from .views import (
-    AdminDashboardView,
+    AdminDashboardFinancialView,
+    AdminDashboardAcademicView,
+    AdminDashboardOperationsView,
+    AdminDashboardPerformanceView,
 )
 urlpatterns = [
-    # Admin URLs
-    # path('dashboard/', AdminDashboardView.as_view(), name='admin_dashboard'),
-    path('', AdminDashboardView.as_view(), name='admin_dashboard_root'),
+    # Admin URLs (split dashboard endpoints)
+    path('financial/', AdminDashboardFinancialView.as_view(), name='admin_dashboard_financial'),
+    path('academic/', AdminDashboardAcademicView.as_view(), name='admin_dashboard_academic'),
+    path('operations/', AdminDashboardOperationsView.as_view(), name='admin_dashboard_operations'),
+    path('performance/', AdminDashboardPerformanceView.as_view(), name='admin_dashboard_performance'),
 ]
