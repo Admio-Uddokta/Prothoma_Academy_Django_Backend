@@ -326,6 +326,7 @@ ROLE_DEFAULT_PERMISSIONS = {
 
             # Learning Management
             "course.view", "course.edit",
+            "bundle.view", "bundle.edit",
             "module.view", "module.edit", "module.delete",
             "lesson.view", "lesson.edit", "lesson.delete",
             "video.view", "video.edit", "video.delete",

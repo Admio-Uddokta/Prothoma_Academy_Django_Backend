@@ -9,6 +9,8 @@ Common helper utilities and functions for the Access Management module:
 from datetime import timedelta
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from rest_framework import status
+from rest_framework.response import Response
 from rest_framework.utils.urls import replace_query_param
 
 from apps.authentication.models import User, UserRole
@@ -91,6 +93,83 @@ def filter_by_exact(queryset, params, param_names, field_name, *, exclude_values
     return queryset
 
 
+def get_object_or_404_response(
+    queryset,
+    not_found_message="Item not found.",
+    *,
+    use_api_response=False,
+    **kwargs,
+):
+    """
+    Look up an object from queryset by kwargs.
+    Returns:
+        (object, None) if found.
+        (None, error_response) with 404 and {"message": not_found_message} if not found.
+    """
+    if hasattr(queryset, "filter"):
+        obj = queryset.filter(**kwargs).first() if kwargs else queryset.first()
+    else:
+        obj = queryset
+
+    if not obj:
+        if use_api_response:
+            from apps.authentication.utils.common import api_response
+            return None, api_response(
+                {"message": not_found_message},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return None, Response(
+            {"message": not_found_message},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    return obj, None
+
+
+def save_serializer_or_400(
+    serializer,
+    success_message="Saved successfully",
+    *,
+    read_serializer_cls=None,
+    status_code=status.HTTP_200_OK,
+    save_kwargs=None,
+    context=None,
+    use_api_response=False,
+):
+    """
+    Validates a serializer, saves it, and returns a formatted Response.
+    If valid:
+        returns Response({"message": success_message, "data": serialized_data}, status=status_code)
+    If invalid:
+        returns Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    """
+    if serializer.is_valid():
+        save_kwargs = save_kwargs or {}
+        instance = serializer.save(**save_kwargs)
+        if read_serializer_cls:
+            data = read_serializer_cls(instance, context=context).data
+        else:
+            data = serializer.data
+
+        if use_api_response:
+            from apps.authentication.utils.common import api_response
+            return api_response(
+                {"message": success_message, "data": data},
+                status=status_code,
+            )
+
+        return Response(
+            {"message": success_message, "data": data},
+            status=status_code,
+        )
+
+    if use_api_response:
+        from apps.authentication.utils.common import api_response
+        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
 def _build_page_link(request, page_num):
     """Generate absolute URL with updated page query parameter, preserving existing filters."""
     if not request or page_num is None:
@@ -135,8 +214,6 @@ def _paginate(request, queryset, default_limit=15):
 
     previous_link = _build_page_link(request, previous_page_num)
     next_link = _build_page_link(request, next_page_num)
-    # first_link = _build_page_link(request, 1)
-    # last_link = _build_page_link(request, pages)
 
     pagination = {
         "total": total,

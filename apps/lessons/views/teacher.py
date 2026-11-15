@@ -10,7 +10,11 @@ from django.views.decorators.http import require_http_methods
 from django.http import JsonResponse, QueryDict
 from django.utils.text import slugify
 
-from apps.access_management.common import _paginate
+from apps.access_management.common import (
+    _paginate,
+    get_object_or_404_response,
+    save_serializer_or_400,
+)
 from apps.authentication.utils.common import api_response, api_error
 from apps.courses.models import Course
 from apps.lessons.models import Lesson, Module, ModuleVideoLecture, LessonResource, LessonResourceType
@@ -37,12 +41,9 @@ class ModuleListView(APIView):
                 courses = courses.filter(
                     Q(teacher=profile) | Q(teachers=profile)
                 ).distinct()
-            course = courses.filter(id=course_id).first()
-            if course is None:
-                return api_response(
-                    {"message": "Course not found."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+            course, err = get_object_or_404_response(courses, "Course not found.", use_api_response=True, id=course_id)
+            if err:
+                return err
             modules = course.modules.all()
         else:
             modules = Module.objects.all()
@@ -52,12 +53,9 @@ class ModuleListView(APIView):
                 ).distinct()
 
         if module_id:
-            module = modules.filter(id=module_id).first()
-            if module is None:
-                return api_response(
-                    {"message": "Module not found."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+            module, err = get_object_or_404_response(modules, "Module not found.", use_api_response=True, id=module_id)
+            if err:
+                return err
             return api_response(
                 {
                     "message": "Module retrieved successfully",
@@ -81,30 +79,20 @@ class ModuleListView(APIView):
         user = request.user
         course_id = request.query_params.get("course_id")
 
-        try:
-            if user.is_staff:
-                course = Course.objects.get(id=course_id)
-            else:
-                course = Course.objects.get(Q(teacher=profile) | Q(teachers=profile), id=course_id)
-        except Course.DoesNotExist:
-            return api_response(
-                {"message": "Course not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+        target_courses = Course.objects.all() if user.is_staff else Course.objects.filter(Q(teacher=profile) | Q(teachers=profile))
+        course, err = get_object_or_404_response(target_courses, "Course not found.", use_api_response=True, id=course_id)
+        if err:
+            return err
 
         serializer = ModuleSerializer(data=request.data)
-
-        if serializer.is_valid():
-            module = serializer.save(course=course)
-            return api_response(
-                {
-                    "message": "Module created successfully",
-                    "data": ModuleSerializer(module).data
-                },
-                status=status.HTTP_201_CREATED
-            )
-
-        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return save_serializer_or_400(
+            serializer,
+            "Module created successfully",
+            read_serializer_cls=ModuleSerializer,
+            status_code=status.HTTP_201_CREATED,
+            save_kwargs={"course": course},
+            use_api_response=True,
+        )
 
     def patch(self, request):
         profile, err = get_teacher_profile_or_404(request, use_api_response=True)
@@ -114,33 +102,20 @@ class ModuleListView(APIView):
         course_id = request.query_params.get("course_id")
         module_id = request.query_params.get("module_id")
 
-        try:
-            if user.is_staff:
-                if course_id:
-                    module = Module.objects.get(id=module_id, course_id=course_id)
-                else:
-                    module = Module.objects.get(id=module_id)
-            else:
-                module = Module.objects.get(id=module_id, course__in=Course.objects.filter(Q(teacher=profile) | Q(teachers=profile), id=course_id))
-        except Module.DoesNotExist:
-            return api_response(
-                {"message": "Module not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+        mods = Module.objects.all() if user.is_staff else Module.objects.filter(course__in=Course.objects.filter(Q(teacher=profile) | Q(teachers=profile)))
+        if course_id:
+            mods = mods.filter(course_id=course_id)
+        module, err = get_object_or_404_response(mods, "Module not found.", use_api_response=True, id=module_id)
+        if err:
+            return err
 
         serializer = ModuleSerializer(module, data=request.data, partial=True)
-
-        if serializer.is_valid():
-            serializer.save()
-            return api_response(
-                {
-                    "message": "Module updated successfully",
-                    "data": serializer.data
-                },
-                status=status.HTTP_200_OK
-            )
-
-        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return save_serializer_or_400(
+            serializer,
+            "Module updated successfully",
+            status_code=status.HTTP_200_OK,
+            use_api_response=True,
+        )
 
     def delete(self, request):
         profile, err = get_teacher_profile_or_404(request, use_api_response=True)
@@ -150,19 +125,12 @@ class ModuleListView(APIView):
         course_id = request.query_params.get("course_id")
         module_id = request.query_params.get("module_id")
 
-        try:
-            if user.is_staff:
-                if course_id:
-                    module = Module.objects.get(id=module_id, course_id=course_id)
-                else:
-                    module = Module.objects.get(id=module_id)
-            else:
-                module = Module.objects.get(id=module_id, course__in=Course.objects.filter(Q(teacher=profile) | Q(teachers=profile), id=course_id))
-        except Module.DoesNotExist:
-            return api_response(
-                {"message": "Module not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+        mods = Module.objects.all() if user.is_staff else Module.objects.filter(course__in=Course.objects.filter(Q(teacher=profile) | Q(teachers=profile)))
+        if course_id:
+            mods = mods.filter(course_id=course_id)
+        module, err = get_object_or_404_response(mods, "Module not found.", use_api_response=True, id=module_id)
+        if err:
+            return err
 
         module.delete()
 
@@ -184,10 +152,6 @@ class LessonListView(APIView):
         user = request.user
 
         lesson_id = request.query_params.get("lesson_id")
-        # module_id = request.query_params.get("module_id")
-        # course_id = request.query_params.get("course_id")
-        # category_id = request.query_params.get("category_id")
-        # subcategory_id = request.query_params.get("subcategory_id")
 
         lessons = Lesson.objects.select_related(
             "module", "module__course"
@@ -198,26 +162,10 @@ class LessonListView(APIView):
                 | Q(module__course__teachers=profile)
             ).distinct()
 
-        # if course_id:
-        #     lessons = lessons.filter(module__course_id=course_id)
-        # if category_id:
-        #     lessons = lessons.filter(
-        #         module__course__subcategory__category_id=category_id
-        #     )
-        # if subcategory_id:
-        #     lessons = lessons.filter(
-        #         module__course__subcategory_id=subcategory_id
-        #     )
-        # if module_id:
-        #     lessons = lessons.filter(module_id=module_id)
-
         if lesson_id:
-            lesson = lessons.filter(id=lesson_id).first()
-            if lesson is None:
-                return api_response(
-                    {"message": "Lesson not found."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+            lesson, err = get_object_or_404_response(lessons, "Lesson not found.", use_api_response=True, id=lesson_id)
+            if err:
+                return err
             serializer = LessonSerializer(lesson, context={"request": request})
             return api_response(
                 {
@@ -268,12 +216,9 @@ class LessonListView(APIView):
             modules = modules.filter(
                 Q(course__teacher=profile) | Q(course__teachers=profile)
             )
-        module = modules.filter(id=module_id).first()
-        if module is None:
-            return api_response(
-                {"message": "Module not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        module, err = get_object_or_404_response(modules, "Module not found.", use_api_response=True, id=module_id)
+        if err:
+            return err
 
         # Copy request data before adding the module so the original request stays unchanged.
         payload = _copy_request_data(request.data)
@@ -283,22 +228,14 @@ class LessonListView(APIView):
             data=payload,
             context={"request": request},
         )
-
-        if serializer.is_valid():
-            lesson = serializer.save()
-
-            return api_response(
-                {
-                    "message": "Lesson created successfully",
-                    "data": LessonSerializer(
-                        lesson,
-                        context={"request": request}
-                    ).data,
-                },
-                status=status.HTTP_201_CREATED,
-            )
-
-        return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return save_serializer_or_400(
+            serializer,
+            "Lesson created successfully",
+            read_serializer_cls=LessonSerializer,
+            status_code=status.HTTP_201_CREATED,
+            context={"request": request},
+            use_api_response=True,
+        )
 
 
     def patch(self, request):
@@ -327,12 +264,9 @@ class LessonListView(APIView):
                 Q(module__course__teacher=profile)
                 | Q(module__course__teachers=profile)
             ).distinct()
-        lesson = lessons.filter(id=lesson_id).first()
-        if lesson is None:
-            return api_response(
-                {"message": "Lesson not found."},
-                status=404,
-            )
+        lesson, err = get_object_or_404_response(lessons, "Lesson not found.", use_api_response=True, id=lesson_id)
+        if err:
+            return err
 
         serializer = LessonCreateSerializer(
             lesson,
@@ -340,18 +274,13 @@ class LessonListView(APIView):
             partial=True,
             context={"request": request},
         )
-        if not serializer.is_valid():
-            return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        lesson = serializer.save()
-        return api_response(
-            {
-                "message": "Lesson updated successfully",
-                "data": LessonSerializer(
-                    lesson, context={"request": request}
-                ).data,
-            },
-            status=status.HTTP_200_OK,
+        return save_serializer_or_400(
+            serializer,
+            "Lesson updated successfully",
+            read_serializer_cls=LessonSerializer,
+            status_code=status.HTTP_200_OK,
+            context={"request": request},
+            use_api_response=True,
         )
 
     def delete(self, request):
@@ -380,12 +309,9 @@ class LessonListView(APIView):
                 Q(module__course__teacher=profile)
                 | Q(module__course__teachers=profile)
             ).distinct()
-        lesson = lessons.filter(id=lesson_id).first()
-        if lesson is None:
-            return api_response(
-                {"message": "Lesson not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        lesson, err = get_object_or_404_response(lessons, "Lesson not found.", use_api_response=True, id=lesson_id)
+        if err:
+            return err
 
         lesson.delete()
         return api_response(

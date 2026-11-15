@@ -5,6 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.access_management.common import get_object_or_404_response
 from apps.courses.services import get_module_access, has_course_access
 from apps.mcqs.models import CQAttempt, CQQuestionAnswer, CourseCQ, CourseMCQ, MCQAttempt
 from apps.mcqs.serializers import StudentCQAttemptSerializer
@@ -110,16 +111,13 @@ class SubmitMCQView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, mcq_id):
-        mcq = (
-            CourseMCQ.objects.filter(id=mcq_id, is_published=True)
-            .select_related("lesson", "module")
-            .prefetch_related("questions")
-            .first()
+        mcq, err = get_object_or_404_response(
+            CourseMCQ.objects.filter(is_published=True).select_related("lesson", "module").prefetch_related("questions"),
+            "MCQ not found.",
+            id=mcq_id,
         )
-        if not mcq:
-            return Response(
-                {"message": "MCQ not found."}, status=status.HTTP_404_NOT_FOUND
-            )
+        if err:
+            return err
 
         # Only duration-enabled MCQs can be submitted through this endpoint
         if not (mcq.is_duration_enabled or mcq.mode == CourseMCQ.Mode.QUIZ):

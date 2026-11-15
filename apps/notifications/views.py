@@ -11,6 +11,7 @@ from apps.access_management.common import (
     filter_by_date_range,
     filter_by_exact,
     filter_by_int_id,
+    get_object_or_404_response,
 )
 from apps.authentication.models import UserRole
 from apps.authentication.utils.common import api_error, api_response
@@ -48,9 +49,13 @@ class StudentNotificationReadView(APIView):
     permission_classes = [IsAuthenticated]
 
     def patch(self, request, notification_id):
-        notification = Notification.objects.filter(id=notification_id, user=request.user).first()
-        if not notification:
-            return Response({"message": "Notification not found."}, status=status.HTTP_404_NOT_FOUND)
+        notification, err = get_object_or_404_response(
+            Notification.objects.filter(user=request.user),
+            "Notification not found.",
+            id=notification_id,
+        )
+        if err:
+            return err
         if not notification.is_read:
             notification.is_read = True
             notification.save(update_fields=["is_read"])

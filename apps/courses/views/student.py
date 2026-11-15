@@ -10,6 +10,8 @@ from apps.courses.serializers import (
     CategorySerializer,
     CourseListSerializer,
     StudentBundleSerializer,
+    build_public_modules_data,
+    serialize_public_teacher,
 )
 from apps.courses.services import (
     get_module_access,
@@ -103,94 +105,6 @@ class StudentCourseListView(APIView):
 class UnauthorizedStudentCourseDetailView(APIView):
     """Public landing-page data for a course OR a bundle (slug-based routing)."""
 
-    # ------------------------------------------------------------------ helpers
-    def _build_modules_data(self, course, published_lessons, published_videos, active_cqs, active_mcqs):
-        """Return a list of module dicts for one course (public/safe fields only)."""
-        modules_data = []
-        for index, module in enumerate(course.modules.all()):
-            lessons = list(module.lessons.all())
-            videos = list(module.video_lectures.all())
-
-            cqs_by_id = {cq.id: cq for cq in module.cqs.all()}
-            mcqs_by_id = {mcq.id: mcq for mcq in module.course_mcqs.all()}
-            for lesson in lessons:
-                mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.all()})
-
-            cqs = sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id))
-            mcqs = sorted(mcqs_by_id.values(), key=lambda mcq: (mcq.order, -mcq.id))
-
-            modules_data.append(
-                {
-                    "id": module.id,
-                    "title": module.title,
-                    "slug": module.slug,
-                    "description": module.description,
-                    "order": module.order,
-                    "is_free_preview": index == 0,
-                    "stats": {
-                        "lesson_count": len(lessons),
-                        "video_count": len(videos),
-                        "cq_count": len(cqs),
-                        "mcq_count": len(mcqs),
-                    },
-                    "items": [
-                        {
-                            "type": "lesson",
-                            "id": lesson.id,
-                            "title": lesson.title,
-                            # "slug": lesson.slug,
-                            # "is_preview": lesson.is_preview,
-                        }
-                        for lesson in lessons
-                    ]
-                    + [
-                        {
-                            "type": "video",
-                            "id": video.id,
-                            "title": video.title,
-                            # "slug": video.slug,
-                            "duration_seconds": video.duration_seconds,
-                            # "is_preview": video.is_preview,
-                        }
-                        for video in videos
-                    ]
-                    + [
-                        {
-                            "type": "cq_exam" if cq.is_duration_enabled else "cq_practice",
-                            "id": cq.id,
-                            "title": cq.title,
-                        }
-                        for cq in cqs
-                    ]
-                    + [
-                        {
-                            "type": "mcq_exam" if mcq.is_duration_enabled else "mcq_practice",
-                            "id": mcq.id,
-                            "title": mcq.title,
-                        }
-                        for mcq in mcqs
-                    ],
-                }
-            )
-        return modules_data
-
-    def _teacher_dict(self, teacher, request):
-        return {
-            "id": teacher.id,
-            "full_name": teacher.full_name,
-            "bio": teacher.bio,
-            "qualification": teacher.teacher_qualification,
-            "institution": teacher.teacher_institution,
-            "subjects": teacher.teacher_subject,
-            "experience_years": teacher.teacher_experience_years,
-            "profile_picture_url": (
-                request.build_absolute_uri(teacher.profile_picture.url)
-                if teacher.profile_picture
-                else None
-            ),
-        }
-
-    # ----------------------------------------------------------------- GET
     def get(self, request, course_slug):
         active_cqs = CourseCQ.objects.filter(is_published=True).order_by("order", "-id")
         active_mcqs = CourseMCQ.objects.filter(is_published=True).order_by("order", "-id")
@@ -223,9 +137,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
         )
 
         if course:
-            modules_data = self._build_modules_data(
-                course, published_lessons, published_videos, active_cqs, active_mcqs
-            )
+            modules_data = build_public_modules_data(course)
             course_data = CourseListSerializer(
                 course,
                 context={"request": request, "enrolled_ids": get_owned_course_ids(request.user)},
@@ -240,7 +152,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
                     "data": {
                         "type": "course",
                         "course": course_data,
-                        "teacher": self._teacher_dict(course.teacher, request) if course.teacher_id else None,
+                        "teacher": serialize_public_teacher(course.teacher, request) if course.teacher_id else None,
                         "has_access": has_course_access(request.user, course),
                         "free_module": next(
                             (m for m in modules_data if m["is_free_preview"]), None
@@ -297,15 +209,13 @@ class UnauthorizedStudentCourseDetailView(APIView):
         for c in bundle_courses:
             if c.teacher_id and c.teacher_id not in seen_teacher_ids:
                 seen_teacher_ids.add(c.teacher_id)
-                teachers_data.append(self._teacher_dict(c.teacher, request))
+                teachers_data.append(serialize_public_teacher(c.teacher, request))
 
         # Curriculum: per-course module breakdown
         curriculum = []
         free_module = None
         for c in bundle_courses:
-            mods = self._build_modules_data(
-                c, published_lessons, published_videos, active_cqs, active_mcqs
-            )
+            mods = build_public_modules_data(c)
             course_totals = {
                 key: sum(m["stats"][key] for m in mods)
                 for key in ("lesson_count", "video_count", "cq_count", "mcq_count")

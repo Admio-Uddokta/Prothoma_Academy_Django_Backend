@@ -13,6 +13,7 @@ from apps.mcqs.serializers import MCQPublicSerializer, StudentCourseCQSerializer
 from apps.student_dashboard.serializers import LessonResourceSerializer
 from apps.student_dashboard.models import LessonProgress, ModuleVideoProgress, ProgressStatus
 from apps.student_dashboard.services.learning import recompute_course_progress
+from apps.access_management.common import get_object_or_404_response
 from apps.courses.models import Course
 from apps.teacher_dashboard.models import TeacherProfile
 
@@ -20,16 +21,13 @@ class ModuleDetailView(APIView):
     """Return all modules and their items; only the first module is accessible."""
 
     def get(self, request, module_id):
-        module = (
-            Module.objects.filter(id=module_id, is_published=True)
-            .select_related("course")
-            .first()
+        module, err = get_object_or_404_response(
+            Module.objects.filter(is_published=True).select_related("course"),
+            "Module not found.",
+            id=module_id,
         )
-        if module is None:
-            return Response(
-                {"message": "Module not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        if err:
+            return err
 
         course = module.course
         all_modules = (

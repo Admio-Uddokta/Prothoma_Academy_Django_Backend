@@ -17,7 +17,7 @@ from apps.courses.serializers import (
 from apps.courses.serializers import CourseDetailSerializer, CourseListSerializer, CourseWriteSerializer
 from apps.courses.models import Course
 from apps.authentication.models import UserRole
-from apps.access_management.common import filter_by_int_id
+from apps.access_management.common import filter_by_int_id, save_serializer_or_400
 from apps.teacher_dashboard.models import TeacherAccess
 from apps.teacher_dashboard.utils import get_teacher_profile_or_404
 from apps.access_management.approval_views import create_approval, approval_payload
@@ -94,23 +94,14 @@ class CategoryListCreateView(APIView):
         )
 
     def post(self, request):
-        serializer = CategoryCreateUpdateSerializer(
-            data=request.data,
-            context={"request": request}
+        serializer = CategoryCreateUpdateSerializer(data=request.data, context={"request": request})
+        return save_serializer_or_400(
+            serializer,
+            "Category created successfully",
+            read_serializer_cls=CategorySubcategorySerializer,
+            status_code=status.HTTP_201_CREATED,
+            context={"request": request},
         )
-        if serializer.is_valid():
-            category = serializer.save()
-            return Response(
-                {
-                    "message": "Category created successfully",
-                    "data": CategorySubcategorySerializer(
-                        category,
-                        context={"request": request}
-                    ).data,
-                },
-                status=status.HTTP_201_CREATED,
-            )
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 class CategoryDetailUpdateDeleteView(APIView):
@@ -149,19 +140,13 @@ class CategoryDetailUpdateDeleteView(APIView):
             partial=True,
             context={"request": request}
         )
-        if serializer.is_valid():
-            updated = serializer.save()
-            return Response(
-                {
-                    "message": "Category updated successfully",
-                    "data": CategorySubcategorySerializer(
-                        updated,
-                        context={"request": request}
-                    ).data,
-                },
-                status=status.HTTP_200_OK,
-            )
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return save_serializer_or_400(
+            serializer,
+            "Category updated successfully",
+            read_serializer_cls=CategorySubcategorySerializer,
+            status_code=status.HTTP_200_OK,
+            context={"request": request},
+        )
 
     def delete(self, request, pk):
         category = self.get_object(pk)
@@ -249,23 +234,14 @@ class SubcategoryListCreateView(APIView):
         )
 
     def post(self, request):
-        serializer = SubcategoryCreateUpdateSerializer(
-            data=request.data,
-            context={"request": request}
+        serializer = SubcategoryCreateUpdateSerializer(data=request.data, context={"request": request})
+        return save_serializer_or_400(
+            serializer,
+            "Subcategory created successfully",
+            read_serializer_cls=SubcategoryItemSerializer,
+            status_code=status.HTTP_201_CREATED,
+            context={"request": request},
         )
-        if serializer.is_valid():
-            subcategory = serializer.save()
-            return Response(
-                {
-                    "message": "Subcategory created successfully",
-                    "data": SubcategoryItemSerializer(
-                        subcategory,
-                        context={"request": request}
-                    ).data,
-                },
-                status=status.HTTP_201_CREATED,
-            )
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 class SubcategoryDetailUpdateDeleteView(APIView):
@@ -304,19 +280,13 @@ class SubcategoryDetailUpdateDeleteView(APIView):
             partial=True,
             context={"request": request}
         )
-        if serializer.is_valid():
-            updated = serializer.save()
-            return Response(
-                {
-                    "message": "Subcategory updated successfully",
-                    "data": SubcategoryItemSerializer(
-                        updated,
-                        context={"request": request}
-                    ).data,
-                },
-                status=status.HTTP_200_OK,
-            )
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return save_serializer_or_400(
+            serializer,
+            "Subcategory updated successfully",
+            read_serializer_cls=SubcategoryItemSerializer,
+            status_code=status.HTTP_200_OK,
+            context={"request": request},
+        )
 
     def delete(self, request, pk):
         subcategory = self.get_object(pk)

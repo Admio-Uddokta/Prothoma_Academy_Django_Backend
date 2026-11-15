@@ -4,6 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.access_management.common import get_object_or_404_response
 from apps.courses.models import Course
 
 
@@ -38,11 +39,9 @@ class StudentSubmitPaymentFormView(APIView):
 
     # get previous history of the course for this user
     def get(self, request, course_id):
-        course = Course.objects.filter(id=course_id, is_published=True).first()
-        if not course:
-            return Response(
-                {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
-            )
+        course, err = get_object_or_404_response(Course.objects.filter(is_published=True), "Course not found.", id=course_id)
+        if err:
+            return err
 
         submissions = PaymentSubmission.objects.filter(
             user=request.user, course=course
@@ -65,11 +64,9 @@ class StudentSubmitPaymentFormView(APIView):
                 {"message": "Payment already submitted."}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        course = Course.objects.filter(id=course_id, is_published=True).first()
-        if not course:
-            return Response(
-                {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
-            )
+        course, err = get_object_or_404_response(Course.objects.filter(is_published=True), "Course not found.", id=course_id)
+        if err:
+            return err
 
         if course.is_free:
             ensure_enrollment(request.user, course)

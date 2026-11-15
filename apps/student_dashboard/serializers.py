@@ -46,3 +46,19 @@ class LessonSimpleSerializer(serializers.ModelSerializer):
         fields = ("id", "title", "slug", "is_preview", "is_published")
 
 
+def serialize_course_card(course, progress=None, request=None):
+    from apps.student_dashboard.models import ProgressStatus
+    cover_image_url = None
+    if course.cover_image and request is not None:
+        cover_image_url = request.build_absolute_uri(course.cover_image.url)
+    return {
+        "id": course.id,
+        "name": course.name,
+        "slug": course.slug,
+        "cover_image_url": cover_image_url,
+        "progress_percent": progress.progress_percent if progress else 0,
+        "status": progress.status if progress else ProgressStatus.NOT_STARTED,
+        "last_accessed_at": progress.last_accessed_at if progress else None,
+    }
+
+

@@ -18,6 +18,10 @@ from apps.mcqs.serializers import (
     CourseMCQQuestionSerializer, CQAttemptSerializer,
 )
 from apps.mcqs.models import CourseCQQuestion, CourseMCQQuestion
+from apps.access_management.common import (
+    get_object_or_404_response,
+    save_serializer_or_400,
+)
 from apps.teacher_dashboard.utils import _copy_request_data, get_teacher_profile_or_404
 
 
@@ -71,41 +75,20 @@ class MCQListView(APIView):
             return err
         user = request.user
 
-        # course_id = request.query_params.get("course_id")
-        # module_id = request.query_params.get("module_id")
-        # lesson_id = request.query_params.get("lesson_id")
         mcq_id = request.query_params.get("mcq_id")
 
         queryset = self._base_queryset(profile, user=user)
 
         if mcq_id:
-            try:
-                mcq = queryset.get(id=mcq_id)
-            except CourseMCQ.DoesNotExist:
-                return Response(
-                    {"message": "MCQ not found."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+            mcq, err = get_object_or_404_response(queryset, "MCQ not found.", id=mcq_id)
+            if err:
+                return err
 
-            # The create serializer exposes `questions` as JSONField for writes;
-            # on reads that attribute is a RelatedManager. Use the nested read
-            # serializer so the relation is converted into question objects.
             serializer = CourseMCQListSerializer(mcq, context={"request": request})
             return Response(
                 {"message": "MCQ retrieved successfully", "data": serializer.data},
                 status=status.HTTP_200_OK,
             )
-
-        # if course_id:
-        #     queryset = queryset.filter(
-        #         Q(lesson__module__course_id=course_id) | Q(module__course_id=course_id)
-        #     )
-        # if module_id:
-        #     queryset = queryset.filter(
-        #         Q(lesson__module_id=module_id) | Q(module_id=module_id)
-        #     )
-        # if lesson_id:
-        #     queryset = queryset.filter(lesson_id=lesson_id)
 
         serializer = CourseMCQListSerializer(
             queryset.order_by("order", "-created_at"), many=True, context={"request": request}
@@ -131,18 +114,13 @@ class MCQListView(APIView):
             payload["module"] = module_id
 
         serializer = CourseMCQCreateSerializer(data=payload, context={"request": request})
-
-        if serializer.is_valid():
-            mcq = serializer.save()
-            return Response(
-                {
-                    "message": "MCQ created successfully",
-                    "data": CourseMCQListSerializer(mcq, context={"request": request}).data,
-                },
-                status=status.HTTP_201_CREATED,
-            )
-
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return save_serializer_or_400(
+            serializer,
+            "MCQ created successfully",
+            read_serializer_cls=CourseMCQListSerializer,
+            status_code=status.HTTP_201_CREATED,
+            context={"request": request},
+        )
 
     def patch(self, request):
         profile, err = get_teacher_profile_or_404(request)
@@ -157,29 +135,20 @@ class MCQListView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        try:
-            mcq = self._base_queryset(profile, user=user).get(id=mcq_id)
-        except CourseMCQ.DoesNotExist:
-            return Response(
-                {"message": "MCQ not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        mcq, err = get_object_or_404_response(self._base_queryset(profile, user=user), "MCQ not found.", id=mcq_id)
+        if err:
+            return err
 
         serializer = CourseMCQCreateSerializer(
             mcq, data=request.data, partial=True, context={"request": request}
         )
-
-        if serializer.is_valid():
-            updated = serializer.save()
-            return Response(
-                {
-                    "message": "MCQ updated successfully",
-                    "data": CourseMCQListSerializer(updated, context={"request": request}).data,
-                },
-                status=status.HTTP_200_OK,
-            )
-
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return save_serializer_or_400(
+            serializer,
+            "MCQ updated successfully",
+            read_serializer_cls=CourseMCQListSerializer,
+            status_code=status.HTTP_200_OK,
+            context={"request": request},
+        )
 
     def delete(self, request):
         profile, err = get_teacher_profile_or_404(request)
@@ -194,13 +163,9 @@ class MCQListView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        try:
-            mcq = self._base_queryset(profile, user=user).get(id=mcq_id)
-        except CourseMCQ.DoesNotExist:
-            return Response(
-                {"message": "MCQ not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        mcq, err = get_object_or_404_response(self._base_queryset(profile, user=user), "MCQ not found.", id=mcq_id)
+        if err:
+            return err
 
         title = mcq.title
         mcq.delete()
@@ -259,15 +224,12 @@ class CourseCQAPIView(APIView):
             payload["module"] = module_id
 
         serializer = CourseCQSerializer(data=payload, context={"request": request})
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        cq = serializer.save()
-        return Response(
-            {
-                "message": "CQ created successfully",
-                "data": CourseCQSerializer(cq, context={"request": request}).data,
-            },
-            status=status.HTTP_201_CREATED,
+        return save_serializer_or_400(
+            serializer,
+            "CQ created successfully",
+            read_serializer_cls=CourseCQSerializer,
+            status_code=status.HTTP_201_CREATED,
+            context={"request": request},
         )
 
     def _update(self, request, pk, partial):
@@ -275,15 +237,12 @@ class CourseCQAPIView(APIView):
         serializer = CourseCQSerializer(
             cq, data=request.data, partial=partial, context={"request": request}
         )
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        updated = serializer.save()
-        return Response(
-            {
-                "message": "CQ updated successfully",
-                "data": CourseCQSerializer(updated, context={"request": request}).data,
-            },
-            status=status.HTTP_200_OK,
+        return save_serializer_or_400(
+            serializer,
+            "CQ updated successfully",
+            read_serializer_cls=CourseCQSerializer,
+            status_code=status.HTTP_200_OK,
+            context={"request": request},
         )
 
     def put(self, request, pk):
@@ -775,26 +734,20 @@ class McqQuestionsView(APIView):
                 | Q(lesson__module__course__teacher=profile)
                 | Q(lesson__module__course__teachers=profile)
             )
-        mcq = queryset.filter(pk=mcq_id).first()
-        if mcq is None:
-            return None, Response({"message": "MCQ not found."}, status=status.HTTP_404_NOT_FOUND)
-        return mcq, None
+        return get_object_or_404_response(queryset, "MCQ not found.", pk=mcq_id)
 
     def get(self, request):
         mcq_id = request.query_params.get("mcq_id")
         mcq_question_id = request.query_params.get("mcq_question_id")
 
         if mcq_question_id is not None:
-            question = (
-                CourseMCQQuestion.objects.select_related("mcq")
-                .filter(pk=mcq_question_id)
-                .first()
+            question, err = get_object_or_404_response(
+                CourseMCQQuestion.objects.select_related("mcq"),
+                "MCQ question not found.",
+                pk=mcq_question_id,
             )
-            if question is None:
-                return Response(
-                    {"message": "MCQ question not found."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+            if err:
+                return err
             if mcq_id is not None and str(question.mcq_id) != str(mcq_id):
                 return Response(
                     {"message": "MCQ question not found."},
