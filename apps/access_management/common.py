@@ -11,9 +11,26 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework import serializers, status
 from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.utils.urls import replace_query_param
 
 from apps.authentication.models import User, UserRole
+
+
+def _parse_date_or_400(raw, param_name):
+    """Parse a 'YYYY-MM-DD' date string.
+
+    Raises a DRF ValidationError (handled as HTTP 400) on invalid input
+    instead of letting a raw string reach the ORM and crash with a 500.
+    """
+    try:
+        parsed = parse_date(str(raw).strip())
+    except ValueError:
+        # e.g. month/day out of range ('2026-13-99') — treat as invalid input
+        parsed = None
+    if parsed is None:
+        raise DRFValidationError({param_name: f"Invalid date '{raw}'. Use YYYY-MM-DD format."})
+    return parsed
 
 
 def filter_by_date_range(
@@ -52,14 +69,14 @@ def filter_by_date_range(
 
     if start_val or end_val:
         if start_val:
-            p_start = parse_date(start_val)
-            queryset = queryset.filter(**{f"{field_name}__date__gte": p_start or start_val})
+            p_start = _parse_date_or_400(start_val, "start_date")
+            queryset = queryset.filter(**{f"{field_name}__date__gte": p_start})
         if end_val:
-            p_end = parse_date(end_val)
-            queryset = queryset.filter(**{f"{field_name}__date__lte": p_end or end_val})
+            p_end = _parse_date_or_400(end_val, "end_date")
+            queryset = queryset.filter(**{f"{field_name}__date__lte": p_end})
     elif date_val:
-        p_date = parse_date(date_val)
-        queryset = queryset.filter(**{f"{field_name}__date": p_date or date_val})
+        p_date = _parse_date_or_400(date_val, "date")
+        queryset = queryset.filter(**{f"{field_name}__date": p_date})
 
     return queryset
 

@@ -96,11 +96,32 @@ def create_approval(request, request_type, action, payload=None, target_id=None,
     }
     if display_changes is not None:
         content_payload["display_changes"] = display_changes
+
+    # Resolve denormalized course/category names so the approvals table filters work.
+    resolved_course_name, resolved_category_name = "", ""
+    try:
+        from apps.operations.services import resolve_course_and_category
+        obj = None
+        if request_type in ("course", "manual_enrollment"):
+            from apps.courses.models import Course
+            cid = target_id if (request_type == "course" and target_id) else payload.get("course_id")
+            if cid:
+                obj = Course.objects.filter(pk=cid).select_related("subcategory__category").first()
+        elif request_type == "bundle" and target_id:
+            from apps.courses.models import Bundle
+            obj = Bundle.objects.filter(pk=target_id).select_related(
+                "subcategory__category", "category"
+            ).first()
+        resolved_course_name, resolved_category_name = resolve_course_and_category(obj)
+    except Exception:
+        resolved_course_name, resolved_category_name = "", ""
+
     return create_approval_request(
         title=str(title)[:255],
         subtitle=subtitle,
         request_type={"teacher_profile": "profile", "manual_enrollment": "manual_enrollment"}.get(request_type, request_type),
-        course_name=str(title)[:255] if request_type in ("course", "bundle") else "",
+        course_name=str(resolved_course_name or (str(title)[:255] if request_type in ("course", "bundle") else ""))[:255],
+        category_name=str(resolved_category_name)[:120],
         submitted_by=owner,
         content_payload=content_payload,
         request=request,

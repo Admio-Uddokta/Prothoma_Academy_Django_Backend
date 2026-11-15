@@ -47,6 +47,44 @@ from apps.payments.views.teacher import (
 )
 
 
+def _filter_by_name_or_id(queryset, params, param_name, field_name):
+    """
+    Filter the denormalized name column by either a name or a numeric id.
+
+    - exact name given      -> case-insensitive exact match (e.g. ?course=HSC Chemistry — Paper 2)
+    - numeric id given      -> resolve the id to its name (Course / Category / Subcategory) and match
+    - 'all' or '' or absent -> no filtering (dropdown "All")
+    - unknown id            -> empty result set (never the unfiltered list)
+    """
+    val = params.get(param_name)
+    if val is None:
+        return queryset
+    val = str(val).strip()
+    if not val or val.lower() == "all":
+        return queryset
+
+    name = val
+    if val.isdigit():
+        from apps.courses.models import Category, Course, Subcategory
+
+        pk = int(val)
+        if param_name == "course":
+            obj = Course.objects.filter(pk=pk).only("name").first()
+            name = obj.name if obj else None
+        else:
+            obj = Category.objects.filter(pk=pk).first()
+            if obj:
+                name = obj.name
+            else:
+                # frontend may send a subcategory id — rows store the top-level category name
+                sub = Subcategory.objects.filter(pk=pk).select_related("category").first()
+                name = sub.category.name if (sub and sub.category) else None
+        if not name:
+            return queryset.none()
+
+    return queryset.filter(**{f"{field_name}__iexact": name})
+
+
 class AdminApprovalListView(APIView):
     """
     List approval requests with comprehensive filtering.
@@ -65,12 +103,10 @@ class AdminApprovalListView(APIView):
         if not (user.is_staff or user.is_superuser or getattr(user, "role", "") in ["admin", "super_admin"]):
             queryset = queryset.filter(Q(submitted_by=user) | Q(reviewer=user))
 
-        # Filters: Course, Category, Status, Type, Date, ID
+        # Filters: Course, Category (name or numeric id, case-insensitive exact), Status, Type, Date, ID
         p = request.query_params
-        if p.get("course"):
-            queryset = queryset.filter(course_name__icontains=p["course"].strip())
-        if p.get("category"):
-            queryset = queryset.filter(category_name__icontains=p["category"].strip())
+        queryset = _filter_by_name_or_id(queryset, p, "course", "course_name")
+        queryset = _filter_by_name_or_id(queryset, p, "category", "category_name")
         queryset = filter_by_exact(queryset, p, "status", "status")
         queryset = filter_by_exact(queryset, p, "type", "request_type")
         queryset = filter_by_date_range(queryset, p, "submitted_at")

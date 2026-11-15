@@ -10,6 +10,41 @@ from apps.operations.models import ApprovalRequest
 from apps.monitor.utils import log_activity
 
 
+def resolve_course_and_category(obj):
+    """
+    Best-effort resolution of (course_name, category_name) from a content object.
+
+    Handles Course, Bundle, and anything with a `course` FK (Module / Lesson /
+    MCQ / CQ / Video ...). Returns ("", "") when nothing can be resolved —
+    never raises, so approval creation is never blocked by this.
+    """
+    try:
+        if obj is None:
+            return "", ""
+
+        from apps.courses.models import Bundle, Course
+
+        # Course instance itself
+        if isinstance(obj, Course):
+            course = obj
+        elif isinstance(obj, Bundle):
+            subcategory = getattr(obj, "subcategory", None)
+            category = getattr(obj, "category", None) or (subcategory.category if subcategory else None)
+            return (obj.name or "")[:255], ((category.name if category else "") or "")[:120]
+        else:
+            # Module / Lesson / MCQ / CQ / Video typically expose a `course` FK
+            course = getattr(obj, "course", None)
+
+        if course is None:
+            return "", ""
+
+        subcategory = getattr(course, "subcategory", None)
+        category = getattr(subcategory, "category", None) if subcategory is not None else None
+        return (course.name or "")[:255], ((category.name if category else "") or "")[:120]
+    except Exception:
+        return "", ""
+
+
 def create_approval_request(
     title: str,
     submitted_by,
@@ -28,15 +63,22 @@ def create_approval_request(
     Triggered automatically whenever a teacher or manager creates or updates content
     (Course, Module, Lesson, MCQ, CQ, Video, or Teacher Profile) in their respective workspaces.
 
+    course_name / category_name are auto-resolved from `content_object` when left blank,
+    so the Operations approvals table can filter by course/category.
     Does NOT require a manual submission form; seamlessly generates the pending approval
     item and live activity log entry behind the scenes.
     """
+    if (not course_name or not category_name) and content_object is not None:
+        resolved_course, resolved_category = resolve_course_and_category(content_object)
+        course_name = course_name or resolved_course
+        category_name = category_name or resolved_category
+
     approval = ApprovalRequest.objects.create(
         title=title,
         subtitle=subtitle,
         request_type=request_type,
-        course_name=course_name,
-        category_name=category_name,
+        course_name=(course_name or "")[:255],
+        category_name=(category_name or "")[:120],
         submitted_by=submitted_by,
         reviewer=reviewer,
         reviewer_role=reviewer_role,

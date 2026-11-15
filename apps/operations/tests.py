@@ -423,9 +423,14 @@ class ApprovalsEndpointsTestCase(TestCase):
         self.assertEqual(resp_mcq.data["data"][0]["type"], "mcq")
 
     def test_approvals_filtering_by_course_and_search(self):
-        resp_course = self.client.get("/api/teacher/operations/approvals/?course=Chemistry")
+        # course/category filters use case-insensitive exact match (like status/type)
+        resp_course = self.client.get("/api/teacher/operations/approvals/?course=HSC Chemistry — Paper 2")
         self.assertEqual(resp_course.status_code, status.HTTP_200_OK)
         self.assertGreaterEqual(len(resp_course.data["data"]), 3)
+
+        resp_course_partial = self.client.get("/api/teacher/operations/approvals/?course=Chemistry")
+        self.assertEqual(resp_course_partial.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(resp_course_partial.data["data"]), 0)
 
         resp_search = self.client.get("/api/teacher/operations/approvals/?search=Nadia")
         self.assertEqual(resp_search.status_code, status.HTTP_200_OK)
