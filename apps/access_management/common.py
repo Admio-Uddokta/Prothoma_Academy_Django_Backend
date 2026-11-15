@@ -9,7 +9,7 @@ Common helper utilities and functions for the Access Management module:
 from datetime import timedelta
 from django.utils import timezone
 from django.utils.dateparse import parse_date
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.utils.urls import replace_query_param
 
@@ -168,6 +168,33 @@ def save_serializer_or_400(
         return api_response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class HybridImageField(serializers.Field):
+    """
+    Serializer field that accepts:
+    - An uploaded binary image file (validated via serializers.ImageField)
+    - A local storage path string (e.g. 'course_covers/cover_image_123_pic.png')
+    - A remote image URL string (e.g. 'https://example.com/cover.jpg')
+    """
+    def to_internal_value(self, data):
+        if not data:
+            return None
+        from django.core.files.uploadedfile import UploadedFile
+        if hasattr(data, "read") or isinstance(data, UploadedFile):
+            return serializers.ImageField().to_internal_value(data)
+        if isinstance(data, str):
+            clean_str = data.strip()
+            return clean_str if clean_str else None
+        self.fail("invalid")
+
+    def to_representation(self, value):
+        if not value:
+            return None
+        if hasattr(value, "url"):
+            request = self.context.get("request")
+            return request.build_absolute_uri(value.url) if request else value.url
+        return str(value)
 
 
 def _build_page_link(request, page_num):

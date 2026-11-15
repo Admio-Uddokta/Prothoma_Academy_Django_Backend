@@ -3,6 +3,7 @@ from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.access_management.common import HybridImageField
 from apps.authentication.models import OTP, PasswordResetSession, UserRole
 from apps.courses.models import Course
 from apps.teacher_dashboard.models import TeacherProfile
@@ -84,7 +85,7 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
     old_password = serializers.CharField(required=False, write_only=True, allow_blank=True)
     current_email_otp = serializers.CharField(required=False, write_only=True, allow_blank=True)
     current_otp = serializers.CharField(required=False, write_only=True, allow_blank=True)
-    profile_picture = serializers.ImageField(
+    profile_picture = HybridImageField(
         required=False,
         allow_null=True,
     )
@@ -358,7 +359,7 @@ class StaffProfileSerializer(serializers.ModelSerializer):
     current_email_otp = serializers.CharField(required=False, write_only=True, allow_blank=True)
     current_otp = serializers.CharField(required=False, write_only=True, allow_blank=True)
 
-    profile_picture = serializers.ImageField(
+    profile_picture = HybridImageField(
         required=False,
         allow_null=True,
     )

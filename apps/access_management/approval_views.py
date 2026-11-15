@@ -1,4 +1,15 @@
+import uuid
+from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import UploadedFile
+
+
+def _save_staged_upload(file_obj, prefix="staged"):
+    """Save an uploaded file to storage and return its relative path."""
+    prefix_clean = str(prefix).lower()
+    folder = "course_covers" if "cover" in prefix_clean else "staged_approvals"
+    clean_name = getattr(file_obj, "name", "upload").replace(" ", "_")
+    file_path = f"{folder}/{uuid.uuid4().hex[:8]}_{clean_name}"
+    return default_storage.save(file_path, file_obj)
 
 
 def create_approval(request, request_type, action, payload=None, target_id=None, submitted_by=None):
@@ -70,18 +81,22 @@ def create_approval(request, request_type, action, payload=None, target_id=None,
 
 
 def approval_payload(data):
-    """Convert DRF input into JSON data; binary uploads need a separate media workflow."""
+    """Convert DRF input into JSON data; stages file uploads to storage."""
     result = {}
     entries = data.lists() if hasattr(data, "lists") else data.items()
     for key, value in entries:
         if isinstance(value, list) and len(value) == 1:
             value = value[0]
         if isinstance(value, UploadedFile):
-            raise ValueError(f"'{key}' file upload cannot be queued for approval yet; submit a hosted URL instead.")
-        if isinstance(value, (list, tuple)):
-            if any(isinstance(entry, UploadedFile) for entry in value):
-                raise ValueError(f"'{key}' file upload cannot be queued for approval yet.")
-            result[key] = list(value)
+            result[key] = _save_staged_upload(value, prefix=key)
+        elif isinstance(value, (list, tuple)):
+            clean_list = []
+            for entry in value:
+                if isinstance(entry, UploadedFile):
+                    clean_list.append(_save_staged_upload(entry, prefix=key))
+                else:
+                    clean_list.append(entry)
+            result[key] = clean_list
         elif value is None or isinstance(value, (str, int, float, bool)):
             result[key] = value
         else:

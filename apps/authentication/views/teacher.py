@@ -199,7 +199,7 @@ class SettingsProfileView(APIView):
                     payload = approval_payload(request.data)
                 except ValueError as exc:
                     return api_error(str(exc), status.HTTP_400_BAD_REQUEST)
-                allowed_fields = {"full_name", "address", "bio", "quote", "teacher_qualification", "teacher_institution", "teacher_subject", "teacher_experience_years", "institution_name", "education", "experience_years", "teaching_subject"}
+                allowed_fields = {"full_name", "address", "bio", "quote", "profile_picture", "teacher_qualification", "teacher_institution", "teacher_subject", "teacher_experience_years", "institution_name", "education", "experience_years", "teaching_subject"}
                 payload = {key: value for key, value in payload.items() if key in allowed_fields}
                 approval = create_approval(request, "teacher_profile", "update", payload, profile.pk)
                 log_activity(

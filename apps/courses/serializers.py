@@ -6,8 +6,10 @@ from apps.lessons.models import Lesson, Module, ModuleVideoLecture
 from apps.lessons.serializers import LessonResourceSerializer, ModuleVideoLectureSerializer
 from apps.mcqs.models import CourseCQ, CourseMCQ
 from apps.mcqs.serializers import CourseCQSerializer, CourseMCQListSerializer
-from rest_framework import serializers
 from django.db.models import Q
+from rest_framework import serializers
+
+from apps.access_management.common import HybridImageField
 from apps.courses.models import Category, Subcategory, Course, Bundle, BundleCourse, CourseHighlight
 
 class CategorySimpleSerializer(serializers.ModelSerializer):
@@ -374,6 +376,7 @@ class BundleAdminSerializer(serializers.ModelSerializer):
     subcategory_id = serializers.PrimaryKeyRelatedField(source="subcategory", queryset=Subcategory.objects.select_related("category"), write_only=True, required=False, allow_null=True)
     category = serializers.SerializerMethodField(read_only=True)
     subcategory = serializers.SerializerMethodField(read_only=True)
+    cover_image = HybridImageField(required=False, allow_null=True)
     cover_image_url = serializers.URLField(required=False, allow_blank=True, max_length=1000)
 
     class Meta:
@@ -535,6 +538,7 @@ class CourseWriteSerializer(serializers.ModelSerializer):
         many=True,
         required=False,
     )
+    cover_image = HybridImageField(required=False, allow_null=True)
 
     slug = serializers.SlugField(read_only=True)
     modules_count = serializers.IntegerField(source="modules.count", read_only=True)
@@ -647,12 +651,13 @@ class CourseWriteSerializer(serializers.ModelSerializer):
         return slug
 
     def create(self, validated_data):
-        user = self.context["request"].user
-        teacher_profile = getattr(user, "teacher_profile", None)
+        req = self.context.get("request") if self.context else None
+        user = getattr(req, "user", None)
+        teacher_profile = getattr(user, "teacher_profile", None) if user else None
         selected_teachers = validated_data.pop("teachers", None)
         if selected_teachers is None:
             selected_teachers = [teacher_profile] if teacher_profile else []
-        if not selected_teachers and (user.is_staff or user.is_superuser):
+        if not selected_teachers and user and (user.is_staff or user.is_superuser):
             fallback = TeacherProfile.objects.order_by("id").first()
             selected_teachers = [fallback] if fallback else []
         if teacher_profile is None and selected_teachers:
@@ -671,12 +676,23 @@ class CourseWriteSerializer(serializers.ModelSerializer):
         discounted_price = validated_data.get("discounted_price")
         validated_data["regular_price"] = regular_price
         effective_price = discounted_price if discounted_price is not None else regular_price
+
+        cover_image = validated_data.get("cover_image")
+        remote_url = None
+        if isinstance(cover_image, str) and (cover_image.startswith("http://") or cover_image.startswith("https://")):
+            remote_url = cover_image
+            validated_data["cover_image"] = None
+
         course = Course.objects.create(
             teacher=teacher_profile,
             subcategory=subcategory,
             price=effective_price,
             **validated_data
         )
+        if remote_url:
+            from apps.authentication.google import save_remote_image_to_field
+            save_remote_image_to_field(course.cover_image, remote_url, f"course_{course.pk}")
+            course.save(update_fields=["cover_image"])
         course.teachers.set(selected_teachers)
         return course
 
@@ -698,7 +714,18 @@ class CourseWriteSerializer(serializers.ModelSerializer):
                 discounted_price = None
                 validated_data["discounted_price"] = None
         validated_data["price"] = discounted_price if discounted_price is not None else regular_price
+
+        cover_image = validated_data.get("cover_image")
+        remote_url = None
+        if isinstance(cover_image, str) and (cover_image.startswith("http://") or cover_image.startswith("https://")):
+            remote_url = cover_image
+            validated_data["cover_image"] = None
+
         course = super().update(instance, validated_data)
+        if remote_url:
+            from apps.authentication.google import save_remote_image_to_field
+            save_remote_image_to_field(course.cover_image, remote_url, f"course_{course.pk}")
+            course.save(update_fields=["cover_image"])
         if selected_teachers is not None:
             if not selected_teachers:
                 raise serializers.ValidationError({"teachers": "At least one teacher must be assigned."})
