@@ -267,6 +267,9 @@ class AdminApprovalApproveView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        data = request.data.copy()
+        data["action"] = "approve"
+        request._full_data = data
         return AdminApprovalActionView().post(request, pk)
 
 
