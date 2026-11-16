@@ -38,6 +38,7 @@ class TeacherProfile(models.Model):
         related_name="assigned_teachers",
         blank=True,
     )
+    is_published = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

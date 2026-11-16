@@ -130,7 +130,7 @@ class TeacherDirectoryView(APIView):
     """Public teacher directory: list profiles or retrieve one profile by ID."""
 
     def get(self, request, pk=None):
-        profiles = TeacherProfile.objects.filter(is_active=True, user__is_verified=True).select_related("user").order_by("full_name", "id")
+        profiles = TeacherProfile.objects.filter(is_active=True, user__is_verified=True, is_published=True).select_related("user").order_by("full_name", "id")
         if pk is not None:
             profile = profiles.filter(pk=pk).first()
             if not profile:
