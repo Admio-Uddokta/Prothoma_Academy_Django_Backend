@@ -29,7 +29,11 @@ class ActivityLogListView(APIView):
     permission_classes = [IsAuthenticated, HasCustomPermission("activity_log.view")]
 
     def get(self, request):
-        logs = ActivityLog.objects.select_related("actor").order_by("-created_at")
+        logs = (
+            ActivityLog.objects.filter(actor=request.user)
+            .select_related("actor")
+            .order_by("-created_at")
+        )
 
         # 1. Role filter (Figma: 'Role' dropdown: Student, Teacher, Manager, Admin, Super Admin)
         role = request.query_params.get("role")

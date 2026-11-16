@@ -286,22 +286,23 @@ def build_row_2_academic(request, now):
     for level_key in ["Admission", "HSC", "SSC"]:
         level_subset = student_profiles.filter(student_level__icontains=level_key)
         lvl_total = level_subset.count()
-        if lvl_total > 0:
-            sci_count = level_subset.filter(student_group__icontains="science").count()
-            comm_count = level_subset.filter(student_group__icontains="commerce").count()
-            arts_count = level_subset.filter(student_group__icontains="arts").count()
-            categories_distribution[level_key] = {
-                "Science": round((sci_count / lvl_total) * 100, 1),
-                "Commerce": round((comm_count / lvl_total) * 100, 1),
-                "Arts": round((arts_count / lvl_total) * 100, 1),
-            }
-        else:
-            # Default baseline matching Figma design ratio
-            categories_distribution[level_key] = {
-                "Science": 50.0,
-                "Commerce": 30.0,
-                "Arts": 20.0,
-            }
+        
+        # if lvl_total > 0:
+        sci_count = level_subset.filter(student_group__icontains="science").count()
+        comm_count = level_subset.filter(student_group__icontains="commerce").count()
+        arts_count = level_subset.filter(student_group__icontains="arts").count()
+        categories_distribution[level_key] = {
+            "Science": round((sci_count / lvl_total) * 100, 1),
+            "Commerce": round((comm_count / lvl_total) * 100, 1),
+            "Arts": round((arts_count / lvl_total) * 100, 1),
+        }
+        # else:
+        #     # Default baseline matching Figma design ratio
+        #     categories_distribution[level_key] = {
+        #         "Science": 50.0,
+        #         "Commerce": 30.0,
+        #         "Arts": 20.0,
+        #     }
 
     # 2.4 Enrollment Statistics (Yearly filter — ?year=, monthly enrollment counts)
     target_year = _parse_year(request, now.year)
@@ -655,6 +656,7 @@ class AdminDashboardAcademicView(AdminDashboardBaseView):
     Row 2 — Academic & Demographic Overview.
     Enrollment statistics is a yearly filter (?year=), mirroring earnings statistics.
     """
+    permission_classes = [IsAuthenticated]
     success_message = "Teacher dashboard academic data retrieved successfully."
 
     def build_data(self, request, now):
@@ -668,6 +670,7 @@ class AdminDashboardOperationsView(AdminDashboardBaseView):
     Row 3 — Operational Tasks & Live Activity.
     Daily workload is a monthly filter (?year=&month=).
     """
+    permission_classes = [IsAuthenticated]
     success_message = "Teacher dashboard operations data retrieved successfully."
 
     def build_data(self, request, now):
@@ -681,6 +684,7 @@ class AdminDashboardPerformanceView(AdminDashboardBaseView):
     Row 4 — Performance, Leaderboard & Platform Insights.
     Also carries the summary counts block.
     """
+    permission_classes = [IsAuthenticated]
     success_message = "Teacher dashboard performance data retrieved successfully."
 
     def build_data(self, request, now):

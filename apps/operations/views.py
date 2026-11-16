@@ -22,6 +22,7 @@ from apps.authentication.utils.common import api_error, api_response
 from apps.courses.models import Course
 from apps.monitor.utils import log_activity, log_admin_activity
 from apps.operations.models import ApprovalRequest
+from apps.teacher_dashboard.models import TeacherProfile
 from apps.operations.serializers import (
     ApprovalRequestDetailSerializer,
     ApprovalRequestListSerializer,
@@ -249,6 +250,16 @@ class AdminApprovalActionView(APIView):
                         status_code=status.HTTP_400_BAD_REQUEST,
                         errors=getattr(exc, "detail", str(exc)),
                     )
+
+            if (
+                approval.request_type == ApprovalRequest.RequestType.TEACHER_SIGNUP
+                and approval.submitted_by_id
+            ):
+                teacher = approval.submitted_by
+                teacher.is_active = True
+                teacher.save(update_fields=["is_active"])
+                TeacherProfile.objects.filter(user=teacher).update(is_active=True)
+
             approval.status = ApprovalRequest.ApprovalStatus.APPROVED
             approval.rejection_reason = ""
             approval.reviewed_at = now

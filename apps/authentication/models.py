@@ -12,7 +12,9 @@ class UserManager(BaseUserManager):
             raise ValueError("Either email or phone_number is required")
         if email:
             email = self.normalize_email(email)
-        extra_fields.setdefault("is_active", False)
+        role = extra_fields.get("role", UserRole.STUDENT)
+        default_is_active = role in (UserRole.STUDENT, UserRole.MANAGER)
+        extra_fields.setdefault("is_active", default_is_active)
         user = self.model(email=email or None, **extra_fields)
         user.set_password(password)
         user._initial_full_name = full_name

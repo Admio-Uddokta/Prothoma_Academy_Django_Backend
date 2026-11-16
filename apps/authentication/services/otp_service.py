@@ -87,8 +87,9 @@ def verify_user_otp(contact, code, otp_type="register", *, is_teacher=False, req
         msg = "Invalid or expired OTP code." if is_teacher else "Invalid OTP."
         return False, msg, status.HTTP_400_BAD_REQUEST, {}
 
+    is_pending_teacher_signup = is_teacher and user.role == UserRole.TEACHER
     user.is_verified = True
-    user.is_active = True
+    user.is_active = not is_pending_teacher_signup
     user.save(update_fields=["is_verified", "is_active"])
     otp_record.is_used = True
     otp_record.save(update_fields=["is_used"])
@@ -104,7 +105,7 @@ def verify_user_otp(contact, code, otp_type="register", *, is_teacher=False, req
         return True, "OTP verified successfully.", status.HTTP_200_OK, {"reset_token": str(session.token)}
 
     # Registration success flow
-    if is_teacher and user.role == UserRole.TEACHER:
+    if is_pending_teacher_signup:
         from apps.access_management.approval_views import create_approval
         create_approval(request, "teacher_signup", "create", {"full_name": user.get_full_name()}, submitted_by=user)
         return True, "Account verified. Teacher access is pending Prothoma super admin approval.", status.HTTP_200_OK, {"approval_required": True}
