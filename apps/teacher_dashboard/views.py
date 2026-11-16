@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 
 from apps.access_management.permissions import HasCustomPermission
 from apps.authentication.models import User, UserRole
-from apps.courses.models import Course
+from apps.courses.models import Category, Course
 from apps.lessons.models import Module, Lesson
 from apps.mcqs.models import CQAttempt
 from apps.monitor.models import ActivityLog
@@ -283,26 +283,20 @@ def build_row_2_academic(request, now):
     # 2.3 Students Categories (Educational Level x Group %)
     student_profiles = StudentProfile.objects.all()
     categories_distribution = {}
-    for level_key in ["Admission", "HSC", "SSC"]:
-        level_subset = student_profiles.filter(student_level__icontains=level_key)
+    group_names = set()
+    for category in Category.objects.prefetch_related("subcategories").all():
+        level_subset = student_profiles.filter(student_level__icontains=category.name)
         lvl_total = level_subset.count()
-        
-        # if lvl_total > 0:
-        sci_count = level_subset.filter(student_group__icontains="science").count()
-        comm_count = level_subset.filter(student_group__icontains="commerce").count()
-        arts_count = level_subset.filter(student_group__icontains="arts").count()
-        categories_distribution[level_key] = {
-            "Science": round((sci_count / lvl_total) * 100, 1),
-            "Commerce": round((comm_count / lvl_total) * 100, 1),
-            "Arts": round((arts_count / lvl_total) * 100, 1),
-        }
-        # else:
-        #     # Default baseline matching Figma design ratio
-        #     categories_distribution[level_key] = {
-        #         "Science": 50.0,
-        #         "Commerce": 30.0,
-        #         "Arts": 20.0,
-        #     }
+        subcategory_distribution = {}
+        for subcategory in category.subcategories.all():
+            group_names.add(subcategory.name)
+            group_count = level_subset.filter(
+                student_group__icontains=subcategory.name
+            ).count()
+            subcategory_distribution[subcategory.name] = (
+                round((group_count / lvl_total) * 100, 1) if lvl_total else 0.0
+            )
+        categories_distribution[category.name] = subcategory_distribution
 
     # 2.4 Enrollment Statistics (Yearly filter — ?year=, monthly enrollment counts)
     target_year = _parse_year(request, now.year)
@@ -342,7 +336,7 @@ def build_row_2_academic(request, now):
             "subtext": "Across all courses",
         },
         "students_categories": {
-            "groups": ["Science", "Commerce", "Arts"],
+            "groups": sorted(group_names, key=str.casefold),
             "levels": categories_distribution,
         },
         "enrollment_statistics": enrollment_statistics,
