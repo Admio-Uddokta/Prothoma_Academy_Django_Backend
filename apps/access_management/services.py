@@ -1,7 +1,7 @@
 from django.db import transaction
 from django.db.models import Count, Q
 from rest_framework import status
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.authentication.models import User, UserRole
@@ -263,6 +263,19 @@ def update_managed_user(user, data, files=None, request=None):
                 tp_defaults["bio"] = data["bio"]
             if "quote" in data:
                 tp_defaults["quote"] = data["quote"]
+
+            if "is_published" in data:
+                raw_is_published = data.get("is_published")
+                if isinstance(raw_is_published, bool):
+                    tp_defaults["is_published"] = raw_is_published
+                else:
+                    normalized = str(raw_is_published).strip().lower()
+                    if normalized in ("true", "1", "yes", "on"):
+                        tp_defaults["is_published"] = True
+                    elif normalized in ("false", "0", "no", "off"):
+                        tp_defaults["is_published"] = False
+                    else:
+                        raise ValidationError({"is_published": "Must be a valid boolean."})
 
             if _is_valid_image_file(profile_pic):
                 tp_defaults["profile_picture"] = profile_pic
