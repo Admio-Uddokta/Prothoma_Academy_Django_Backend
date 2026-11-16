@@ -14,6 +14,8 @@ from apps.access_management.models import (
 )
 from apps.access_management.default_permissions import (
     TEACHER_MANAGER_RESOURCES,
+    get_effective_role_permissions,
+    seed_default_permissions,
 )
 from apps.access_management.permissions import (
     clear_user_permission_cache,
@@ -74,6 +76,37 @@ def create_managed_user(validated_data, files=None, request=None):
             is_staff=admin_access or (role in ["admin", "super_admin"]),
             is_verified=is_verified,
         )
+
+        # Snapshot the role defaults onto this user so later per-user edits
+        # can diverge from the role template.
+        role_codenames = get_effective_role_permissions(role)
+        if role_codenames and "*" not in role_codenames:
+            role_permissions = list(
+                SystemPermission.objects.filter(
+                    codename__in=role_codenames,
+                    is_active=True,
+                )
+            )
+            if len(role_permissions) < len(role_codenames):
+                seed_default_permissions()
+                role_permissions = list(
+                    SystemPermission.objects.filter(
+                        codename__in=role_codenames,
+                        is_active=True,
+                    )
+                )
+
+            UserSystemPermission.objects.bulk_create(
+                [
+                    UserSystemPermission(
+                        user=user,
+                        permission=permission,
+                        granted_by=request.user if request else None,
+                    )
+                    for permission in role_permissions
+                ],
+                ignore_conflicts=True,
+            )
 
         if role == UserRole.TEACHER:
             raw_subjects = validated_data.get("teaching_subject", "")

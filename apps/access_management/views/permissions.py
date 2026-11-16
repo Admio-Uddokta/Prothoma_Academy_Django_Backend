@@ -222,11 +222,20 @@ class UserPermissionMatrixView(APIView):
             ).values_list("permission__codename", flat=True)
         )
 
+        effective_codenames = (
+            assigned_codenames
+            if assigned_codenames
+            else get_effective_role_permissions(target_user.role)
+        )
         matrix = get_role_permission_matrix(
             role_name=target_user.role,
-            granted_override=None if is_super else assigned_codenames,
+            granted_override=None if is_super else effective_codenames,
         )
-        total_assigned = len(DEFAULT_PERMISSIONS) if is_super else len(assigned_codenames)
+        total_assigned = (
+            len(DEFAULT_PERMISSIONS)
+            if is_super
+            else len(effective_codenames)
+        )
 
         data = {
             "user": UserSummarySerializer(target_user, context={"request": request}).data,
