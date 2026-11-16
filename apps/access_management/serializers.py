@@ -55,6 +55,7 @@ class UserSummarySerializer(serializers.ModelSerializer):
     bio = serializers.SerializerMethodField()
     quote = serializers.SerializerMethodField()
     assigned_teacher = serializers.SerializerMethodField()
+    is_published = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -79,6 +80,7 @@ class UserSummarySerializer(serializers.ModelSerializer):
             "bio",
             "quote",
             "assigned_teacher",
+            "is_published",
             "date_joined",
         )
 
@@ -187,7 +189,12 @@ class UserSummarySerializer(serializers.ModelSerializer):
                 pass
         return None
 
-
+    def get_is_published(self, obj):
+        tp = getattr(obj, "teacher_profile", None)
+        if tp:
+            return tp.is_published
+        return None
+    
 class PermissionMatrixRowSerializer(serializers.Serializer):
     resource = serializers.CharField()
     resource_slug = serializers.CharField()
