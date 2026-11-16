@@ -8,7 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from Prothoma_Academy_Django_Backend.apps.access_management.permissions import HasCustomPermission
+from apps.access_management.permissions import HasCustomPermission
 from apps.authentication.models import User, UserRole
 from apps.courses.models import Course
 from apps.lessons.models import Module, Lesson
