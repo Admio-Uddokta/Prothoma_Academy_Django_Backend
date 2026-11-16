@@ -11,6 +11,7 @@ from apps.access_management.services import (
     get_target_teacher,
 )
 from apps.authentication.models import User, UserRole
+from apps.authentication.utils.phone_number_validate import normalize_phone_number
 from apps.monitor.utils import log_admin_activity
 from apps.teacher_dashboard.models import TeacherAccess, TeacherProfile
 
@@ -386,6 +387,13 @@ class AdminUserManagementSerializer(serializers.ModelSerializer):
         password = attrs.get("password")
         confirm_password = attrs.get("confirm_password")
 
+        if phone:
+            try:
+                phone = normalize_phone_number(phone)
+            except ValueError as exc:
+                raise serializers.ValidationError({"phone_number": str(exc)})
+            attrs["phone_number"] = phone
+
         if not self.instance:
             if not email and not phone:
                 raise serializers.ValidationError("Either email or phone number is required.")
@@ -393,7 +401,11 @@ class AdminUserManagementSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"password": "Password is required."})
             if email and User.objects.filter(email=email.lower()).exists():
                 raise serializers.ValidationError({"email": "Email is already registered."})
-            if phone and User.objects.filter(phone_number=phone).exists():
+        if phone:
+            existing_phone = User.objects.filter(phone_number=phone)
+            if self.instance:
+                existing_phone = existing_phone.exclude(pk=self.instance.pk)
+            if existing_phone.exists():
                 raise serializers.ValidationError({"phone_number": "Phone number is already registered."})
 
         if password and confirm_password is not None:

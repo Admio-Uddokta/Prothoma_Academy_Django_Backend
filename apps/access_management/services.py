@@ -5,6 +5,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.authentication.models import User, UserRole
+from apps.authentication.utils.phone_number_validate import normalize_phone_number
 from apps.student_dashboard.models import StudentProfile
 from apps.teacher_dashboard.models import TeacherProfile, TeacherAccess
 from apps.access_management.models import (
@@ -210,7 +211,19 @@ def update_managed_user(user, data, files=None, request=None):
         if "email" in data and data["email"]:
             user.email = data["email"].strip().lower()
         if "phone_number" in data:
-            user.phone_number = data["phone_number"].strip()
+            raw_phone = data["phone_number"]
+            if raw_phone and str(raw_phone).strip():
+                try:
+                    normalized_phone = normalize_phone_number(raw_phone)
+                except ValueError as exc:
+                    raise ValidationError({"phone_number": str(exc)})
+
+                existing_phone = User.objects.filter(phone_number=normalized_phone).exclude(pk=user.pk)
+                if existing_phone.exists():
+                    raise ValidationError({"phone_number": "This phone number is already in use."})
+                user.phone_number = normalized_phone
+            else:
+                user.phone_number = ""
         if "role" in data:
             user.role = data["role"]
         if "is_active" in data:
