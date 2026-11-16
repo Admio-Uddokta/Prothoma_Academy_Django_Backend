@@ -350,6 +350,7 @@ ROLE_DEFAULT_PERMISSIONS = {
         "description": "Teacher assistant scoped to an assigned teacher. Can manage courses and lectures, and view payments/enrollments.",
         "permissions": [
             "course.view", "course.edit",
+            "bundle.view",
             "module.view", "module.edit",
             "lesson.view", "lesson.edit",
             "video.view", "video.edit",
