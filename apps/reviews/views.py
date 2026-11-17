@@ -1,6 +1,6 @@
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser, JSONParser
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
@@ -15,8 +15,10 @@ class ReviewView(APIView):
     parser_classes = (JSONParser, MultiPartParser, FormParser)
 
     def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [AllowAny()]
+
         permission_by_method = {
-            "GET": "review.view",
             "DELETE": "review.delete",
         }
         permission = permission_by_method.get(self.request.method, "review.edit")
