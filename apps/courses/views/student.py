@@ -132,11 +132,23 @@ class UnauthorizedStudentCourseDetailView(APIView):
         course = (
             Course.objects.filter(slug=course_slug, is_published=True)
             .select_related("subcategory__category", "teacher__user")
-            .prefetch_related("highlights", module_prefetch)
+            .prefetch_related("highlights", "teachers__user", module_prefetch)
             .first()
         )
 
         if course:
+            teacher_profiles = []
+            if course.teacher_id:
+                teacher_profiles.append(course.teacher)
+            for profile in course.teachers.all():
+                if all(existing.pk != profile.pk for existing in teacher_profiles):
+                    teacher_profiles.append(profile)
+            public_teachers = [
+                serialize_public_teacher(profile, request)
+                for profile in teacher_profiles
+                if profile.is_published
+            ]
+
             modules_data = build_public_modules_data(course)
             course_data = CourseListSerializer(
                 course,
@@ -152,7 +164,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
                     "data": {
                         "type": "course",
                         "course": course_data,
-                        "teacher": serialize_public_teacher(course.teacher, request) if course.teacher_id else None,
+                        "teachers": public_teachers,
                         "has_access": has_course_access(request.user, course),
                         "free_module": next(
                             (m for m in modules_data if m["is_free_preview"]), None
