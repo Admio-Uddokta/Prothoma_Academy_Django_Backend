@@ -81,8 +81,9 @@ class AdminNotificationListView(APIView):
     Matches Figma Frame: 'Notifications' (#1259:2505).
 
     Supports Query Parameters:
-      - tab: 'all' (default) | 'announcement' | 'unread' | 'my-announcement'
-      - category: 'payment' | 'system' | 'academic' | 'assessment' | 'announcement'
+      - show: 'notifications' (default) | 'announcements' | 'my_announcements'
+      - is_read: 'true' | 'false' (for notifications and delivered announcements)
+      - category: notification category
       - date: YYYY-MM-DD (matches 'Select Date' or 'Date Range' filter in Figma)
       - search: string search across title and message
       - page: int (default 1)
@@ -92,52 +93,82 @@ class AdminNotificationListView(APIView):
 
     def get(self, request):
         user = request.user
-        base_qs = Notification.objects.filter(user=user)
-
-        # Calculate tab badge counts matching Figma: "All (1)", "announcement (1)", "Unread (1)"
-        all_count = base_qs.count()
-        unread_count = base_qs.filter(is_read=False).count()
-        my_announcement_count = Announcement.objects.filter(created_by=user).count()
-
-        qs = base_qs
-
         p = request.query_params
-        qs = filter_by_exact(qs, p, "category", "category")
-        qs = filter_by_date_range(qs, p, "created_at")
-        qs = filter_by_int_id(qs, p, ("id", "notification_id"), "id")
+        show = (p.get("show") or "notifications").strip().lower()
 
-        # Filter by Search term
-        search = (request.query_params.get("search") or "").strip()
-        if search:
-            search_q = Q(title__icontains=search) | Q(message__icontains=search)
-            if search.isdigit():
-                search_q |= Q(id=int(search))
-            qs = qs.filter(search_q)
+        if show == "notifications":
+            qs = Notification.objects.filter(user=user).select_related("announcement")
+            qs = filter_by_exact(qs, p, "category", "category")
+            qs = filter_by_date_range(qs, p, "created_at")
+            qs = filter_by_int_id(qs, p, ("id", "notification_id"), "id")
 
-        # Filter by Tab
-        tab = (request.query_params.get("tab") or "all").strip().lower()
-        if tab == "announcement":
-            qs = qs.filter(Q(announcement__isnull=False) | Q(category=NotificationCategory.ANNOUNCEMENT))
-        elif tab == "unread":
-            qs = qs.filter(is_read=False)
-        elif tab == "my-announcement":
-            qs = qs.filter(announcement__created_by=user)
-        # 'all' shows all without extra filter
+            is_read = (p.get("is_read") or "").strip().lower()
+            if is_read in ("true", "false"):
+                qs = qs.filter(is_read=(is_read == "true"))
 
-        items, pagination = _paginate(request, qs, default_limit=15)
+            search = (p.get("search") or "").strip()
+            if search:
+                search_q = Q(title__icontains=search) | Q(message__icontains=search)
+                if search.isdigit():
+                    search_q |= Q(id=int(search))
+                qs = qs.filter(search_q)
 
-        return Response({
-            "success": True,
-            "message": "Notifications retrieved successfully",
-            "counts": {
-                "all": all_count,
-                "announcement": my_announcement_count,
-                "my_announcement": my_announcement_count,
-                "unread": unread_count,
-            },
-            "data": NotificationSerializer(items, many=True).data,
-            "pagination": pagination,
-        }, status=status.HTTP_200_OK)
+            items, pagination = _paginate(request, qs, default_limit=15)
+            data = NotificationSerializer(items, many=True).data
+        elif show in ("announcements", "my_announcements"):
+            if show == "announcements":
+                if user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+                    qs = Announcement.objects.all()
+                else:
+                    # Broadcasts create a notification for every recipient, which also
+                    # provides the recipient-specific read state for each announcement.
+                    qs = Announcement.objects.filter(notifications__user=user)
+            else:
+                qs = Announcement.objects.filter(created_by=user)
+
+                # Match the audience rules used by broadcast_announcement.
+                role = user.role
+                if role == UserRole.STUDENT:
+                    audience_values = [TargetAudience.ALL, TargetAudience.STUDENTS]
+                elif role == UserRole.TEACHER:
+                    audience_values = [TargetAudience.ALL, TargetAudience.TEACHERS]
+                elif role == UserRole.MANAGER:
+                    audience_values = [TargetAudience.ALL, TargetAudience.MANAGERS]
+                elif role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+                    audience_values = [TargetAudience.ALL, TargetAudience.ADMINS]
+                else:
+                    audience_values = [TargetAudience.ALL]
+                qs = qs.filter(send_to__in=audience_values)
+
+            qs = qs.distinct().select_related("created_by")
+            qs = filter_by_exact(qs, p, "category", "category")
+            qs = filter_by_date_range(qs, p, "created_at")
+            qs = filter_by_int_id(qs, p, ("id", "announcement_id"), "id")
+
+            # `is_read` is recipient-specific and only applies to delivered items.
+            is_read = (p.get("is_read") or "").strip().lower()
+            if is_read in ("true", "false"):
+                if show == "announcements":
+                    qs = qs.filter(notifications__user=user, notifications__is_read=(is_read == "true"))
+                else:
+                    qs = qs.none()
+
+            search = (p.get("search") or "").strip()
+            if search:
+                search_q = Q(title__icontains=search) | Q(description__icontains=search)
+                if search.isdigit():
+                    search_q |= Q(id=int(search))
+                qs = qs.filter(search_q)
+
+            items, pagination = _paginate(request, qs, default_limit=15)
+            data = AnnouncementSerializer(items, many=True).data
+        else:
+            return api_error(
+                "Invalid show value. Use notifications, announcements, or my_announcements.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response({"data": data, "pagination": pagination}, status=status.HTTP_200_OK)
 
 
 class AdminNotificationReadView(APIView):

@@ -13,6 +13,8 @@ from apps.payments.payments import create_or_update_payment_submission, ensure_e
 from apps.payments.serializers import (
     StudentPaymentSubmissionSerializer,
 )
+from apps.notifications.models import NotificationCategory
+from apps.notifications.services import notify_admins
 
 
 class StudentPaymentSubmissionListView(APIView):
@@ -135,6 +137,14 @@ class StudentSubmitPaymentFormView(APIView):
             bkash_phone_number=bkash_phone_number,
             amount=amount,
             note=note,
+        )
+        notify_admins(
+            title=f"Payment submitted: {course.name}",
+            message=f"{request.user.get_full_name() or request.user.email} submitted payment for review (submission #{submission.pk}, amount {submission.amount}).",
+            category=NotificationCategory.PAYMENT,
+            notification_type="payment_submission",
+            related_object=submission,
+            include_managers=False,
         )
         return Response(
             {

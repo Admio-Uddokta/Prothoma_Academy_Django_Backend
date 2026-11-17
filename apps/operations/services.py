@@ -8,6 +8,9 @@ Provides automatic lifecycle hooks for Approval requests.
 from django.utils import timezone
 from apps.operations.models import ApprovalRequest
 from apps.monitor.utils import log_activity
+from apps.authentication.models import UserRole
+from apps.notifications.models import NotificationCategory
+from apps.notifications.services import notify_role
 
 
 def resolve_course_and_category(obj):
@@ -85,6 +88,18 @@ def create_approval_request(
         status=ApprovalRequest.ApprovalStatus.PENDING,
         content_payload=content_payload or {},
         content_object=content_object,
+    )
+
+    # Approval requests are actionable work for platform superadmins. Keep the
+    # notification creation alongside the shared request factory so every
+    # approval flow (including teacher signup and staged content changes) alerts them.
+    notify_role(
+        role=UserRole.SUPER_ADMIN,
+        title=f"Approval needed: {approval.title}",
+        message=f"{submitted_by.get_full_name() or submitted_by.email} submitted a {approval.get_request_type_display().lower()} for approval.",
+        category=NotificationCategory.ACADEMIC if request_type in {"course", "bundle", "module", "lesson", "mcq", "cq", "video"} else NotificationCategory.SYSTEM,
+        notification_type="approval_request",
+        related_object=approval,
     )
 
     # Automatically record in Activity Log (apps.monitor)
