@@ -218,8 +218,22 @@ class AdminNotificationReadAllView(APIView):
     permission_classes = [IsAuthenticated]
 
     def patch(self, request):
-        updated_count = Notification.objects.filter(user=request.user, is_read=False).update(is_read=True)
-        return api_response(message=f"All {updated_count} notifications marked as read.")
+        tab = (request.query_params.get("tab") or "notifications").strip().lower()
+        qs = Notification.objects.filter(user=request.user, is_read=False)
+
+        if tab == "announcements":
+            qs = qs.filter(announcement__isnull=False)
+            label = "announcements"
+        elif tab == "notifications":
+            label = "notifications"
+        else:
+            return api_error(
+                "Invalid tab value. Use notifications or announcements.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        updated_count = qs.update(is_read=True)
+        return api_response(message=f"All {updated_count} {label} marked as read.")
 
 
 # ============================================================================
