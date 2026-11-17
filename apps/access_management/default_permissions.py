@@ -340,7 +340,7 @@ ROLE_DEFAULT_PERMISSIONS = {
             # "enrollment.view",
             # "user.view",
             "manager.view", "manager.edit", "manager.delete",
-            "approval.view", "approval.edit", "approval.delete",
+            # "approval.view", "approval.edit", "approval.delete",
             "setting.view",
             "help_center.view",
         ],
