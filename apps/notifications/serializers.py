@@ -16,7 +16,6 @@ class AnnouncementDetailsSerializer(serializers.ModelSerializer):
     created_by_role = serializers.CharField(source="created_by.get_role_display", read_only=True, default=None)
     created_by_profile_picture = serializers.SerializerMethodField()
     send_to_display = serializers.CharField(source="get_send_to_display", read_only=True)
-    category_display = serializers.CharField(source="get_category_display", read_only=True)
 
     class Meta:
         model = Announcement
