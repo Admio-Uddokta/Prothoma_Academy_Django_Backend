@@ -29,11 +29,6 @@ class AnnouncementDetailsSerializer(serializers.ModelSerializer):
             "created_by_profile_picture",
             "send_to",
             "send_to_display",
-            "category",
-            "category_display",
-            "title",
-            "description",
-            "created_at",
             "updated_at",
         )
 
