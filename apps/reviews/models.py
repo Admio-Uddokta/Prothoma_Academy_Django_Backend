@@ -10,7 +10,7 @@ class Review(models.Model):
     institute = models.CharField(max_length=100, blank=True, null=True)
     academic_class = models.CharField(max_length=100, blank=True, null=True)
     academic_group = models.CharField(max_length=100, blank=True, null=True)
-    review = models.TextField(blank=True, blank=True, null=True)
+    review = models.TextField( blank=True, null=True)
     video_url = models.URLField(blank=True, null=True)
     image = models.ImageField(upload_to="reviews", blank=True, null=True)
     is_published = models.BooleanField(default=False)
