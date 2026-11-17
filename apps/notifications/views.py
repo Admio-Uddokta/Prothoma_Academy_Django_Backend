@@ -98,9 +98,11 @@ class AdminNotificationListView(APIView):
 
         notification_counts = Notification.objects.filter(user=user)
         if user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
-            announcement_counts = Announcement.objects.all()
+            announcement_counts = Announcement.objects.exclude(created_by=user)
         else:
-            announcement_counts = Announcement.objects.filter(notifications__user=user)
+            announcement_counts = Announcement.objects.filter(
+                notifications__user=user,
+            ).exclude(created_by=user)
         counts = {
             "notifications": {
                 "total": notification_counts.count(),
@@ -111,7 +113,7 @@ class AdminNotificationListView(APIView):
                 "unread": Announcement.objects.filter(
                     notifications__user=user,
                     notifications__is_read=False,
-                ).distinct().count(),
+                ).exclude(created_by=user).distinct().count(),
             },
             "my_announcements": {
                 "total": Announcement.objects.filter(created_by=user).count(),
@@ -140,27 +142,17 @@ class AdminNotificationListView(APIView):
         elif tab in ("announcements", "my_announcements"):
             if tab == "announcements":
                 if user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
-                    qs = Announcement.objects.all()
+                    qs = Announcement.objects.exclude(created_by=user)
                 else:
                     # Broadcasts create a notification for every recipient, which also
                     # provides the recipient-specific read state for each announcement.
-                    qs = Announcement.objects.filter(notifications__user=user)
+                    qs = Announcement.objects.filter(
+                        notifications__user=user,
+                    ).exclude(created_by=user)
             else:
+                # This tab means every announcement authored by the current user;
+                # audience targeting controls recipients, not whether it appears here.
                 qs = Announcement.objects.filter(created_by=user)
-
-                # Match the audience rules used by broadcast_announcement.
-                role = user.role
-                if role == UserRole.STUDENT:
-                    audience_values = [TargetAudience.ALL, TargetAudience.STUDENTS]
-                elif role == UserRole.TEACHER:
-                    audience_values = [TargetAudience.ALL, TargetAudience.TEACHERS]
-                elif role == UserRole.MANAGER:
-                    audience_values = [TargetAudience.ALL, TargetAudience.MANAGERS]
-                elif role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
-                    audience_values = [TargetAudience.ALL, TargetAudience.ADMINS]
-                else:
-                    audience_values = [TargetAudience.ALL]
-                qs = qs.filter(send_to__in=audience_values)
 
             qs = qs.distinct().select_related("created_by")
             qs = filter_by_exact(qs, p, "category", "category")
@@ -169,11 +161,8 @@ class AdminNotificationListView(APIView):
 
             # `is_read` is recipient-specific and only applies to delivered items.
             is_read = (p.get("is_read") or "").strip().lower()
-            if is_read in ("true", "false"):
-                if tab == "announcements":
-                    qs = qs.filter(notifications__user=user, notifications__is_read=(is_read == "true"))
-                else:
-                    qs = qs.none()
+            if is_read in ("true", "false") and tab == "announcements":
+                qs = qs.filter(notifications__user=user, notifications__is_read=(is_read == "true"))
 
             search = (p.get("search") or "").strip()
             if search:
@@ -222,7 +211,7 @@ class AdminNotificationReadAllView(APIView):
         qs = Notification.objects.filter(user=request.user, is_read=False)
 
         if tab == "announcements":
-            qs = qs.filter(announcement__isnull=False)
+            qs = qs.filter(announcement__isnull=False).exclude(announcement__created_by=request.user)
             label = "announcements"
         elif tab == "notifications":
             label = "notifications"
