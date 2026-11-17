@@ -71,11 +71,21 @@ class AdminTeacherSearchListView(APIView):
             or ""
         ).strip()
         try:
-            limit = int(request.query_params.get("limit", 3))
+            limit = int(request.query_params.get("limit", 5))
         except (ValueError, TypeError):
-            limit = 3
+            limit = 5
 
         queryset = TeacherProfile.objects.select_related("user").filter(user__role=UserRole.TEACHER)
+
+        category_name = (
+            request.query_params.get("category_name")
+            or request.query_params.get("category")
+            or ""
+        ).strip()
+        if category_name:
+            queryset = queryset.filter(
+                assigned_categories__name__iexact=category_name,
+            ).distinct()
 
         teacher_id = (
             request.query_params.get("id")
