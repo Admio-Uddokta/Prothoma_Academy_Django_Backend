@@ -94,9 +94,31 @@ class AdminNotificationListView(APIView):
     def get(self, request):
         user = request.user
         p = request.query_params
-        show = (p.get("show") or "notifications").strip().lower()
+        tab = (p.get("show") or p.get("tab") or "notifications").strip().lower()
 
-        if show == "notifications":
+        notification_counts = Notification.objects.filter(user=user)
+        if user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+            announcement_counts = Announcement.objects.all()
+        else:
+            announcement_counts = Announcement.objects.filter(notifications__user=user)
+        counts = {
+            "notifications": {
+                "total": notification_counts.count(),
+                "unread": notification_counts.filter(is_read=False).count(),
+            },
+            "announcements": {
+                "total": announcement_counts.distinct().count(),
+                "unread": Announcement.objects.filter(
+                    notifications__user=user,
+                    notifications__is_read=False,
+                ).distinct().count(),
+            },
+            "my_announcements": {
+                "total": Announcement.objects.filter(created_by=user).count(),
+            },
+        }
+
+        if tab == "notifications":
             qs = Notification.objects.filter(user=user).select_related("announcement")
             qs = filter_by_exact(qs, p, "category", "category")
             qs = filter_by_date_range(qs, p, "created_at")
@@ -114,9 +136,9 @@ class AdminNotificationListView(APIView):
                 qs = qs.filter(search_q)
 
             items, pagination = _paginate(request, qs, default_limit=15)
-            data = NotificationSerializer(items, many=True).data
-        elif show in ("announcements", "my_announcements"):
-            if show == "announcements":
+            data = NotificationSerializer(items, many=True, context={"request": request}).data
+        elif tab in ("announcements", "my_announcements"):
+            if tab == "announcements":
                 if user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
                     qs = Announcement.objects.all()
                 else:
@@ -148,7 +170,7 @@ class AdminNotificationListView(APIView):
             # `is_read` is recipient-specific and only applies to delivered items.
             is_read = (p.get("is_read") or "").strip().lower()
             if is_read in ("true", "false"):
-                if show == "announcements":
+                if tab == "announcements":
                     qs = qs.filter(notifications__user=user, notifications__is_read=(is_read == "true"))
                 else:
                     qs = qs.none()
@@ -161,14 +183,14 @@ class AdminNotificationListView(APIView):
                 qs = qs.filter(search_q)
 
             items, pagination = _paginate(request, qs, default_limit=15)
-            data = AnnouncementSerializer(items, many=True).data
+            data = AnnouncementSerializer(items, many=True, context={"request": request}).data
         else:
             return api_error(
                 "Invalid show value. Use notifications, announcements, or my_announcements.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        return Response({"data": data, "pagination": pagination}, status=status.HTTP_200_OK)
+        return Response({"counts": counts, "data": data, "pagination": pagination}, status=status.HTTP_200_OK)
 
 
 class AdminNotificationReadView(APIView):

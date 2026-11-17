@@ -10,10 +10,52 @@ from apps.notifications.models import (
 )
 
 
+class AnnouncementDetailsSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True, default=None)
+    created_by_role = serializers.CharField(source="created_by.get_role_display", read_only=True, default=None)
+    created_by_profile_picture = serializers.SerializerMethodField()
+    send_to_display = serializers.CharField(source="get_send_to_display", read_only=True)
+    category_display = serializers.CharField(source="get_category_display", read_only=True)
+
+    class Meta:
+        model = Announcement
+        fields = (
+            "id",
+            "created_by",
+            "created_by_name",
+            "created_by_email",
+            "created_by_role",
+            "created_by_profile_picture",
+            "send_to",
+            "send_to_display",
+            "category",
+            "category_display",
+            "title",
+            "description",
+            "created_at",
+            "updated_at",
+        )
+
+    def get_created_by_name(self, obj):
+        if not obj.created_by:
+            return "System"
+        return getattr(obj.created_by, "full_name", None) or getattr(obj.created_by, "email", "Admin")
+
+    def get_created_by_profile_picture(self, obj):
+        profile_picture = getattr(getattr(obj.created_by, "profile", None), "profile_picture", None)
+        if not profile_picture:
+            return None
+        url = profile_picture.url
+        request = self.context.get("request")
+        return request.build_absolute_uri(url) if request else url
+
+
 class NotificationSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(source="get_category_display", read_only=True)
     time_ago = serializers.SerializerMethodField()
     announcement_id = serializers.IntegerField(source="announcement.id", read_only=True, default=None)
+    announcement = AnnouncementDetailsSerializer(read_only=True)
 
     class Meta:
         model = Notification
@@ -26,6 +68,7 @@ class NotificationSerializer(serializers.ModelSerializer):
             "category_display",
             "is_read",
             "announcement_id",
+            "announcement",
             "time_ago",
             "created_at",
         )
@@ -53,6 +96,9 @@ class NotificationSerializer(serializers.ModelSerializer):
 
 class AnnouncementSerializer(serializers.ModelSerializer):
     created_by_name = serializers.SerializerMethodField()
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True, default=None)
+    created_by_role = serializers.CharField(source="created_by.get_role_display", read_only=True, default=None)
+    created_by_profile_picture = serializers.SerializerMethodField()
     send_to_display = serializers.CharField(source="get_send_to_display", read_only=True)
     category_display = serializers.CharField(source="get_category_display", read_only=True)
 
@@ -62,6 +108,9 @@ class AnnouncementSerializer(serializers.ModelSerializer):
             "id",
             "created_by",
             "created_by_name",
+            "created_by_email",
+            "created_by_role",
+            "created_by_profile_picture",
             "send_to",
             "send_to_display",
             "category",
@@ -77,6 +126,14 @@ class AnnouncementSerializer(serializers.ModelSerializer):
         if not obj.created_by:
             return "System"
         return getattr(obj.created_by, "full_name", None) or getattr(obj.created_by, "email", "Admin")
+
+    def get_created_by_profile_picture(self, obj):
+        profile_picture = getattr(getattr(obj.created_by, "profile", None), "profile_picture", None)
+        if not profile_picture:
+            return None
+        url = profile_picture.url
+        request = self.context.get("request")
+        return request.build_absolute_uri(url) if request else url
 
 
 class AnnouncementCreateSerializer(serializers.ModelSerializer):
