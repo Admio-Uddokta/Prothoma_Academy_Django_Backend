@@ -9,6 +9,9 @@ from apps.access_management.permissions import has_custom_permission
 from apps.authentication.models import UserRole
 from apps.courses.models import Bundle, Category, Course
 from apps.payments.models import PaymentSubmission, PaymentSubmissionStatus
+from apps.mcqs.models import CQAttempt
+from apps.operations.models import ApprovalRequest
+
 
 NAV_GROUPS_CONFIG = [
     {
@@ -216,7 +219,6 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
     badges = {}
 
     try:
-        from apps.courses.models import Category
         cat_count = Category.objects.count()
         if cat_count > 0:
             badges["categories"] = str(cat_count)
@@ -224,7 +226,6 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        from apps.courses.models import Course
         course_count = Course.objects.filter(is_published=True).count()
         if course_count == 0:
             course_count = Course.objects.count()
@@ -234,7 +235,6 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        from apps.courses.models import Bundle
         bundle_count = Bundle.objects.filter(is_active=True).count()
         if bundle_count == 0:
             bundle_count = Bundle.objects.count()
@@ -244,7 +244,6 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        from apps.mcqs.models import CQAttempt
         cq_pending = CQAttempt.objects.filter(status=CQAttempt.StatusChoices.PENDING).count()
         if cq_pending > 0:
             badges["cq_grading"] = str(cq_pending)
@@ -252,7 +251,6 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        from apps.payments.models import PaymentSubmission, PaymentSubmissionStatus
         pending_payments = PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.PENDING).count()
         if pending_payments > 0:
             badges["payments"] = str(pending_payments)
@@ -264,7 +262,6 @@ def get_live_badge_counts(user=None) -> dict[str, str]:
         pass
 
     try:
-        from apps.operations.models import ApprovalRequest
         pending_approvals = ApprovalRequest.objects.filter(
             status=ApprovalRequest.ApprovalStatus.PENDING
         ).count()

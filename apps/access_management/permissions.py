@@ -55,10 +55,14 @@ def get_user_permission_codenames(user) -> set[str]:
         ).values_list("permission__codename", flat=True)
     )
 
+    # Staff teachers use the admin preset when no individual permissions override it.
+    role = getattr(user, "role", None)
+    if role == UserRole.TEACHER and user.is_staff:
+        role = UserRole.ADMIN
+
     # Fallback to role-based default permissions if no individual custom overrides exist
     if not codenames:
         from apps.access_management.default_permissions import get_effective_role_permissions
-        role = getattr(user, "role", None)
         if role:
             codenames = get_effective_role_permissions(role)
 

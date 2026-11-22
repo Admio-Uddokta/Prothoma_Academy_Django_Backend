@@ -409,39 +409,40 @@ class BundleAdminSerializer(serializers.ModelSerializer):
         category = attrs.get("category", getattr(self.instance, "category", None))
         subcategory = attrs.get("subcategory", getattr(self.instance, "subcategory", None))
         if subcategory and not category:
-            raise serializers.ValidationError({"subcategory_id": "A category is required when a subcategory is selected."})
+            raise serializers.ValidationError({"message": "Select a category before selecting a subcategory."})
         if subcategory and category and subcategory.category_id != category.id:
-            raise serializers.ValidationError({"subcategory_id": "Subcategory must belong to the selected category."})
+            raise serializers.ValidationError({"message": "Please choose a subcategory that belongs to the selected category."})
 
         course_ids = attrs.get("course_ids")
         selected_courses = None
         if course_ids is not None:
             if len(course_ids) != len(set(course_ids)):
-                raise serializers.ValidationError({"course_ids": "Duplicate course IDs are not allowed."})
+                raise serializers.ValidationError({"message": "Each course can only be selected once. Please remove duplicates."})
             courses = Course.objects.filter(id__in=course_ids).select_related("subcategory__category")
             found_ids = set(courses.values_list("id", flat=True))
             missing_ids = sorted(set(course_ids) - found_ids)
             if missing_ids:
-                raise serializers.ValidationError({"course_ids": f"Unknown course IDs: {missing_ids}."})
+                raise serializers.ValidationError({"message": "Some selected courses could not be found. Please check your selections and try again."})
             for course in courses:
                 if category and course.subcategory.category_id != category.id:
-                    raise serializers.ValidationError({"course_ids": f"Course {course.id} is outside the selected category."})
+                    raise serializers.ValidationError({"message": f"Course {course.name} is outside the selected category."})
             selected_courses = list(courses)
             draft_course_ids = [course.id for course in selected_courses if not course.is_published]
+            draft_course_names = [course.name for course in selected_courses if not course.is_published]
             if draft_course_ids:
                 raise serializers.ValidationError({
-                    "course_ids": f"Draft courses cannot be added to a bundle: {draft_course_ids}."
+                    "message": f"Draft courses cannot be added to a bundle: {draft_course_names}."
                 })
             user = self.context.get("request").user if self.context.get("request") else None
             profile = getattr(user, "teacher_profile", None) if user else None
             if user and not (user.is_staff or user.is_superuser or getattr(user, "role", "") in ("admin", "super_admin")):
                 if not profile:
-                    raise serializers.ValidationError({"course_ids": "Teacher profile not found."})
+                    raise serializers.ValidationError({"message": "Teacher profile not found."})
                 owned_ids = set(Course.objects.filter(id__in=course_ids).filter(
                     Q(teacher=profile) | Q(teachers=profile)
                 ).values_list("id", flat=True).distinct())
                 if owned_ids != set(course_ids):
-                    raise serializers.ValidationError({"course_ids": "You can only bundle courses assigned to you."})
+                    raise serializers.ValidationError({"message": "You can only add your assigned courses to a bundle."})
         elif self.instance:
             selected_courses = list(self.instance.courses.select_related("subcategory__category"))
             if category and any(c.subcategory.category_id != category.id for c in selected_courses):
@@ -453,7 +454,7 @@ class BundleAdminSerializer(serializers.ModelSerializer):
             draft_course_ids = [course.id for course in selected_courses if not course.is_published]
             if draft_course_ids:
                 raise serializers.ValidationError({
-                    "is_published": f"A bundle cannot be published while it contains draft courses: {draft_course_ids}."
+                    "message": "A bundle cannot be published while it contains draft courses."
                 })
         discount = attrs.get("discounted_price", getattr(self.instance, "discounted_price", None))
         if selected_courses is not None:
@@ -461,7 +462,7 @@ class BundleAdminSerializer(serializers.ModelSerializer):
         else:
             calculated_regular_price = getattr(self.instance, "regular_price", 0)
         if discount is not None and discount > calculated_regular_price:
-            raise serializers.ValidationError({"discounted_price": "Discounted price cannot exceed the bundle regular price."})
+            raise serializers.ValidationError({"message": "Discounted price must be less than or equal to the regular price."})
         return attrs
 
     def _save_bundle(self, instance, validated_data, creating=False):
@@ -493,7 +494,7 @@ class BundleAdminSerializer(serializers.ModelSerializer):
                 start=0,
             )
             if bundle.discounted_price is not None and bundle.discounted_price > bundle.regular_price:
-                raise serializers.ValidationError({"discounted_price": "Discounted price cannot exceed the bundle regular price."})
+                raise serializers.ValidationError({"message": "Discounted price must be less than or equal to the regular price."})
             bundle.save(update_fields=["regular_price", "discounted_price", "updated_at"])
             return bundle
 
