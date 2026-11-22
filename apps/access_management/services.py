@@ -128,8 +128,9 @@ def create_managed_user(validated_data, files=None, request=None):
                 "bio": validated_data.get("bio", ""),
                 "quote": validated_data.get("quote", ""),
             }
-            if validated_data.get("profile_published") is not None:
-                tp_defaults["is_published"] = validated_data["profile_published"]
+            profile_published = validated_data.get("profile_published")
+            if profile_published is not None:
+                tp_defaults["is_published"] = profile_published
             if _is_valid_image_file(profile_pic):
                 tp_defaults["profile_picture"] = profile_pic
 
