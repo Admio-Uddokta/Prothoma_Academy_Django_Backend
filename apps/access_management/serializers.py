@@ -375,6 +375,10 @@ class AdminUserManagementSerializer(serializers.ModelSerializer):
 
     def to_internal_value(self, data):
         mutable_data = data.copy() if hasattr(data, "copy") else dict(data)
+        # Accept the model/API response name as an input alias while keeping
+        # profile_published as the single serializer field for teacher creation.
+        if "is_published" in mutable_data and "profile_published" not in mutable_data:
+            mutable_data["profile_published"] = mutable_data["is_published"]
         if "avatar" in mutable_data and "profile_picture" not in mutable_data:
             mutable_data["profile_picture"] = mutable_data["avatar"]
         if "profile_picture" in mutable_data:
