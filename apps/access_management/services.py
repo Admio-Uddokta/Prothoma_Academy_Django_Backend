@@ -37,6 +37,17 @@ def _is_valid_image_file(val):
     return False
 
 
+def _parse_bool(value, field_name):
+    if isinstance(value, bool):
+        return value
+    normalized = str(value).strip().lower()
+    if normalized in ("true", "1", "yes", "on"):
+        return True
+    if normalized in ("false", "0", "no", "off"):
+        return False
+    raise ValidationError({field_name: "Must be a valid boolean."})
+
+
 # ==============================================================================
 # USER MANAGEMENT SERVICES
 # ==============================================================================
@@ -233,9 +244,9 @@ def update_managed_user(user, data, files=None, request=None):
             val = data["is_active"]
             user.is_active = str(val).lower() in ("true", "1", "active")
         if "is_staff" in data:
-            user.is_staff = bool(data["is_staff"])
-        if "admin_access" in data:
-            user.is_staff = bool(data["admin_access"])
+            user.is_staff = _parse_bool(data["is_staff"], "is_staff")
+        elif "admin_access" in data:
+            user.is_staff = _parse_bool(data["admin_access"], "admin_access")
         if "password" in data and data["password"]:
             user.set_password(data["password"])
 
