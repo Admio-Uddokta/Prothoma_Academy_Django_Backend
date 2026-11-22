@@ -248,6 +248,8 @@ def update_managed_user(user, data, files=None, request=None):
             user.is_verified = bool(data.get("email_verified") or data.get("phone_verified"))
 
         user.save()
+        if "role" in data or "is_staff" in data or "admin_access" in data:
+            clear_user_permission_cache(user.pk)
 
         profile_pic = (
             files.get("profile_picture")

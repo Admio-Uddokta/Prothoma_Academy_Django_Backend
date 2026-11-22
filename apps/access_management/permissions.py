@@ -36,6 +36,12 @@ def get_user_permission_codenames(user) -> set[str]:
     if user.is_superuser or getattr(user, "role", "") == UserRole.SUPER_ADMIN:
         return {"*"}
 
+    # Staff teachers get the admin permission preset even if user-specific
+    # teacher permissions were snapshotted when their account was created.
+    if getattr(user, "role", "") == UserRole.TEACHER and user.is_staff:
+        from apps.access_management.default_permissions import get_effective_role_permissions
+        return get_effective_role_permissions(UserRole.ADMIN)
+
     if not getattr(user, "pk", None):
         from apps.access_management.default_permissions import get_effective_role_permissions
         role = getattr(user, "role", None)

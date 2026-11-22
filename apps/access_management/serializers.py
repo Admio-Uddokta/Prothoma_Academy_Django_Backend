@@ -311,6 +311,9 @@ class UserPermissionMatrixSaveSerializer(serializers.Serializer):
 
 class AdminUserManagementSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(required=False, allow_blank=True)
+    # Teachers default to inactive on public signup, but users created from
+    # admin management should be able to sign in unless explicitly disabled.
+    is_active = serializers.BooleanField(required=False, default=True)
     # Common avatar upload
     profile_picture = serializers.ImageField(write_only=True, required=False, allow_null=True)
 
