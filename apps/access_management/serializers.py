@@ -333,7 +333,8 @@ class AdminUserManagementSerializer(serializers.ModelSerializer):
     email_verified = serializers.BooleanField(write_only=True, required=False, allow_null=True, default=None)
     phone_verified = serializers.BooleanField(write_only=True, required=False, allow_null=True, default=None)
     account_verified = serializers.BooleanField(write_only=True, required=False, allow_null=True, default=None)
-
+    profile_published = serializers.BooleanField(write_only=True, required=False, allow_null=True, default=None)
+    
     # Password & admin access
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
@@ -367,6 +368,7 @@ class AdminUserManagementSerializer(serializers.ModelSerializer):
             "email_verified",
             "phone_verified",
             "account_verified",
+            "profile_published",
             "admin_access",
         )
         read_only_fields = ("date_joined", "is_superuser")
