@@ -1,4 +1,4 @@
-from .student import StudentPaymentSubmissionSerializer
+from .student import StudentPaymentSubmissionCreateSerializer, StudentPaymentSubmissionSerializer
 from .teacher import (
     AdminCourseLookupSerializer,
     AdminCreateManualEnrollmentSerializer,
@@ -10,6 +10,7 @@ from .teacher import (
 
 __all__ = [
     "StudentPaymentSubmissionSerializer",
+    "StudentPaymentSubmissionCreateSerializer",
     "AdminPaymentSubmissionSerializer",
     "AdminPaymentReviewActionSerializer",
     "AdminManualEnrollmentSerializer",

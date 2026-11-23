@@ -45,9 +45,11 @@ class AdminPaymentSubmissionSerializer(serializers.ModelSerializer):
     user_phone = serializers.CharField(source="user.phone_number", read_only=True)
     user_avatar = serializers.SerializerMethodField()
 
-    course_name = serializers.CharField(source="course.name", read_only=True)
-    course_title = serializers.CharField(source="course.name", read_only=True)
-    course_fee = serializers.DecimalField(source="course.price", max_digits=10, decimal_places=2, read_only=True)
+    course_name = serializers.SerializerMethodField()
+    course_title = serializers.SerializerMethodField()
+    course_fee = serializers.SerializerMethodField()
+    bundle_name = serializers.SerializerMethodField()
+    bundle_title = serializers.SerializerMethodField()
     category_name = serializers.SerializerMethodField()
     subcategory_name = serializers.SerializerMethodField()
 
@@ -67,6 +69,9 @@ class AdminPaymentSubmissionSerializer(serializers.ModelSerializer):
             "course_name",
             "course_title",
             "course_fee",
+            "bundle",
+            "bundle_name",
+            "bundle_title",
             "category_name",
             "subcategory_name",
             "payment_method",
@@ -93,12 +98,34 @@ class AdminPaymentSubmissionSerializer(serializers.ModelSerializer):
     def get_user_avatar(self, obj):
         return get_user_avatar_url(obj.user, self.context.get("request"))
 
+    def get_course_fee(self, obj):
+        return str(obj.course.price) if obj.course_id else None
+
+    def get_course_name(self, obj):
+        return obj.course.name if obj.course_id else None
+
+    def get_course_title(self, obj):
+        return self.get_course_name(obj)
+
+    def get_bundle_name(self, obj):
+        return obj.bundle.name if obj.bundle_id else None
+
+    def get_bundle_title(self, obj):
+        return self.get_bundle_name(obj)
+
     def get_category_name(self, obj):
+        if obj.bundle:
+            if obj.bundle.category:
+                return obj.bundle.category.name
+            if obj.bundle.subcategory and obj.bundle.subcategory.category:
+                return obj.bundle.subcategory.category.name
         if obj.course and obj.course.subcategory and obj.course.subcategory.category:
             return obj.course.subcategory.category.name
         return ""
 
     def get_subcategory_name(self, obj):
+        if obj.bundle and obj.bundle.subcategory:
+            return obj.bundle.subcategory.name
         if obj.course and obj.course.subcategory:
             return obj.course.subcategory.name
         return ""

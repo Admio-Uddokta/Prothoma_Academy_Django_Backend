@@ -1,6 +1,7 @@
 from decimal import Decimal
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 
 class EnrollmentStatus(models.TextChoices):
@@ -40,7 +41,8 @@ class CourseEnrollment(models.Model):
 
 class PaymentSubmission(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="payment_submissions")
-    course = models.ForeignKey("courses.Course", on_delete=models.CASCADE, related_name="payment_submissions")
+    course = models.ForeignKey("courses.Course", on_delete=models.CASCADE, related_name="payment_submissions", blank=True, null=True)
+    bundle = models.ForeignKey("courses.Bundle", on_delete=models.CASCADE, related_name="payment_submissions", blank=True, null=True)
     payment_method = models.CharField(max_length=20, default="other")
     transaction_id = models.CharField(max_length=255)
     bkash_phone_number = models.CharField(max_length=20, blank=True, default="")
@@ -56,6 +58,12 @@ class PaymentSubmission(models.Model):
     class Meta:
         db_table = "content_paymentsubmission"
         ordering = ["-submitted_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(course__isnull=False, bundle__isnull=True) | Q(course__isnull=True, bundle__isnull=False)),
+                name="payment_submission_one_target",
+            ),
+        ]
         indexes = [
             models.Index(fields=["course", "status", "submitted_at"]),
             models.Index(fields=["user", "status", "submitted_at"]),

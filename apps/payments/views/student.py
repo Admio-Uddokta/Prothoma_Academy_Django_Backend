@@ -1,16 +1,20 @@
-import re
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access_management.common import get_object_or_404_response
-from apps.courses.models import Course
+from apps.courses.models import Bundle, Course
 
 
 from apps.payments.models import PaymentSubmission, PaymentSubmissionStatus
-from apps.payments.payments import create_or_update_payment_submission, ensure_enrollment
+from apps.payments.payments import (
+    create_bundle_payment_submission,
+    create_or_update_payment_submission,
+    ensure_enrollment,
+)
 from apps.payments.serializers import (
+    StudentPaymentSubmissionCreateSerializer,
     StudentPaymentSubmissionSerializer,
 )
 from apps.notifications.models import NotificationCategory
@@ -23,7 +27,7 @@ class StudentPaymentSubmissionListView(APIView):
     def get(self, request):
         submissions = (
             PaymentSubmission.objects.filter(user=request.user)
-            .select_related("course")
+            .select_related("course", "bundle")
             .order_by("-submitted_at")
         )
         serializer = StudentPaymentSubmissionSerializer(submissions, many=True)
@@ -39,107 +43,67 @@ class StudentPaymentSubmissionListView(APIView):
 class StudentSubmitPaymentFormView(APIView):
     permission_classes = [IsAuthenticated]
 
-    # get previous history of the course for this user
     def get(self, request, course_id):
-        course, err = get_object_or_404_response(Course.objects.filter(is_published=True), "Course not found.", id=course_id)
+        target_type = request.query_params.get("type", "course")
+        target_model = Bundle if target_type == "bundle" else Course if target_type == "course" else None
+        if target_model is None:
+            return Response({"message": "type must be either 'course' or 'bundle'."}, status=status.HTTP_400_BAD_REQUEST)
+        target_name = "Bundle" if target_type == "bundle" else "Course"
+        target, err = get_object_or_404_response(
+            target_model.objects.filter(is_published=True), f"{target_name} not found.", id=course_id
+        )
         if err:
             return err
-
         submissions = PaymentSubmission.objects.filter(
-            user=request.user, course=course
-        ).order_by("-submitted_at")
+            user=request.user, **{"bundle" if target_type == "bundle" else "course": target}
+        ).select_related("course", "bundle").order_by("-submitted_at")
         serializer = StudentPaymentSubmissionSerializer(submissions, many=True)
-        return Response(
-            {
-                "message": "Payment history retrieved successfully",
-                "data": serializer.data,
-            },
-            status=status.HTTP_200_OK,
-        )
+        return Response({"message": "Payment history retrieved successfully", "data": serializer.data}, status=status.HTTP_200_OK)
 
     def post(self, request, course_id):
-
-        # Check that is already submitted or not
-        payment_submissions = PaymentSubmission.objects.filter(user=request.user, course_id=course_id, status=PaymentSubmissionStatus.PENDING)
-        if payment_submissions.exists():
-            return Response(
-                {"message": "Payment already submitted."}, status=status.HTTP_400_BAD_REQUEST
-            )
-
-        course, err = get_object_or_404_response(Course.objects.filter(is_published=True), "Course not found.", id=course_id)
+        payload = StudentPaymentSubmissionCreateSerializer(data=request.data)
+        if not payload.is_valid():
+            return Response({"message": "Invalid payment details.", "errors": payload.errors}, status=status.HTTP_400_BAD_REQUEST)
+        data = payload.validated_data
+        target_type = data["type"]
+        target_model = Bundle if target_type == "bundle" else Course
+        target_name = "Bundle" if target_type == "bundle" else "Course"
+        target, err = get_object_or_404_response(
+            target_model.objects.filter(is_published=True), f"{target_name} not found.", id=course_id
+        )
         if err:
             return err
+        if target_type == "bundle" and not target.courses.exists():
+            return Response({"message": "This bundle has no courses."}, status=status.HTTP_400_BAD_REQUEST)
+        target_filter = {"bundle" if target_type == "bundle" else "course": target}
+        if PaymentSubmission.objects.filter(user=request.user, status=PaymentSubmissionStatus.PENDING, **target_filter).exists():
+            return Response({"message": "Payment already submitted."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if course.is_free:
-            ensure_enrollment(request.user, course)
-            return Response(
-                {"message": f'"{course.name}" is free and has been added to your account.'},
-                status=status.HTTP_200_OK,
-            )
-
-        amount = course.price
-        transaction_id = (request.data.get("transaction_id") or "").strip()
-        bkash_phone_number = (request.data.get("bkash_phone_number") or "").strip()
-        note = (request.data.get("note") or "").strip()
-        payment_method = (request.data.get("payment_method") or "").strip()
-
-        if not transaction_id:
-            return Response(
-                {"message": "Please provide a transaction ID."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Validate transaction ID format (alphanumeric, 8-30 characters)
-        if not re.match(r'^[A-Za-z0-9]{8,30}$', transaction_id):
-            return Response(
-                {"message": "Invalid transaction ID format. Must be 8-30 alphanumeric characters."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Check for duplicate transaction ID (already approved)
         if PaymentSubmission.objects.filter(
-            transaction_id=transaction_id,
+            transaction_id=data["transaction_id"],
             status=PaymentSubmissionStatus.APPROVED
         ).exists():
-            return Response(
-                {"message": "This transaction ID has already been used for an approved payment."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Check for duplicate transaction ID (pending review)
+            return Response({"message": "This transaction ID has already been used for an approved payment."}, status=status.HTTP_400_BAD_REQUEST)
         if PaymentSubmission.objects.filter(
-            transaction_id=transaction_id,
+            transaction_id=data["transaction_id"],
             status=PaymentSubmissionStatus.PENDING
         ).exclude(user=request.user).exists():
-            return Response(
-                {"message": "This transaction ID is already under review."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({"message": "This transaction ID is already under review."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if not bkash_phone_number:
-            return Response(
-                {"message": "Please provide your Bkash number."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        if target_type == "course" and target.is_free:
+            ensure_enrollment(request.user, target)
+            return Response({"message": f'"{target.name}" is free and has been added to your account.'}, status=status.HTTP_200_OK)
 
-        # Validate Bangladesh phone number format (11 digits starting with 01)
-        if not re.match(r'^01[3-9]\d{8}$', bkash_phone_number):
-            return Response(
-                {"message": "Invalid phone number. Must be a valid Bangladesh mobile number (01XXXXXXXXX)."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        submission = create_or_update_payment_submission(
-            user=request.user,
-            course=course,
-            payment_method=payment_method or "other",
-            transaction_id=transaction_id,
-            bkash_phone_number=bkash_phone_number,
-            amount=amount,
-            note=note,
+        amount = (target.discounted_price if target.discounted_price is not None else target.regular_price) if target_type == "bundle" else target.price
+        create_submission = create_bundle_payment_submission if target_type == "bundle" else create_or_update_payment_submission
+        kwargs = {"bundle": target} if target_type == "bundle" else {"course": target}
+        submission = create_submission(
+            user=request.user, payment_method=data["payment_method"] or "other",
+            transaction_id=data["transaction_id"], bkash_phone_number=data["bkash_phone_number"],
+            amount=amount, note=data["note"], **kwargs,
         )
         notify_admins(
-            title=f"Payment submitted: {course.name}",
+            title=f"Payment submitted: {target.name}",
             message=f"{request.user.get_full_name() or request.user.email} submitted payment for review (submission #{submission.pk}, amount {submission.amount}).",
             category=NotificationCategory.PAYMENT,
             notification_type="payment_submission",
@@ -149,7 +113,7 @@ class StudentSubmitPaymentFormView(APIView):
         return Response(
             {
                 "message": "Payment details submitted. Access will be granted after admin approval.",
-                "data": {"submission_id": submission.id, "status": submission.status},
+                "data": {"submission_id": submission.id, "status": submission.status, "type": target_type},
             },
             status=status.HTTP_200_OK,
         )

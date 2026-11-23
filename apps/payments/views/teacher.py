@@ -55,7 +55,7 @@ class AdminPaymentApprovalListView(APIView):
     def get(self, request):
         queryset = (
             PaymentSubmission.objects
-            .select_related("user", "course", "course__subcategory__category", "reviewed_by")
+            .select_related("user", "course", "course__subcategory__category", "bundle", "bundle__category", "bundle__subcategory__category", "reviewed_by")
             .order_by("-submitted_at")
         )
 
@@ -64,8 +64,20 @@ class AdminPaymentApprovalListView(APIView):
         queryset = filter_by_exact(queryset, p, "status", "status")
         queryset = filter_by_exact(queryset, p, ("payment_method", "method"), "payment_method")
         queryset = filter_by_int_id(queryset, p, ("course_id", "course"), "course_id")
-        queryset = filter_by_int_id(queryset, p, ("category_id", "category"), "course__subcategory__category_id")
-        queryset = filter_by_int_id(queryset, p, ("subcategory_id", "subcategory"), "course__subcategory_id")
+        queryset = filter_by_int_id(queryset, p, ("bundle_id", "bundle"), "bundle_id")
+        category_id = p.get("category_id") or p.get("category")
+        if category_id and str(category_id).isdigit():
+            queryset = queryset.filter(
+                Q(course__subcategory__category_id=int(category_id))
+                | Q(bundle__category_id=int(category_id))
+                | Q(bundle__subcategory__category_id=int(category_id))
+            )
+        subcategory_id = p.get("subcategory_id") or p.get("subcategory")
+        if subcategory_id and str(subcategory_id).isdigit():
+            queryset = queryset.filter(
+                Q(course__subcategory_id=int(subcategory_id))
+                | Q(bundle__subcategory_id=int(subcategory_id))
+            )
         queryset = filter_by_date_range(queryset, p, "submitted_at")
         queryset = filter_by_int_id(queryset, p, ("id", "payment_id"), "id")
         queryset = filter_by_int_id(queryset, p, "user_id", "user_id")
@@ -81,6 +93,7 @@ class AdminPaymentApprovalListView(APIView):
                 | Q(user__teacher_profile__full_name__icontains=q_clean)
                 | Q(transaction_id__icontains=q_clean)
                 | Q(bkash_phone_number__icontains=q_clean)
+                | Q(bundle__name__icontains=q_clean)
             )
             if q_clean.isdigit():
                 q_id = int(q_clean)
@@ -182,7 +195,7 @@ class AdminPaymentApprovalActionView(APIView):
 
     def get(self, request, pk):
         submission = get_object_or_404(
-            PaymentSubmission.objects.select_related("user", "course", "course__subcategory__category", "reviewed_by"),
+            PaymentSubmission.objects.select_related("user", "course", "course__subcategory__category", "bundle", "bundle__category", "bundle__subcategory__category", "reviewed_by"),
             pk=pk,
         )
         return api_response(

@@ -265,7 +265,9 @@ class UnauthorizedStudentCourseDetailView(APIView):
                         "subcategory": {"id": bundle.subcategory_id, "name": bundle.subcategory.name} if bundle.subcategory_id else None,
                         "total_courses_count": len(bundle_courses),
                     },
-                    "has_access": False,  # bundle-level access check can be added later
+                    "has_access": bool(bundle_courses) and all(
+                        has_course_access(request.user, course) for course in bundle_courses
+                    ),
                     "free_module": free_module,
                     "courses": courses_data,
                     "teachers": teachers_data,

@@ -1,4 +1,5 @@
 from django.utils import timezone
+from django.db import transaction
 
 from apps.payments.models import CourseEnrollment, EnrollmentStatus, PaymentSubmission, PaymentSubmissionStatus
 
@@ -42,15 +43,47 @@ def create_or_update_payment_submission(user, course, payment_method, transactio
     return submission
 
 
+@transaction.atomic
+def create_bundle_payment_submission(user, bundle, payment_method, transaction_id, amount=0, bkash_phone_number="", note=""):
+    submission = PaymentSubmission.objects.create(
+        user=user,
+        bundle=bundle,
+        payment_method=payment_method or "other",
+        transaction_id=transaction_id,
+        amount=amount,
+        bkash_phone_number=bkash_phone_number or "",
+        note=note or "",
+        status=PaymentSubmissionStatus.PENDING,
+    )
+    for course in bundle.courses.all():
+        enrollment, created = CourseEnrollment.objects.get_or_create(
+            user=user,
+            course=course,
+            defaults={"status": EnrollmentStatus.PENDING},
+        )
+        if not created and enrollment.status == EnrollmentStatus.REVOKED:
+            enrollment.status = EnrollmentStatus.PENDING
+            enrollment.save(update_fields=["status", "updated_at"])
+    return submission
+
+
+@transaction.atomic
 def approve_payment_submission(submission, reviewed_by=None):
     submission.status = PaymentSubmissionStatus.APPROVED
     submission.reviewed_by = reviewed_by
     submission.reviewed_at = timezone.now()
     submission.rejection_reason = ""
     submission.save(update_fields=["status", "reviewed_by", "reviewed_at", "rejection_reason", "updated_at"])
+    if submission.bundle_id:
+        enrollments = [
+            ensure_enrollment(submission.user, course, granted_by=reviewed_by)
+            for course in submission.bundle.courses.all()
+        ]
+        return enrollments[0] if enrollments else None
     return ensure_enrollment(submission.user, submission.course, granted_by=reviewed_by)
 
 
+@transaction.atomic
 def reject_payment_submission(submission, reviewed_by=None, rejection_reason=""):
     submission.status = PaymentSubmissionStatus.REJECTED
     submission.reviewed_by = reviewed_by
@@ -58,9 +91,12 @@ def reject_payment_submission(submission, reviewed_by=None, rejection_reason="")
     submission.rejection_reason = rejection_reason
     submission.save(update_fields=["status", "reviewed_by", "reviewed_at", "rejection_reason", "updated_at"])
 
-    CourseEnrollment.objects.filter(
+    enrollments = CourseEnrollment.objects.filter(
         user=submission.user,
-        course=submission.course,
         status=EnrollmentStatus.PENDING,
-    ).update(status=EnrollmentStatus.REVOKED)
+    )
+    if submission.bundle_id:
+        enrollments.filter(course__bundles=submission.bundle).update(status=EnrollmentStatus.REVOKED)
+    elif submission.course_id:
+        enrollments.filter(course=submission.course).update(status=EnrollmentStatus.REVOKED)
     return submission
