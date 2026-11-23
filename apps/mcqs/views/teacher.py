@@ -11,7 +11,7 @@ from django.db.models import Prefetch, Q
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
 
-from apps.mcqs.models import CQAttempt, CourseCQ, CourseMCQ
+from apps.mcqs.models import CQAttempt, CQQuestionAnswer, CourseCQ, CourseMCQ
 from apps.mcqs.serializers import (
     CourseCQQuestionSerializer, CourseCQSerializer, CourseMCQCreateSerializer,
     CourseMCQListSerializer, CourseMCQQuestionCreateSerializer,
@@ -696,13 +696,19 @@ class GradeCQAttemptView(APIView):
             if is_retake:
                 attempt.save(update_fields=["feedback"])
             else:
-                answers = list(attempt.answers.all())
+                # `attempt` comes from a queryset that prefetches answers. Its
+                # related-object cache still contains the pre-grading values,
+                # so read the saved answer states directly from the database.
+                answer_states = list(
+                    CQQuestionAnswer.objects.filter(attempt_id=attempt.pk)
+                    .values_list("marks_obtained", "is_graded")
+                )
                 attempt.total_marks = sum(
-                    answer.marks_obtained for answer in answers if answer.is_graded
+                    marks for marks, is_graded in answer_states if is_graded
                 )
                 attempt.status = (
                     CQAttempt.StatusChoices.GRADED
-                    if answers and all(answer.is_graded for answer in answers)
+                    if answer_states and all(is_graded for _, is_graded in answer_states)
                     else CQAttempt.StatusChoices.PENDING
                 )
                 attempt.save(update_fields=["total_marks", "feedback", "status"])
