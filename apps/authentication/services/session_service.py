@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.authentication.utils.common import parse_device_info
+from apps.monitor.utils import get_client_ip
 from apps.student_dashboard.models import StudentDeviceSession
 from apps.student_dashboard.services.learning import award_daily_login_points
 
@@ -60,7 +61,7 @@ def issue_student_session(request, user, created=False):
         device_name=device_name,
         device_type=device_type,
         user_agent=user_agent_raw,
-        ip_address=request.META.get("REMOTE_ADDR") or None,
+        ip_address=get_client_ip(request) or None,
         is_active=True,
         expires_at=timezone.now() + refresh.lifetime,
     )
