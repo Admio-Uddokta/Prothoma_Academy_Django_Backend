@@ -7,7 +7,7 @@ from rest_framework.views import APIView
 from rest_framework import viewsets
 from rest_framework.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Count, Prefetch, Q
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
 
@@ -400,17 +400,8 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = CQAttemptSerializer
     permission_classes = [IsAuthenticated]
 
-    def get_queryset(self):
+    def _get_base_queryset(self):
         queryset = _teacher_cq_attempt_queryset(self.request.user)
-
-        submission_status = (self.request.query_params.get("status") or "").strip().lower()
-        if submission_status and submission_status != "all":
-            valid_statuses = {choice[0] for choice in CQAttempt.StatusChoices.choices}
-            if submission_status not in valid_statuses:
-                raise ValidationError({
-                    "status": f"Use one of: {', '.join(sorted(valid_statuses))}, all."
-                })
-            queryset = queryset.filter(status=submission_status)
 
         def parse_submission_date(parameter):
             raw_value = (self.request.query_params.get(parameter) or "").strip()
@@ -497,9 +488,30 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
                 )
             queryset = queryset.filter(search_filter)
 
+        return queryset
+
+    def get_queryset(self):
+        queryset = self._get_base_queryset()
+
+        submission_status = (self.request.query_params.get("status") or "").strip().lower()
+        if submission_status and submission_status != "all":
+            valid_statuses = {choice[0] for choice in CQAttempt.StatusChoices.choices}
+            if submission_status not in valid_statuses:
+                raise ValidationError({
+                    "status": f"Use one of: {', '.join(sorted(valid_statuses))}, all."
+                })
+            queryset = queryset.filter(status=submission_status)
+
         return queryset.order_by("-submitted_at", "-id").distinct()
 
     def list(self, request, *args, **kwargs):
+        base_queryset = self._get_base_queryset()
+        counts = base_queryset.aggregate(
+            all=Count("id", distinct=True),
+            pending=Count("id", filter=Q(status=CQAttempt.StatusChoices.PENDING), distinct=True),
+            graded=Count("id", filter=Q(status=CQAttempt.StatusChoices.GRADED), distinct=True),
+        )
+
         queryset = self.filter_queryset(self.get_queryset())
         page_items, pagination = _paginate(request, queryset, default_limit=15)
         attempts = list(page_items)
@@ -601,6 +613,7 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
 
         return Response({
             "message": "CQ attempts fetched successfully",
+            "counts": counts,
             "data": grouped_data,
             "pagination": pagination,
         })
