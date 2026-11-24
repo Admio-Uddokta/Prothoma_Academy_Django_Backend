@@ -103,15 +103,15 @@ class StudentCourseListView(APIView):
 
 # unauthorized users course detail view
 class UnauthorizedStudentCourseDetailView(APIView):
-    """Public landing-page data for a course OR a bundle (slug-based routing)."""
+    """Public landing-page data for a course OR a bundle (slug-based routing with ?type= support)."""
 
-    def get(self, request, course_slug):
+    def _get_module_prefetch(self):
         active_cqs = CourseCQ.objects.filter(is_published=True).order_by("order", "-id")
         active_mcqs = CourseMCQ.objects.filter(is_published=True).order_by("order", "-id")
         published_lessons = Lesson.objects.filter(is_published=True).order_by("order", "created_at")
         published_videos = ModuleVideoLecture.objects.filter(is_published=True).order_by("order", "created_at")
 
-        module_prefetch = Prefetch(
+        return Prefetch(
             "modules",
             queryset=Module.objects.filter(is_published=True)
             .order_by("order", "id")
@@ -128,59 +128,16 @@ class UnauthorizedStudentCourseDetailView(APIView):
             ),
         )
 
-        # ── 1. Try COURSE first ───────────────────────────────────────────────
-        course = (
+    def _query_course(self, course_slug, module_prefetch):
+        return (
             Course.objects.filter(slug=course_slug, is_published=True)
             .select_related("subcategory__category", "teacher__user")
             .prefetch_related("highlights", "teachers__user", module_prefetch)
             .first()
         )
 
-        if course:
-            teacher_profiles = []
-            if course.teacher_id:
-                teacher_profiles.append(course.teacher)
-            for profile in course.teachers.all():
-                if all(existing.pk != profile.pk for existing in teacher_profiles):
-                    teacher_profiles.append(profile)
-            public_teachers = [
-                serialize_public_teacher(profile, request)
-                for profile in teacher_profiles
-                if profile.is_published
-            ]
-
-            modules_data = build_public_modules_data(course)
-            course_data = CourseListSerializer(
-                course,
-                context={"request": request, "enrolled_ids": get_owned_course_ids(request.user)},
-            ).data
-            totals = {
-                key: sum(m["stats"][key] for m in modules_data)
-                for key in ("lesson_count", "video_count", "cq_count", "mcq_count")
-            }
-            return Response(
-                {
-                    "message": "Public course detail retrieved successfully",
-                    "data": {
-                        "type": "course",
-                        "course": course_data,
-                        "teachers": public_teachers,
-                        "has_access": has_course_access(request.user, course),
-                        "free_module": next(
-                            (m for m in modules_data if m["is_free_preview"]), None
-                        ),
-                        "curriculum": {
-                            "module_count": len(modules_data),
-                            "stats": totals,
-                            "modules": modules_data,
-                        },
-                    },
-                },
-                status=status.HTTP_200_OK,
-            )
-
-        # ── 2. Try BUNDLE ─────────────────────────────────────────────────────
-        bundle = (
+    def _query_bundle(self, course_slug, module_prefetch):
+        return (
             Bundle.objects.filter(slug=course_slug, is_published=True)
             .select_related("category", "subcategory")
             .prefetch_related(
@@ -195,27 +152,63 @@ class UnauthorizedStudentCourseDetailView(APIView):
             .first()
         )
 
-        if not bundle:
-            return Response(
-                {"message": "Course or bundle not found."}, status=status.HTTP_404_NOT_FOUND
-            )
+    def _build_course_detail_response(self, request, course):
+        teacher_profiles = []
+        if course.teacher_id:
+            teacher_profiles.append(course.teacher)
+        for profile in course.teachers.all():
+            if all(existing.pk != profile.pk for existing in teacher_profiles):
+                teacher_profiles.append(profile)
+        public_teachers = [
+            serialize_public_teacher(profile, request)
+            for profile in teacher_profiles
+            if profile.is_published
+        ]
 
+        modules_data = build_public_modules_data(course)
+        course_data = CourseListSerializer(
+            course,
+            context={"request": request, "enrolled_ids": get_owned_course_ids(request.user)},
+        ).data
+        totals = {
+            key: sum(m["stats"][key] for m in modules_data)
+            for key in ("lesson_count", "video_count", "cq_count", "mcq_count")
+        }
+        return Response(
+            {
+                "message": "Public course detail retrieved successfully",
+                "data": {
+                    "type": "course",
+                    "course": course_data,
+                    "teachers": public_teachers,
+                    "has_access": has_course_access(request.user, course),
+                    "free_module": next(
+                        (m for m in modules_data if m["is_free_preview"]), None
+                    ),
+                    "curriculum": {
+                        "module_count": len(modules_data),
+                        "stats": totals,
+                        "modules": modules_data,
+                    },
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def _build_bundle_detail_response(self, request, bundle):
         enrolled_ids = get_owned_course_ids(request.user)
         bundle_courses = list(bundle.courses.all())
 
-        # Cover image URL
         cover_image_url = (
             request.build_absolute_uri(bundle.cover_image.url) if bundle.cover_image else (bundle.cover_image_url or None)
         )
 
-        # Courses data (cards)
         courses_data = CourseListSerializer(
             bundle_courses,
             many=True,
             context={"request": request, "enrolled_ids": enrolled_ids},
         ).data
 
-        # Unique teachers (preserve order of first appearance)
         seen_teacher_ids = set()
         teachers_data = []
         for c in bundle_courses:
@@ -223,7 +216,6 @@ class UnauthorizedStudentCourseDetailView(APIView):
                 seen_teacher_ids.add(c.teacher_id)
                 teachers_data.append(serialize_public_teacher(c.teacher, request))
 
-        # Curriculum: per-course module breakdown
         curriculum = []
         free_module = None
         for c in bundle_courses:
@@ -242,7 +234,6 @@ class UnauthorizedStudentCourseDetailView(APIView):
                     "modules": mods,
                 }
             )
-            # free_module = first free-preview module across all bundle courses
             if free_module is None:
                 free_module = next((m for m in mods if m["is_free_preview"]), None)
 
@@ -275,6 +266,41 @@ class UnauthorizedStudentCourseDetailView(APIView):
                 },
             },
             status=status.HTTP_200_OK,
+        )
+
+    def get(self, request, course_slug):
+        target_type = request.query_params.get("type", "").strip().lower()
+        module_prefetch = self._get_module_prefetch()
+
+        # ── 1. If explicit ?type=course ──────────────────────────────────────
+        if target_type == "course":
+            course = self._query_course(course_slug, module_prefetch)
+            if not course:
+                return Response(
+                    {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
+                )
+            return self._build_course_detail_response(request, course)
+
+        # ── 2. If explicit ?type=bundle ──────────────────────────────────────
+        if target_type == "bundle":
+            bundle = self._query_bundle(course_slug, module_prefetch)
+            if not bundle:
+                return Response(
+                    {"message": "Bundle not found."}, status=status.HTTP_404_NOT_FOUND
+                )
+            return self._build_bundle_detail_response(request, bundle)
+
+        # ── 3. Fallback: try COURSE first, then BUNDLE ────────────────────────
+        course = self._query_course(course_slug, module_prefetch)
+        if course:
+            return self._build_course_detail_response(request, course)
+
+        bundle = self._query_bundle(course_slug, module_prefetch)
+        if bundle:
+            return self._build_bundle_detail_response(request, bundle)
+
+        return Response(
+            {"message": "Course or bundle not found."}, status=status.HTTP_404_NOT_FOUND
         )
 
 
@@ -615,18 +641,12 @@ class StudentMyCoursesView(APIView):
 class StudentPurchaseInfoView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def get(self, request, course_slug):
-        course = Course.objects.filter(slug=course_slug, is_published=True).first()
-        if not course:
-            return Response(
-                {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
-            )
-
-        
+    def _course_purchase_info(self, request, course):
         return Response(
             {
                 "message": "Purchase info retrieved successfully",
                 "data": {
+                    "type": "course",
                     "course": CourseListSerializer(
                         course,
                         context={
@@ -635,10 +655,94 @@ class StudentPurchaseInfoView(APIView):
                         },
                     ).data,
                     "has_access": has_course_access(request.user, course),
-                    
                 },
             },
             status=status.HTTP_200_OK,
+        )
+
+    def _bundle_purchase_info(self, request, bundle):
+        bundle_courses = list(bundle.courses.filter(is_published=True))
+        cover_image_url = (
+            request.build_absolute_uri(bundle.cover_image.url) if bundle.cover_image else (bundle.cover_image_url or None)
+        )
+        enrolled_ids = get_owned_course_ids(request.user)
+        bundle_data = {
+            "id": bundle.id,
+            "name": bundle.name,
+            "slug": bundle.slug,
+            "description": bundle.description,
+            "cover_image_url": cover_image_url,
+            "price": bundle.discounted_price if bundle.discounted_price is not None else bundle.regular_price,
+            "original_price": bundle.regular_price,
+            "regular_price": bundle.regular_price,
+            "discounted_price": bundle.discounted_price,
+            "category": {"id": bundle.category_id, "name": bundle.category.name} if bundle.category_id else None,
+            "subcategory": {"id": bundle.subcategory_id, "name": bundle.subcategory.name} if bundle.subcategory_id else None,
+            "total_courses_count": len(bundle_courses),
+            "courses": CourseListSerializer(
+                bundle_courses,
+                many=True,
+                context={
+                    "request": request,
+                    "enrolled_ids": enrolled_ids,
+                },
+            ).data,
+        }
+        has_access = bool(bundle_courses) and all(
+            has_course_access(request.user, c) for c in bundle_courses
+        )
+        return Response(
+            {
+                "message": "Purchase info retrieved successfully",
+                "data": {
+                    "type": "bundle",
+                    "bundle": bundle_data,
+                    "has_access": has_access,
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def get(self, request, course_slug):
+        target_type = request.query_params.get("type", "").strip().lower()
+
+        if target_type == "course":
+            course = Course.objects.filter(slug=course_slug, is_published=True).first()
+            if not course:
+                return Response(
+                    {"message": "Course not found."}, status=status.HTTP_404_NOT_FOUND
+                )
+            return self._course_purchase_info(request, course)
+
+        if target_type == "bundle":
+            bundle = (
+                Bundle.objects.filter(slug=course_slug, is_published=True)
+                .select_related("category", "subcategory")
+                .prefetch_related("courses")
+                .first()
+            )
+            if not bundle:
+                return Response(
+                    {"message": "Bundle not found."}, status=status.HTTP_404_NOT_FOUND
+                )
+            return self._bundle_purchase_info(request, bundle)
+
+        # Fallback: target_type not specified
+        course = Course.objects.filter(slug=course_slug, is_published=True).first()
+        if course:
+            return self._course_purchase_info(request, course)
+
+        bundle = (
+            Bundle.objects.filter(slug=course_slug, is_published=True)
+            .select_related("category", "subcategory")
+            .prefetch_related("courses")
+            .first()
+        )
+        if bundle:
+            return self._bundle_purchase_info(request, bundle)
+
+        return Response(
+            {"message": "Course or bundle not found."}, status=status.HTTP_404_NOT_FOUND
         )
 
 

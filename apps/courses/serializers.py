@@ -651,13 +651,19 @@ class CourseWriteSerializer(serializers.ModelSerializer):
 
         return attrs
 
-    def _generate_unique_slug(self, name):
-        base_slug = slugify(name) or "course"
+    def _generate_unique_slug(self, name, instance_pk=None):
+        base_slug = slugify(name, allow_unicode=True) or "course"
         slug = base_slug
         counter = 2
-        while Course.objects.filter(slug=slug).exists():
+        qs = Course.objects.filter(slug=slug)
+        if instance_pk:
+            qs = qs.exclude(pk=instance_pk)
+        while qs.exists():
             slug = f"{base_slug}-{counter}"
             counter += 1
+            qs = Course.objects.filter(slug=slug)
+            if instance_pk:
+                qs = qs.exclude(pk=instance_pk)
         return slug
 
     def create(self, validated_data):
@@ -710,7 +716,13 @@ class CourseWriteSerializer(serializers.ModelSerializer):
         validated_data.pop("category", None)
         selected_teachers = validated_data.pop("teachers", None)
         if "name" in validated_data:
-            instance.slug = self._generate_unique_slug(validated_data["name"])
+            new_name = validated_data.get("name")
+            if new_name and new_name.strip() != instance.name.strip():
+                instance.slug = self._generate_unique_slug(new_name, instance_pk=instance.pk)
+            elif not instance.slug:
+                instance.slug = self._generate_unique_slug(instance.name, instance_pk=instance.pk)
+        elif not instance.slug:
+            instance.slug = self._generate_unique_slug(instance.name, instance_pk=instance.pk)
         legacy_price = validated_data.pop("price", None)
         regular_price = validated_data.get("regular_price", instance.regular_price)
         discounted_price = validated_data.get("discounted_price", instance.discounted_price)

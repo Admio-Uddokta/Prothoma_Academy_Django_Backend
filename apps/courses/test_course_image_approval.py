@@ -111,3 +111,121 @@ class CourseImageApprovalTests(TestCase):
         approval = ApprovalRequest.objects.get(pk=approval_id)
         staged_payload = approval.content_payload.get("payload", {})
         self.assertEqual(staged_payload.get("cover_image"), "https://example.com/astro.png")
+
+    def test_course_slug_not_corrupted_on_update(self):
+        from apps.courses.serializers import CourseWriteSerializer
+
+        # 1. Create a course
+        serializer = CourseWriteSerializer(data={
+            "name": "Physics Basics",
+            "category": self.category.id,
+            "subcategory": self.subcategory.id,
+            "regular_price": "500.00",
+            "teachers": [self.teacher_profile.id],
+        }, context={"request": type("Req", (), {"user": self.teacher_user})()})
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        course = serializer.save()
+        initial_slug = course.slug
+        self.assertEqual(initial_slug, "physics-basics")
+
+        # 2. Update with same name - slug MUST NOT change to 'physics-basics-2'
+        update_serializer = CourseWriteSerializer(
+            course,
+            data={"name": "Physics Basics", "description": "Updated description"},
+            partial=True,
+            context={"request": type("Req", (), {"user": self.teacher_user})()},
+        )
+        self.assertTrue(update_serializer.is_valid(), update_serializer.errors)
+        updated_course = update_serializer.save()
+        self.assertEqual(updated_course.slug, "physics-basics")
+
+        # 3. Update without name field (only description) - slug MUST NOT change
+        update_serializer2 = CourseWriteSerializer(
+            updated_course,
+            data={"description": "Another description"},
+            partial=True,
+            context={"request": type("Req", (), {"user": self.teacher_user})()},
+        )
+        self.assertTrue(update_serializer2.is_valid(), update_serializer2.errors)
+        updated_course2 = update_serializer2.save()
+        self.assertEqual(updated_course2.slug, "physics-basics")
+
+        # 4. Update with a new name - slug updates cleanly
+        update_serializer3 = CourseWriteSerializer(
+            updated_course2,
+            data={"name": "Physics Advanced"},
+            partial=True,
+            context={"request": type("Req", (), {"user": self.teacher_user})()},
+        )
+        self.assertTrue(update_serializer3.is_valid(), update_serializer3.errors)
+        updated_course3 = update_serializer3.save()
+        self.assertEqual(updated_course3.slug, "physics-advanced")
+
+    def test_course_unicode_slug_generation(self):
+        from apps.courses.serializers import CourseWriteSerializer
+
+        serializer = CourseWriteSerializer(data={
+            "name": "পদার্থবিজ্ঞান ১ম পত্র",
+            "category": self.category.id,
+            "subcategory": self.subcategory.id,
+            "regular_price": "500.00",
+            "teachers": [self.teacher_profile.id],
+        }, context={"request": type("Req", (), {"user": self.teacher_user})()})
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        course = serializer.save()
+        from django.utils.text import slugify
+        self.assertNotEqual(course.slug, "course")
+        self.assertEqual(course.slug, slugify("পদার্থবিজ্ঞান ১ম পত্র", allow_unicode=True))
+
+    def test_query_param_type_resolves_course_bundle_slug_conflict(self):
+        from apps.courses.models import Bundle
+
+        # Create both a Course and a Bundle sharing the EXACT same slug 'shared-slug'
+        shared_slug = "shared-slug"
+        course = Course.objects.create(
+            name="Shared Course",
+            slug=shared_slug,
+            subcategory=self.subcategory,
+            teacher=self.teacher_profile,
+            is_published=True,
+            price=100,
+        )
+        bundle = Bundle.objects.create(
+            name="Shared Bundle",
+            slug=shared_slug,
+            category=self.category,
+            subcategory=self.subcategory,
+            is_published=True,
+            discounted_price=150,
+        )
+
+        # 1. Without ?type=, defaults to fallback (Course)
+        resp_fallback = self.client.get(f"/api/student/courses/{shared_slug}/")
+        self.assertEqual(resp_fallback.status_code, 200)
+        self.assertEqual(resp_fallback.data["data"]["type"], "course")
+        self.assertEqual(resp_fallback.data["data"]["course"]["id"], course.id)
+
+        # 2. With ?type=bundle, returns the Bundle (NO LONGER SHADOWED!)
+        resp_bundle = self.client.get(f"/api/student/courses/{shared_slug}/?type=bundle")
+        self.assertEqual(resp_bundle.status_code, 200)
+        self.assertEqual(resp_bundle.data["data"]["type"], "bundle")
+        self.assertEqual(resp_bundle.data["data"]["bundle"]["id"], bundle.id)
+
+        # 3. With ?type=course, returns the Course
+        resp_course = self.client.get(f"/api/student/courses/{shared_slug}/?type=course")
+        self.assertEqual(resp_course.status_code, 200)
+        self.assertEqual(resp_course.data["data"]["type"], "course")
+        self.assertEqual(resp_course.data["data"]["course"]["id"], course.id)
+
+        # 4. Purchase Info: Student can get purchase info for Bundle via ?type=bundle
+        self.client.force_authenticate(user=self.teacher_user)
+        resp_purchase_bundle = self.client.get(f"/api/student/courses/{shared_slug}/purchase/?type=bundle")
+        self.assertEqual(resp_purchase_bundle.status_code, 200)
+        self.assertEqual(resp_purchase_bundle.data["data"]["type"], "bundle")
+        self.assertEqual(resp_purchase_bundle.data["data"]["bundle"]["id"], bundle.id)
+
+        # 5. Purchase Info: Student can get purchase info for Course via ?type=course
+        resp_purchase_course = self.client.get(f"/api/student/courses/{shared_slug}/purchase/?type=course")
+        self.assertEqual(resp_purchase_course.status_code, 200)
+        self.assertEqual(resp_purchase_course.data["data"]["type"], "course")
+        self.assertEqual(resp_purchase_course.data["data"]["course"]["id"], course.id)
