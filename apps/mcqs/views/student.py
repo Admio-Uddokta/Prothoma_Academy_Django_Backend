@@ -217,23 +217,43 @@ class SubmitMCQView(APIView):
         with transaction.atomic():
             first_attempt = (
                 MCQAttempt.objects.select_for_update()
-                .filter(user=request.user, mcq=mcq, is_retake=False)
+                .filter(user=request.user, mcq=mcq, is_submitted=True, is_retake=False)
                 .order_by("submitted_at", "id")
                 .first()
             )
             is_retake = first_attempt is not None
             official_score = first_attempt.score if first_attempt else score
 
-            attempt = MCQAttempt.objects.create(
-                user=request.user,
-                mcq=mcq,
-                score=official_score,
-                is_retake=is_retake,
-                is_submitted=True,
-                answers={str(question.id): str(
-                    answers.get(str(question.id)) or answers.get(question.id) or ""
-                ).upper() for question in questions},
+            unsubmitted_attempt = (
+                MCQAttempt.objects.select_for_update()
+                .filter(user=request.user, mcq=mcq, is_submitted=False)
+                .order_by("submitted_at", "id")
+                .first()
             )
+
+            answers_dict = {
+                str(question.id): str(
+                    answers.get(str(question.id)) or answers.get(question.id) or ""
+                ).upper()
+                for question in questions
+            }
+
+            if unsubmitted_attempt:
+                attempt = unsubmitted_attempt
+                attempt.score = score
+                attempt.is_retake = is_retake
+                attempt.is_submitted = True
+                attempt.answers = answers_dict
+                attempt.save(update_fields=["score", "is_retake", "is_submitted", "answers"])
+            else:
+                attempt = MCQAttempt.objects.create(
+                    user=request.user,
+                    mcq=mcq,
+                    score=score,
+                    is_retake=is_retake,
+                    is_submitted=True,
+                    answers=answers_dict,
+                )
 
         record_learning_activity(
             request.user,
@@ -251,12 +271,13 @@ class SubmitMCQView(APIView):
             {
                 "message": "MCQ submitted successfully",
                 "data": {
-                    "score": official_score,
+                    "score": score,
                     "calculated_score": score,
+                    "official_score": official_score,
                     "is_retake": is_retake,
                     "correct": correct,
                     "total": total,
-                    "passed": official_score >= mcq.pass_score,
+                    "passed": score >= mcq.pass_score,
                     "pass_score": mcq.pass_score,
                     "is_submitted": attempt.is_submitted,
                     "review": review,

@@ -19,6 +19,7 @@ from apps.mcqs.serializers import (
 )
 from apps.mcqs.models import CourseCQQuestion, CourseMCQQuestion
 from apps.access_management.common import (
+    _paginate,
     get_object_or_404_response,
     save_serializer_or_400,
 )
@@ -500,7 +501,8 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
-        attempts = list(queryset)
+        page_items, pagination = _paginate(request, queryset, default_limit=15)
+        attempts = list(page_items)
         serialized_attempts = self.get_serializer(attempts, many=True).data
 
         courses = {}
@@ -600,6 +602,7 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
         return Response({
             "message": "CQ attempts fetched successfully",
             "data": grouped_data,
+            "pagination": pagination,
         })
 
     def retrieve(self, request, *args, **kwargs):
@@ -617,8 +620,6 @@ class GradeCQAttemptView(APIView):
     def patch(self, request, pk):
         attempt = get_object_or_404(_teacher_cq_attempt_queryset(request.user), pk=pk)
         is_retake = attempt.is_retake
-        is_practice = attempt.cq.mode == CourseCQ.Mode.PRACTICE
-        can_grade_marks = (not is_retake) or is_practice
 
         attempt_feedback = request.data.get("feedback", attempt.feedback)
         if not isinstance(attempt_feedback, str):
@@ -639,7 +640,7 @@ class GradeCQAttemptView(APIView):
                 answer_updates = []
             else:
                 answer_update = {"answer_id": answer_id}
-                if can_grade_marks:
+                if "marks_obtained" in request.data:
                     answer_update["marks_obtained"] = request.data.get("marks_obtained")
                 if "answer_feedback" in request.data:
                     answer_update["feedback"] = request.data.get("answer_feedback")
@@ -682,42 +683,37 @@ class GradeCQAttemptView(APIView):
             seen_answer_ids.add(answer.id)
 
             marks_obtained = None
-            if can_grade_marks:
-                raw_marks = item.get("marks_obtained")
-                if raw_marks is not None:
-                    try:
-                        if isinstance(raw_marks, bool):
-                            raise ValueError
-                        marks_obtained = int(raw_marks)
-                    except (TypeError, ValueError):
-                        return Response(
-                            {
-                                "message": f"A valid marks_obtained value is required for answer {answer.id}.",
-                                "data": None,
-                            },
-                            status=status.HTTP_400_BAD_REQUEST,
-                        )
-                    if marks_obtained < 0 or marks_obtained > answer.question.marks:
-                        return Response(
-                            {
-                                "message": f"Marks for answer {answer.id} must be between 0 and {answer.question.marks}.",
-                                "data": None,
-                            },
-                            status=status.HTTP_400_BAD_REQUEST,
-                        )
-                elif "feedback" not in item:
+            raw_marks = item.get("marks_obtained")
+            if raw_marks is not None:
+                try:
+                    if isinstance(raw_marks, bool):
+                        raise ValueError
+                    marks_obtained = int(raw_marks)
+                except (TypeError, ValueError):
                     return Response(
                         {
-                            "message": f"Provide marks_obtained or feedback for answer {answer.id}.",
+                            "message": f"A valid marks_obtained value is required for answer {answer.id}.",
+                            "data": None,
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if marks_obtained < 0 or marks_obtained > answer.question.marks:
+                    return Response(
+                        {
+                            "message": f"Marks for answer {answer.id} must be between 0 and {answer.question.marks}.",
                             "data": None,
                         },
                         status=status.HTTP_400_BAD_REQUEST,
                     )
             elif "feedback" not in item:
                 return Response(
-                    {"message": f"Feedback is required for answer {answer.id} on a retake.", "data": None},
+                    {
+                        "message": f"Provide marks_obtained or feedback for answer {answer.id}.",
+                        "data": None,
+                    },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+
             feedback = item.get("feedback", answer.feedback)
             if not isinstance(feedback, str):
                 return Response(
@@ -730,7 +726,7 @@ class GradeCQAttemptView(APIView):
             for answer, marks_obtained, feedback in validated_updates:
                 answer.feedback = feedback
                 answer.is_graded = True
-                if can_grade_marks and marks_obtained is not None:
+                if marks_obtained is not None:
                     answer.marks_obtained = marks_obtained
                     answer.save(update_fields=["marks_obtained", "feedback", "is_graded"])
                 else:
@@ -743,15 +739,14 @@ class GradeCQAttemptView(APIView):
                 .values_list("marks_obtained", "is_graded")
             )
 
-            if can_grade_marks:
-                attempt.total_marks = sum(
-                    marks for marks, is_graded in answer_states if is_graded
-                )
+            attempt.total_marks = sum(
+                marks for marks, is_graded in answer_states if is_graded
+            )
 
             requested_status = (request.data.get("status") or "").strip().lower()
             all_answers_graded = not answer_states or all(is_graded for _, is_graded in answer_states)
 
-            if requested_status == CQAttempt.StatusChoices.GRADED or all_answers_graded or (is_retake and not is_practice):
+            if requested_status == CQAttempt.StatusChoices.GRADED or all_answers_graded:
                 attempt.status = CQAttempt.StatusChoices.GRADED
             elif requested_status == CQAttempt.StatusChoices.PENDING:
                 attempt.status = CQAttempt.StatusChoices.PENDING
@@ -766,7 +761,7 @@ class GradeCQAttemptView(APIView):
 
         attempt.refresh_from_db()
         return Response({
-            "message": "Retake feedback saved successfully" if (is_retake and not is_practice) else "Answer grading saved successfully",
+            "message": "Answer grading saved successfully",
             "data": CQAttemptSerializer(attempt, context={"request": request}).data,
         })
 

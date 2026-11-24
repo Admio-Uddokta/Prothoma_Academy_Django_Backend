@@ -77,13 +77,13 @@ class StudentDashboardView(APIView):
 
         # Dashboard score is based on the first attempt only, never a retake.
         scores = list(
-            MCQAttempt.objects.filter(user=user, is_retake=False).values_list(
+            MCQAttempt.objects.filter(user=user, is_retake=False, is_submitted=True).values_list(
                 "score", flat=True
             )
         )
         scores.extend(
             CQAttempt.objects.filter(
-                user=user, is_retake=False, status=CQAttempt.StatusChoices.GRADED
+                user=user, is_retake=False, is_submitted=True, status=CQAttempt.StatusChoices.GRADED
             ).values_list("total_marks", flat=True)
         )
         average_score = round(sum(scores) / len(scores), 2) if scores else 0

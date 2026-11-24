@@ -93,7 +93,7 @@ class MCQPublicSerializer(serializers.ModelSerializer):
     def get_is_retake(self, obj):
         request = self.context.get("request")
         if request and request.user and request.user.is_authenticated:
-            return MCQAttempt.objects.filter(user=request.user, mcq=obj).exists()
+            return MCQAttempt.objects.filter(user=request.user, mcq=obj, is_submitted=True).exists()
         return False
 
 
@@ -114,7 +114,7 @@ class StudentCourseCQSerializer(serializers.ModelSerializer):
     def get_is_retake(self, obj):
         request = self.context.get("request")
         if request and request.user and request.user.is_authenticated:
-            return CQAttempt.objects.filter(user=request.user, cq=obj).exists()
+            return CQAttempt.objects.filter(user=request.user, cq=obj, is_submitted=True).exists()
         return False
 
 
