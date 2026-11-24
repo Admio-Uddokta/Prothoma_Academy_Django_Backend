@@ -112,22 +112,21 @@ def _sync_cq_attempt_grading_state(attempt):
 @admin.register(CourseMCQ)
 class CourseMCQAdmin(ModelAdmin):
     list_display = (
-        "id", "title", "course_name", "module", "lesson", "mode",
+        "id", "title", "course_name", "module", "mode",
         "pass_score", "question_total", "is_published",
         "created_at",
     )
     list_filter = ("mode", "is_published", "is_duration_enabled", "created_at")
     search_fields = (
-        "title", "lesson__title", "module__title", "module__course__name",
-        "lesson__module__course__name",
+        "title", "module__title", "module__course__name",
     )
-    autocomplete_fields = ("lesson", "module")
+    autocomplete_fields = ("module",)
     readonly_fields = ("created_at", "question_total")
     date_hierarchy = "created_at"
     list_per_page = 50
     inlines = (CourseMCQQuestionInline,)
     fieldsets = (
-        ("Assessment", {"fields": ("title", "module", "lesson", "mode", "order")} ),
+        ("Assessment", {"fields": ("title", "module", "mode", "order")} ),
         ("Publication and Results", {"fields": ("is_published", "pass_score")} ),
         ("Duration", {"fields": ("is_duration_enabled", "duration_minutes")} ),
         ("Summary", {"fields": ("question_total", "created_at")} ),
@@ -136,7 +135,7 @@ class CourseMCQAdmin(ModelAdmin):
     def get_queryset(self, request):
         return (
             super().get_queryset(request)
-            .select_related("lesson", "lesson__module", "lesson__module__course", "module", "module__course")
+            .select_related("module", "module__course")
             .annotate(question_total=Count("questions", distinct=True))
         )
 
@@ -146,11 +145,7 @@ class CourseMCQAdmin(ModelAdmin):
 
     @admin.display(description="Course", ordering="module__course__name")
     def course_name(self, obj):
-        if obj.module_id:
-            return obj.module.course.name
-        if obj.lesson_id:
-            return obj.lesson.module.course.name
-        return "—"
+        return obj.module.course.name if obj.module_id else "—"
 
 
 @admin.register(CourseMCQQuestion)

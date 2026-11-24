@@ -23,11 +23,11 @@ class CategorySubcategoryManagementTests(APITestCase):
             is_active=True,
         )
 
-        # 2. Admin without permissions
+        # 2. Staff without permissions
         self.admin_no_perm = User.objects.create_user(
             email="admin_noperm@test.com",
             password="Password123!",
-            role=UserRole.ADMIN,
+            role=UserRole.MANAGER,
             is_staff=True,
             is_active=True,
         )
@@ -212,7 +212,6 @@ class CategorySubcategoryManagementTests(APITestCase):
         # Create a course under this subcategory
         Course.objects.create(
             subcategory=subcat,
-            teacher=self.teacher_profile,
             name="Physics 101",
             price=500
         )
@@ -333,7 +332,6 @@ class CategorySubcategoryManagementTests(APITestCase):
         # 5. Add a course to Common subcategory
         course = Course.objects.create(
             subcategory=common_sub,
-            teacher=self.teacher_profile,
             name="Common Course",
             price=0
         )

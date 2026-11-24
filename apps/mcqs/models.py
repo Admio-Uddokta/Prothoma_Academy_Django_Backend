@@ -8,8 +8,7 @@ class CourseMCQ(models.Model):
         PRACTICE = "practice", "Practice"
         QUIZ = "quiz", "Quiz"
 
-    module = models.ForeignKey("lessons.Module", on_delete=models.CASCADE, related_name="course_mcqs", blank=True, null=True)
-    lesson = models.ForeignKey("lessons.Lesson", on_delete=models.SET_NULL, related_name="mcqs", blank=True, null=True)
+    module = models.ForeignKey("lessons.Module", on_delete=models.CASCADE, related_name="course_mcqs")
     title = models.CharField(max_length=255)
     mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.PRACTICE)
     pass_score = models.PositiveSmallIntegerField(default=50, validators=[MinValueValidator(0), MaxValueValidator(100)])
@@ -22,10 +21,10 @@ class CourseMCQ(models.Model):
     class Meta:
         db_table = "content_coursemcq"
         ordering = ["order", "-created_at"]
-        indexes = [models.Index(fields=["lesson", "is_published"]), models.Index(fields=["module", "is_published"])]
+        indexes = [models.Index(fields=["module", "is_published"])]
 
     def __str__(self):
-        source = self.lesson.title if self.lesson_id else self.module.title if self.module_id else "MCQ"
+        source = self.module.title if self.module_id else "MCQ"
         return f"{source} - {self.title}"
 
 

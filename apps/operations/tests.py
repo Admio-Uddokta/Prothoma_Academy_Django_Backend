@@ -58,10 +58,10 @@ class OperationsEndpointsTestCase(TestCase):
             name="Bangla 1st Paper",
             slug="bangla-1st-paper",
             subcategory=self.subcategory,
-            teacher=self.teacher_profile,
             price=Decimal("2400.00"),
             is_published=True,
         )
+        self.course.teachers.add(self.teacher_profile)
 
         self.submission = PaymentSubmission.objects.create(
             user=self.student_user,

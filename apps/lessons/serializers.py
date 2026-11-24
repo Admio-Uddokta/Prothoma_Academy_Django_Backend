@@ -182,8 +182,7 @@ class LessonCreateSerializer(serializers.ModelSerializer):
             return module
 
         if teacher_profile and not (
-            module.course.teacher_id == teacher_profile.id
-            or module.course.teachers.filter(pk=teacher_profile.pk).exists()
+            module.course.teachers.filter(pk=teacher_profile.pk).exists()
         ):
             raise serializers.ValidationError("You can only add lessons to your own modules.")
         return module

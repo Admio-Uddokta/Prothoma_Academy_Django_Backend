@@ -232,14 +232,11 @@ class CourseListSerializer(serializers.ModelSerializer):
         if not course_ids:
             return {}
         mcq_counts = (
-            CourseMCQ.objects.filter(
-                Q(module__course_id__in=course_ids) | Q(lesson__module__course_id__in=course_ids)
-            )
-            .annotate(cid=Coalesce("module__course_id", "lesson__module__course_id"))
-            .values("cid")
+            CourseMCQ.objects.filter(module__course_id__in=course_ids)
+            .values("module__course_id")
             .annotate(total=Count("id", distinct=True))
         )
-        counts_map = {row["cid"]: row["total"] for row in mcq_counts}
+        counts_map = {row["module__course_id"]: row["total"] for row in mcq_counts}
         self.context["mcq_counts_map"] = counts_map
         return counts_map
 
@@ -276,9 +273,7 @@ class CourseListSerializer(serializers.ModelSerializer):
             return counts_map[obj.pk]
         if counts_map:
             return 0
-        return CourseMCQ.objects.filter(
-            Q(module__course_id=obj.pk) | Q(lesson__module__course_id=obj.pk)
-        ).distinct().count()
+        return CourseMCQ.objects.filter(module__course_id=obj.pk).distinct().count()
 
     def get_cq_count(self, obj):
         if hasattr(obj, "cq_count_annotated"):
@@ -516,7 +511,7 @@ class BundleAdminSerializer(serializers.ModelSerializer):
                 if not profile:
                     raise serializers.ValidationError({"message": "Teacher profile not found."})
                 owned_ids = set(Course.objects.filter(id__in=course_ids).filter(
-                    Q(teacher=profile) | Q(teachers=profile)
+                    teachers=profile
                 ).values_list("id", flat=True).distinct())
                 if owned_ids != set(course_ids):
                     raise serializers.ValidationError({"message": "You can only add your assigned courses to a bundle."})
@@ -658,11 +653,6 @@ class CourseWriteSerializer(serializers.ModelSerializer):
             data["category"] = None
         # teachers → nested teacher summaries
         profiles = list(instance.teachers.select_related("user").all()) if hasattr(instance, "teachers") else []
-        if not profiles and instance.teacher_id:
-            try:
-                profiles = [instance.teacher]
-            except Exception:
-                profiles = []
         data["teachers"] = [serialize_teacher_summary(p, request) for p in profiles]
         return data
 
@@ -780,7 +770,6 @@ class CourseWriteSerializer(serializers.ModelSerializer):
             validated_data["cover_image"] = None
 
         course = Course.objects.create(
-            teacher=teacher_profile,
             subcategory=subcategory,
             price=effective_price,
             **validated_data
@@ -831,8 +820,6 @@ class CourseWriteSerializer(serializers.ModelSerializer):
         if selected_teachers is not None:
             if not selected_teachers:
                 raise serializers.ValidationError({"teachers": "At least one teacher must be assigned."})
-            course.teacher = selected_teachers[0]
-            course.save(update_fields=["teacher"])
             course.teachers.set(selected_teachers)
         return course
 
@@ -894,26 +881,24 @@ class CourseDetailSerializer(serializers.ModelSerializer):
         return request.build_absolute_uri(obj.cover_image.url) if request else obj.cover_image.url
 
     def get_teachers(self, obj):
-            request = self.context.get("request")
-            profiles = list(obj.teachers.select_related("user").all())
-            if not profiles and obj.teacher_id:
-                profiles = [obj.teacher]
-            return [
-                {
-                    "id": profile.id,
-                    "full_name": profile.full_name,
-                    "bio": profile.bio,
-                    "qualification": profile.teacher_qualification,
-                    "institution": profile.teacher_institution,
-                    "subjects": profile.teacher_subject,
-                    "experience_years": profile.teacher_experience_years,
-                    "profile_picture_url": (
-                        request.build_absolute_uri(profile.profile_picture.url)
-                        if request and profile.profile_picture else None
-                    ),
-                }
-                for profile in profiles
-            ]
+        request = self.context.get("request")
+        profiles = list(obj.teachers.select_related("user").all())
+        return [
+            {
+                "id": profile.id,
+                "full_name": profile.full_name,
+                "bio": profile.bio,
+                "qualification": profile.teacher_qualification,
+                "institution": profile.teacher_institution,
+                "subjects": profile.teacher_subject,
+                "experience_years": profile.teacher_experience_years,
+                "profile_picture_url": (
+                    request.build_absolute_uri(profile.profile_picture.url)
+                    if request and profile.profile_picture else None
+                ),
+            }
+            for profile in profiles
+        ]
 
 
 def serialize_public_teacher(teacher, request=None):

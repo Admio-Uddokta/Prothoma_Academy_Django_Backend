@@ -63,14 +63,6 @@ class Subcategory(models.Model):
 
 class Course(models.Model):
     subcategory = models.ForeignKey("Subcategory", on_delete=models.CASCADE, related_name="courses")
-    teacher = models.ForeignKey(
-        "teacher_dashboard.TeacherProfile",
-        on_delete=models.SET_NULL,
-        related_name="teacher_courses",
-        blank=True,
-        null=True,
-        limit_choices_to={"user__role": UserRole.TEACHER},
-    )
     teachers = models.ManyToManyField(
         "teacher_dashboard.TeacherProfile",
         blank=True,

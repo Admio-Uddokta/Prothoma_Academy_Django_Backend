@@ -77,8 +77,6 @@ class ModuleDetailView(APIView):
                 mcq.id: mcq
                 for mcq in CourseMCQ.objects.filter(module=module_obj, is_published=True)
             }
-            for lesson in lessons:
-                mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.filter(is_published=True)})
 
             items = []
             for lesson in lessons:
@@ -228,14 +226,12 @@ class ModuleContentDetailView(APIView):
             else:
                 content = (
                     CourseMCQ.objects.filter(id=content_id, is_published=True)
-                    .select_related("module__course", "lesson__module__course")
+                    .select_related("module__course")
                     .prefetch_related("questions")
                     .first()
                 )
             if content:
-                module = content.module if content_type == "cq" else content.module or (
-                    content.lesson.module if content.lesson_id else None
-                )
+                module = content.module
         else:
             return Response(
                 {"message": "content_type must be lesson, video, cq, or mcq."},

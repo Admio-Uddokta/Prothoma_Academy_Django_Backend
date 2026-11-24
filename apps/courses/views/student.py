@@ -118,12 +118,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
             queryset=Module.objects.filter(is_published=True)
             .order_by("order", "id")
             .prefetch_related(
-                Prefetch(
-                    "lessons",
-                    queryset=published_lessons.prefetch_related(
-                        Prefetch("mcqs", queryset=active_mcqs),
-                    ),
-                ),
+                Prefetch("lessons", queryset=published_lessons),
                 Prefetch("video_lectures", queryset=published_videos),
                 Prefetch("cqs", queryset=active_cqs),
                 Prefetch("course_mcqs", queryset=active_mcqs),
@@ -133,7 +128,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
     def _query_course(self, course_slug, module_prefetch):
         return (
             Course.objects.filter(slug=course_slug, is_published=True)
-            .select_related("subcategory__category", "teacher__user")
+            .select_related("subcategory__category")
             .prefetch_related("teachers__user", module_prefetch)
             .first()
         )
@@ -146,8 +141,8 @@ class UnauthorizedStudentCourseDetailView(APIView):
                 Prefetch(
                     "courses",
                     queryset=Course.objects.filter(is_published=True)
-                    .select_related("subcategory__category", "teacher__user")
-                    .prefetch_related(module_prefetch)
+                    .select_related("subcategory__category")
+                    .prefetch_related("teachers__user", module_prefetch)
                     .order_by("bundle_courses__order", "id"),
                 )
             )
@@ -155,15 +150,9 @@ class UnauthorizedStudentCourseDetailView(APIView):
         )
 
     def _build_course_detail_response(self, request, course):
-        teacher_profiles = []
-        if course.teacher_id:
-            teacher_profiles.append(course.teacher)
-        for profile in course.teachers.all():
-            if all(existing.pk != profile.pk for existing in teacher_profiles):
-                teacher_profiles.append(profile)
         public_teachers = [
             serialize_public_teacher(profile, request)
-            for profile in teacher_profiles
+            for profile in course.teachers.all()
             if profile.is_published
         ]
 
@@ -327,12 +316,7 @@ class StudentCourseDetailView(APIView):
                     queryset=Module.objects.filter(is_published=True)
                     .order_by("order", "id")
                     .prefetch_related(
-                        Prefetch(
-                            "lessons",
-                            queryset=published_lessons.prefetch_related(
-                                Prefetch("mcqs", queryset=active_mcqs),
-                            ),
-                        ),
+                        Prefetch("lessons", queryset=published_lessons),
                         Prefetch("video_lectures", queryset=published_videos),
                         Prefetch("cqs", queryset=active_cqs),
                         Prefetch("course_mcqs", queryset=active_mcqs),
@@ -371,11 +355,13 @@ class StudentCourseDetailView(APIView):
                 user=request.user, cq__in=CourseCQ.objects.filter(
                     module__course=course, is_published=True,
                 ),
+                is_submitted=True,
             ).values_list("cq_id", flat=True))
             completed_mcqs = set(MCQAttempt.objects.filter(
                 user=request.user, mcq__in=CourseMCQ.objects.filter(
-                    is_published=True,
-                ).filter(Q(module__course=course) | Q(lesson__module__course=course)),
+                    module__course=course, is_published=True,
+                ),
+                is_submitted=True,
             ).values_list("mcq_id", flat=True))
 
         modules_data = []
@@ -392,8 +378,6 @@ class StudentCourseDetailView(APIView):
             videos = list(module.video_lectures.all())
             cqs_by_id = {cq.id: cq for cq in module.cqs.all()}
             mcqs_by_id = {mcq.id: mcq for mcq in module.course_mcqs.all()}
-            for lesson in lessons:
-                mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.all()})
             cqs = sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id))
             mcqs = sorted(mcqs_by_id.values(), key=lambda mcq: (mcq.order, -mcq.id))
 

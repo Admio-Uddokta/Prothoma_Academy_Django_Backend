@@ -57,7 +57,6 @@ class MCQQuestionPublicSerializer(serializers.ModelSerializer):
 
 class MCQPublicSerializer(serializers.ModelSerializer):
     questions = serializers.SerializerMethodField()
-    lesson_title = serializers.CharField(source="lesson.title", read_only=True, default=None)
     module_title = serializers.CharField(source="module.title", read_only=True, default=None)
     course_title = serializers.SerializerMethodField()
     question_count = serializers.IntegerField(source="questions.count", read_only=True, default=0)
@@ -66,7 +65,7 @@ class MCQPublicSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseMCQ
         fields = (
-            "id", "title", "mode", "pass_score", "order", "is_published", "lesson_title",
+            "id", "title", "mode", "pass_score", "order", "is_published",
             "module_title", "course_title", "question_count", "questions",
             "duration_minutes", "is_duration_enabled", "is_retake",
         )
@@ -80,15 +79,10 @@ class MCQPublicSerializer(serializers.ModelSerializer):
         ).data
 
     def get_course_title(self, obj):
-        course = None
-        if obj.lesson_id:
-            lesson = getattr(obj, "lesson", None)
-            module = getattr(lesson, "module", None) if lesson else None
-            course = getattr(module, "course", None) if module else None
-        elif obj.module_id:
-            module = getattr(obj, "module", None)
-            course = getattr(module, "course", None) if module else None
-        return getattr(course, "name", None) or getattr(course, "title", None) if course else None
+        if obj.module_id and obj.module:
+            course = getattr(obj.module, "course", None)
+            return getattr(course, "name", None) or getattr(course, "title", None) if course else None
+        return None
 
     def get_is_retake(self, obj):
         request = self.context.get("request")
@@ -306,9 +300,6 @@ class CourseMCQListSerializer(serializers.ModelSerializer):
     """Read serializer — used for list, detail, and as the response after create/update."""
 
     questions = CourseMCQQuestionSerializer(many=True, read_only=True)
-    lesson_title = serializers.CharField(
-        source="lesson.title", read_only=True, default=None
-    )
     module_title = serializers.CharField(
         source="module.title", read_only=True, default=None
     )
@@ -322,8 +313,6 @@ class CourseMCQListSerializer(serializers.ModelSerializer):
             "id",
             "module",
             "module_title",
-            "lesson",
-            "lesson_title",
             "course_title",
             "title",
             "mode",
@@ -339,17 +328,11 @@ class CourseMCQListSerializer(serializers.ModelSerializer):
         )
 
     def get_course_title(self, obj):
-        course = None
-        if obj.lesson_id and obj.lesson.module_id:
-            course = obj.lesson.module.course
-        elif obj.module_id:
+        if obj.module_id and obj.module:
             course = obj.module.course
-
-        if course is None:
-            return None
-
-        # tolerate either `.name` or `.title` depending on your Course model
-        return getattr(course, "name", None) or getattr(course, "title", None)
+            if course is not None:
+                return getattr(course, "name", None) or getattr(course, "title", None)
+        return None
 
     def get_question_count(self, obj):
         # obj.questions is prefetched in the view, so this doesn't re-hit the DB
@@ -394,29 +377,10 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
 
         teacher_profile = self._teacher_profile()
         if teacher_profile and value and not (
-            value.course.teacher_id == teacher_profile.id
-            or value.course.teachers.filter(pk=teacher_profile.pk).exists()
+            value.course.teachers.filter(pk=teacher_profile.pk).exists()
         ):
             raise serializers.ValidationError(
                 "You can only attach mcqs to your own modules."
-            )
-        return value
-
-    def validate_lesson(self, value):
-        request = self.context.get("request")
-        user = getattr(request, "user", None)
-        if user and (user.is_staff or user.is_superuser):
-            return value
-
-        teacher_profile = self._teacher_profile()
-        if (
-            teacher_profile
-            and value
-            and value.module.course.teacher_id != teacher_profile.id
-            and not value.module.course.teachers.filter(pk=teacher_profile.pk).exists()
-        ):
-            raise serializers.ValidationError(
-                "You can only attach mcqs to your own lessons."
             )
         return value
 
@@ -469,11 +433,9 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         module = attrs.get("module", getattr(self.instance, "module", None))
-        lesson = attrs.get("lesson", getattr(self.instance, "lesson", None))
-
-        if not module and not lesson:
+        if not module:
             raise serializers.ValidationError(
-                "A mcq must be linked to either a module or a lesson."
+                {"module": "This field is required."}
             )
 
         mode = attrs.get("mode")
@@ -608,7 +570,7 @@ class CourseCQQuestionSerializer(serializers.ModelSerializer):
         profile = getattr(user, "teacher_profile", None)
         if profile and not (user.is_staff or user.is_superuser):
             course = value.module.course if value.module_id else None
-            if course and course.teacher_id != profile.id and not course.teachers.filter(pk=profile.pk).exists():
+            if course and not course.teachers.filter(pk=profile.pk).exists():
                 raise serializers.ValidationError("You can only manage questions for your assigned courses.")
         return value
 
@@ -635,7 +597,7 @@ class CourseCQSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"module": "This field is required."})
         if profile and not (user.is_staff or user.is_superuser):
             course = module.course
-            if course and course.teacher_id != profile.id and not course.teachers.filter(pk=profile.pk).exists():
+            if course and not course.teachers.filter(pk=profile.pk).exists():
                 raise serializers.ValidationError("You can only manage assessments for your assigned courses.")
         return attrs
 

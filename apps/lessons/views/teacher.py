@@ -49,7 +49,7 @@ class ModuleListView(APIView):
             modules = Module.objects.all()
             if not user.is_staff:
                 modules = modules.filter(
-                    Q(course__teacher=profile) | Q(course__teachers=profile)
+                    course__teachers=profile
                 ).distinct()
 
         if module_id:
@@ -158,8 +158,7 @@ class LessonListView(APIView):
         ).prefetch_related("resources")
         if not user.is_staff:
             lessons = lessons.filter(
-                Q(module__course__teacher=profile)
-                | Q(module__course__teachers=profile)
+                module__course__teachers=profile
             ).distinct()
 
         if lesson_id:
@@ -214,7 +213,7 @@ class LessonListView(APIView):
         modules = Module.objects.select_related("course")
         if not user.is_staff:
             modules = modules.filter(
-                Q(course__teacher=profile) | Q(course__teachers=profile)
+                course__teachers=profile
             )
         module, err = get_object_or_404_response(modules, "Module not found.", use_api_response=True, id=module_id)
         if err:
@@ -261,8 +260,7 @@ class LessonListView(APIView):
         lessons = Lesson.objects.select_related("module__course")
         if not user.is_staff:
             lessons = lessons.filter(
-                Q(module__course__teacher=profile)
-                | Q(module__course__teachers=profile)
+                module__course__teachers=profile
             ).distinct()
         lesson, err = get_object_or_404_response(lessons, "Lesson not found.", use_api_response=True, id=lesson_id)
         if err:
@@ -306,8 +304,7 @@ class LessonListView(APIView):
         lessons = Lesson.objects.select_related("module__course")
         if not user.is_staff:
             lessons = lessons.filter(
-                Q(module__course__teacher=profile)
-                | Q(module__course__teachers=profile)
+                module__course__teachers=profile
             ).distinct()
         lesson, err = get_object_or_404_response(lessons, "Lesson not found.", use_api_response=True, id=lesson_id)
         if err:
@@ -352,7 +349,7 @@ class ModuleVideoLectureView(APIView):
         profile = getattr(request.user, "teacher_profile", None)
         filters = {"id": module_id}
         if not request.user.is_staff:
-            filters["course__teacher"] = profile
+            filters["course__teachers"] = profile
         return get_object_or_404(Module.objects.select_related("course"), **filters)
 
     def get(self, request):

@@ -63,7 +63,7 @@ class CourseAdmin(ModelAdmin):
     )
     list_filter = ("subcategory", "created_at")
     search_fields = ("name", "slug", "description", "subcategory__name", "subcategory__category__name")
-    autocomplete_fields = ("subcategory", "teacher", "teachers")
+    autocomplete_fields = ("subcategory", "teachers")
     readonly_fields = ("slug", "module_total", "lesson_total", "resource_total", "enrollment_count")
     date_hierarchy = "created_at"
 
@@ -83,13 +83,6 @@ class CourseAdmin(ModelAdmin):
     def save_model(self, request, obj, form, change):
         obj.price = obj.discounted_price if obj.discounted_price is not None else obj.regular_price
         super().save_model(request, obj, form, change)
-
-    def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "teacher":
-            from apps.teacher_dashboard.models import TeacherProfile
-
-            kwargs["queryset"] = TeacherProfile.objects.select_related("user").all()
-        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     @admin.display(description="Price", ordering="price")
     def price_display(self, obj):

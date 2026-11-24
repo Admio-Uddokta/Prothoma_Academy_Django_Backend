@@ -17,10 +17,6 @@ from apps.student_dashboard.services.learning import (
 
 
 def _get_mcq_course(mcq):
-    if mcq.lesson_id:
-        lesson = getattr(mcq, "lesson", None)
-        module = getattr(lesson, "module", None) if lesson else None
-        return getattr(module, "course", None) if module else None
     if mcq.module_id:
         module = getattr(mcq, "module", None)
         return getattr(module, "course", None) if module else None
@@ -34,9 +30,8 @@ def _get_cq_course(cq):
     return None
 
 
-def _has_mcq_access(user, course, linked_lesson=None, linked_module=None):
-    module = linked_module or (getattr(linked_lesson, "module", None) if linked_lesson else None)
-    return has_course_access(user, course) if module is None else get_module_access(user, module)["is_accessible"]
+def _has_mcq_access(user, course, linked_module=None):
+    return has_course_access(user, course) if linked_module is None else get_module_access(user, linked_module)["is_accessible"]
 
 class SubmitCQAttemptView(APIView):
     permission_classes = [IsAuthenticated]
@@ -129,7 +124,7 @@ class SubmitMCQView(APIView):
 
     def post(self, request, mcq_id):
         mcq, err = get_object_or_404_response(
-            CourseMCQ.objects.filter(is_published=True).select_related("lesson", "module").prefetch_related("questions"),
+            CourseMCQ.objects.filter(is_published=True).select_related("module").prefetch_related("questions"),
             "MCQ not found.",
             id=mcq_id,
         )
@@ -152,7 +147,6 @@ class SubmitMCQView(APIView):
         if not _has_mcq_access(
             request.user,
             course,
-            mcq.lesson if mcq.lesson_id else None,
             mcq.module if mcq.module_id else None,
         ):
             return Response(

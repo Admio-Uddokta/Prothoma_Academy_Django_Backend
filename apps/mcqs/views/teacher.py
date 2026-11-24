@@ -45,7 +45,6 @@ class MCQListView(APIView):
             return (
                 CourseMCQ.objects.all()
                 .select_related(
-                    "lesson", "lesson__module", "lesson__module__course",
                     "module", "module__course",
                 )
                 .prefetch_related(
@@ -55,13 +54,9 @@ class MCQListView(APIView):
             )
         return (
             CourseMCQ.objects.filter(
-                Q(lesson__module__course__teacher=profile)
-                | Q(lesson__module__course__teachers=profile)
-                | Q(module__course__teacher=profile)
-                | Q(module__course__teachers=profile)
+                Q(module__course__teachers=profile)
             )
             .select_related(
-                "lesson", "lesson__module", "lesson__module__course",
                 "module", "module__course",
             )
             .prefetch_related(
@@ -108,8 +103,8 @@ class MCQListView(APIView):
 
         payload = _copy_request_data(request.data)
 
-        # Allow module_id/lesson_id to be supplied as query params too,
-        # mirroring the lesson-creation flow (?module_id=...).
+        # Allow module_id to be supplied as query params too,
+        # mirroring the assessment creation flow (?module_id=...).
         module_id = request.query_params.get("module_id")
         if module_id and not payload.get("module"):
             payload["module"] = module_id
@@ -189,7 +184,6 @@ class CourseCQAPIView(APIView):
             queryset = CourseCQ.objects.all().prefetch_related('questions').distinct()
         else:
             queryset = CourseCQ.objects.filter(
-                Q(module__course__teacher__user=user) |
                 Q(module__course__teachers__user=user) |
                 (Q(module__course__enrollments__user=user) & Q(is_published=True))
             ).prefetch_related('questions').distinct()
@@ -285,8 +279,7 @@ class CourseCQQuestionView(APIView):
         if user.is_staff:
             return CourseCQQuestion.objects.all().distinct()
         return CourseCQQuestion.objects.filter(
-            Q(cq__module__course__teacher__user=user)
-            | Q(cq__module__course__teachers__user=user)
+            Q(cq__module__course__teachers__user=user)
         ).distinct()
 
     def get(self, request):
@@ -391,8 +384,7 @@ def _teacher_cq_attempt_queryset(user):
     if user.is_staff:
         return queryset.distinct()
     return queryset.filter(
-        Q(cq__module__course__teacher__user=user)
-        | Q(cq__module__course__teachers__user=user)
+        Q(cq__module__course__teachers__user=user)
     ).distinct()
 
 
@@ -794,10 +786,7 @@ class McqQuestionsView(APIView):
         queryset = CourseMCQ.objects.all()
         if not user.is_staff:
             queryset = queryset.filter(
-                Q(module__course__teacher=profile)
-                | Q(module__course__teachers=profile)
-                | Q(lesson__module__course__teacher=profile)
-                | Q(lesson__module__course__teachers=profile)
+                Q(module__course__teachers=profile)
             )
         return get_object_or_404_response(queryset, "MCQ not found.", pk=mcq_id)
 

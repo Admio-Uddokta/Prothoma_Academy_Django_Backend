@@ -186,10 +186,10 @@ class CourseImageApprovalTests(TestCase):
             name="Shared Course",
             slug=shared_slug,
             subcategory=self.subcategory,
-            teacher=self.teacher_profile,
             is_published=True,
             price=100,
         )
+        course.teachers.add(self.teacher_profile)
         bundle = Bundle.objects.create(
             name="Shared Bundle",
             slug=shared_slug,
@@ -235,11 +235,11 @@ class CourseImageApprovalTests(TestCase):
 
         # Bundle with 2 courses of 1000 each = 2000 regular price, discounted price = 1500
         course1 = Course.objects.create(
-            name="Bundle C1", subcategory=self.subcategory, teacher=self.teacher_profile,
+            name="Bundle C1", subcategory=self.subcategory,
             regular_price=1000, price=1000, is_published=True,
         )
         course2 = Course.objects.create(
-            name="Bundle C2", subcategory=self.subcategory, teacher=self.teacher_profile,
+            name="Bundle C2", subcategory=self.subcategory,
             regular_price=1000, price=1000, is_published=True,
         )
         bundle = Bundle.objects.create(
@@ -268,7 +268,7 @@ class CourseImageApprovalTests(TestCase):
             email="bundle_student@example.com", password="pass", role=UserRole.STUDENT,
         )
         course = Course.objects.create(
-            name="Enrolled Bundle Course", subcategory=self.subcategory, teacher=self.teacher_profile,
+            name="Enrolled Bundle Course", subcategory=self.subcategory,
             price=500, is_published=True,
         )
         bundle = Bundle.objects.create(name="Enrollment Bundle", is_published=True)
@@ -299,11 +299,11 @@ class CourseImageApprovalTests(TestCase):
             email="free_bundle_student@example.com", password="pass", role=UserRole.STUDENT,
         )
         course1 = Course.objects.create(
-            name="Free C1", subcategory=self.subcategory, teacher=self.teacher_profile,
+            name="Free C1", subcategory=self.subcategory,
             price=0, is_published=True,
         )
         course2 = Course.objects.create(
-            name="Free C2", subcategory=self.subcategory, teacher=self.teacher_profile,
+            name="Free C2", subcategory=self.subcategory,
             price=0, is_published=True,
         )
         bundle = Bundle.objects.create(
@@ -344,10 +344,10 @@ class CourseImageApprovalTests(TestCase):
                 name=f"Batch Course {i}",
                 slug=f"batch-course-{i}",
                 subcategory=self.subcategory,
-                teacher=self.teacher_profile,
                 is_published=True,
                 price=500,
             )
+            c.teachers.add(self.teacher_profile)
             m1 = Module.objects.create(course=c, title=f"Module 1 for {i}", is_published=True)
             m2 = Module.objects.create(course=c, title=f"Module 2 for {i}", is_published=True)
             CourseMCQ.objects.create(module=m1, title=f"MCQ for {i}", is_published=True)

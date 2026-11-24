@@ -182,8 +182,8 @@ def award_daily_login_points(user):
 def recompute_course_progress(user, course, *, last_lesson=None, last_video_lecture=None):
     lesson_ids = Lesson.objects.filter(module__course=course, is_published=True).values_list("id", flat=True)
     video_ids = ModuleVideoLecture.objects.filter(module__course=course, is_published=True).values_list("id", flat=True)
-    mcq_ids = CourseMCQ.objects.filter(is_published=True).filter(
-        Q(module__course=course) | Q(lesson__module__course=course)
+    mcq_ids = CourseMCQ.objects.filter(
+        module__course=course, is_published=True
     ).values_list("id", flat=True)
     cq_ids = CourseCQ.objects.filter(
         module__course=course, is_published=True
