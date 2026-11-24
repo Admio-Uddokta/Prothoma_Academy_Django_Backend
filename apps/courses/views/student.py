@@ -75,8 +75,10 @@ class StudentCourseListView(APIView):
 
         bundles = (
             Bundle.objects.filter(is_published=True)
-            .prefetch_related("courses")
+            .select_related("category", "subcategory")
+            .prefetch_related("courses__subcategory__category")
             .annotate(
+                total_courses_count=Count("courses", distinct=True),
                 total_module_count=Count("courses__modules", distinct=True),
                 total_lesson_count=Count("courses__modules__lessons", distinct=True),
                 total_cq_count=Count("courses__modules__cqs", distinct=True),
@@ -589,13 +591,19 @@ class StudentMyCoursesView(APIView):
         )
         for pe in pending_records:
             latest_sub = (
-                PaymentSubmission.objects.filter(user=request.user, course=pe.course)
+                PaymentSubmission.objects.filter(
+                    Q(user=request.user) & (Q(course=pe.course) | Q(bundle__courses=pe.course))
+                )
                 .order_by("-submitted_at")
                 .first()
             )
-            if latest_sub and latest_sub.status == PaymentSubmissionStatus.REJECTED:
-                pe.status = EnrollmentStatus.REVOKED
-                pe.save(update_fields=["status", "updated_at"])
+            if latest_sub:
+                if latest_sub.status == PaymentSubmissionStatus.REJECTED:
+                    pe.status = EnrollmentStatus.REVOKED
+                    pe.save(update_fields=["status", "updated_at"])
+                elif latest_sub.status == PaymentSubmissionStatus.APPROVED:
+                    pe.status = EnrollmentStatus.ACTIVE
+                    pe.save(update_fields=["status", "updated_at"])
 
         enrollments = CourseEnrollment.objects.filter(
             user=request.user,

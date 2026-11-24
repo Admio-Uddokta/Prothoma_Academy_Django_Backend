@@ -6,7 +6,8 @@ from apps.lessons.models import Lesson, Module, ModuleVideoLecture
 from apps.lessons.serializers import LessonResourceSerializer, ModuleVideoLectureSerializer
 from apps.mcqs.models import CourseCQ, CourseMCQ
 from apps.mcqs.serializers import CourseCQSerializer, CourseMCQListSerializer
-from django.db.models import Q
+from django.db.models import Count, Q
+from django.db.models.functions import Coalesce
 from rest_framework import serializers
 
 from apps.access_management.common import HybridImageField
@@ -213,18 +214,88 @@ class CourseListSerializer(serializers.ModelSerializer):
             "slug": category.slug,
         }
 
+    def _extract_course_ids(self):
+        parent = self.parent
+        if parent is not None and hasattr(parent, "instance") and parent.instance is not None:
+            instances = parent.instance
+            if hasattr(instances, "_result_cache") and instances._result_cache is not None:
+                return [c.pk for c in instances._result_cache if hasattr(c, "pk")]
+            if isinstance(instances, (list, tuple)):
+                return [c.pk for c in instances if hasattr(c, "pk")]
+            if hasattr(instances, "values_list"):
+                return list(instances.values_list("pk", flat=True))
+        if hasattr(self, "instance") and self.instance is not None:
+            if hasattr(self.instance, "_result_cache") and self.instance._result_cache is not None:
+                return [c.pk for c in self.instance._result_cache if hasattr(c, "pk")]
+            if isinstance(self.instance, (list, tuple)):
+                return [c.pk for c in self.instance if hasattr(c, "pk")]
+            if hasattr(self.instance, "pk"):
+                return [self.instance.pk]
+        return []
+
+    def _get_mcq_counts_map(self):
+        if "mcq_counts_map" in self.context:
+            return self.context["mcq_counts_map"]
+        course_ids = self._extract_course_ids()
+        if not course_ids:
+            return {}
+        mcq_counts = (
+            CourseMCQ.objects.filter(
+                Q(module__course_id__in=course_ids) | Q(lesson__module__course_id__in=course_ids)
+            )
+            .annotate(cid=Coalesce("module__course_id", "lesson__module__course_id"))
+            .values("cid")
+            .annotate(total=Count("id", distinct=True))
+        )
+        counts_map = {row["cid"]: row["total"] for row in mcq_counts}
+        self.context["mcq_counts_map"] = counts_map
+        return counts_map
+
+    def _get_cq_counts_map(self):
+        if "cq_counts_map" in self.context:
+            return self.context["cq_counts_map"]
+        course_ids = self._extract_course_ids()
+        if not course_ids:
+            return {}
+        cq_counts = (
+            CourseCQ.objects.filter(module__course_id__in=course_ids)
+            .values("module__course_id")
+            .annotate(total=Count("id", distinct=True))
+        )
+        counts_map = {row["module__course_id"]: row["total"] for row in cq_counts}
+        self.context["cq_counts_map"] = counts_map
+        return counts_map
+
     def get_modules_count(self, obj):
+        if hasattr(obj, "modules_count_annotated"):
+            return obj.modules_count_annotated
+        if hasattr(obj, "_prefetched_objects_cache") and "modules" in obj._prefetched_objects_cache:
+            return len(obj.modules.all())
         try:
             return obj.modules.count()
         except Exception:
             return 0
 
     def get_mcq_count(self, obj):
+        if hasattr(obj, "mcq_count_annotated"):
+            return obj.mcq_count_annotated
+        counts_map = self._get_mcq_counts_map()
+        if counts_map is not None and obj.pk in counts_map:
+            return counts_map[obj.pk]
+        if counts_map:
+            return 0
         return CourseMCQ.objects.filter(
             Q(module__course_id=obj.pk) | Q(lesson__module__course_id=obj.pk)
         ).distinct().count()
 
     def get_cq_count(self, obj):
+        if hasattr(obj, "cq_count_annotated"):
+            return obj.cq_count_annotated
+        counts_map = self._get_cq_counts_map()
+        if counts_map is not None and obj.pk in counts_map:
+            return counts_map[obj.pk]
+        if counts_map:
+            return 0
         return CourseCQ.objects.filter(module__course_id=obj.pk).distinct().count()
 
     def get_cover_image_url(self, obj):
@@ -299,11 +370,18 @@ class StudentBundleSerializer(serializers.ModelSerializer):
 
     def get_category(self, obj):
         if obj.category_id:
-            return {"id": obj.category_id, "name": obj.category.name, "slug": obj.category.slug}
-        first_course = obj.courses.first()
+            category = getattr(obj, "category", None)
+            if category:
+                return {"id": category.id, "name": category.name, "slug": category.slug}
+            return None
+        if hasattr(obj, "_prefetched_objects_cache") and "courses" in obj._prefetched_objects_cache:
+            courses = list(obj.courses.all())
+            first_course = courses[0] if courses else None
+        else:
+            first_course = obj.courses.first()
         if not first_course:
             return None
-        subcategory = first_course.subcategory
+        subcategory = getattr(first_course, "subcategory", None)
         category = getattr(subcategory, "category", None) if subcategory else None
         if not category:
             return None
@@ -315,11 +393,18 @@ class StudentBundleSerializer(serializers.ModelSerializer):
 
     def get_subcategory(self, obj):
         if obj.subcategory_id:
-            return {"id": obj.subcategory_id, "name": obj.subcategory.name, "slug": obj.subcategory.slug}
-        first_course = obj.courses.first()
+            subcategory = getattr(obj, "subcategory", None)
+            if subcategory:
+                return {"id": subcategory.id, "name": subcategory.name, "slug": subcategory.slug}
+            return None
+        if hasattr(obj, "_prefetched_objects_cache") and "courses" in obj._prefetched_objects_cache:
+            courses = list(obj.courses.all())
+            first_course = courses[0] if courses else None
+        else:
+            first_course = obj.courses.first()
         if not first_course:
             return None
-        subcategory = first_course.subcategory
+        subcategory = getattr(first_course, "subcategory", None)
         if not subcategory:
             return None
         return {

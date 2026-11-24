@@ -119,7 +119,7 @@ class Course(models.Model):
 
     @property
     def is_free(self):
-        return (self.price or 0) == 0
+        return (self.effective_price or 0) == 0 or (self.price or 0) == 0
 
     @property
     def effective_price(self):
@@ -170,15 +170,42 @@ class Bundle(models.Model):
 
     @property
     def total_courses_count(self):
+        if hasattr(self, "_total_courses_count"):
+            return self._total_courses_count
+        if hasattr(self, "_prefetched_objects_cache") and "courses" in self._prefetched_objects_cache:
+            return len(self.courses.all())
         return self.courses.count()
+
+    @total_courses_count.setter
+    def total_courses_count(self, value):
+        self._total_courses_count = value
+
+    @property
+    def effective_price(self):
+        return self.discounted_price if self.discounted_price is not None else self.regular_price
+
+    @property
+    def is_free(self):
+        return (self.effective_price or 0) == 0
 
     def recalculate_regular_price(self):
         total = sum(
             (course.effective_price or 0 for course in self.courses.only("id", "regular_price", "discounted_price")),
             start=0,
         )
-        Bundle.objects.filter(pk=self.pk).update(regular_price=total)
+        bundle_db = Bundle.objects.filter(pk=self.pk).values("discounted_price").first()
+        current_discount = bundle_db["discounted_price"] if bundle_db else self.discounted_price
+
+        update_fields = {"regular_price": total}
         self.regular_price = total
+
+        if current_discount is not None and current_discount > total:
+            self.discounted_price = total
+            update_fields["discounted_price"] = total
+        else:
+            self.discounted_price = current_discount
+
+        Bundle.objects.filter(pk=self.pk).update(**update_fields)
         return total
 
 

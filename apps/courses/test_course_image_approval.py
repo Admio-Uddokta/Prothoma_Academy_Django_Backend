@@ -229,3 +229,161 @@ class CourseImageApprovalTests(TestCase):
         self.assertEqual(resp_purchase_course.status_code, 200)
         self.assertEqual(resp_purchase_course.data["data"]["type"], "course")
         self.assertEqual(resp_purchase_course.data["data"]["course"]["id"], course.id)
+
+    def test_bundle_discounted_price_capped_when_regular_price_drops(self):
+        from apps.courses.models import Bundle, BundleCourse
+
+        # Bundle with 2 courses of 1000 each = 2000 regular price, discounted price = 1500
+        course1 = Course.objects.create(
+            name="Bundle C1", subcategory=self.subcategory, teacher=self.teacher_profile,
+            regular_price=1000, price=1000, is_published=True,
+        )
+        course2 = Course.objects.create(
+            name="Bundle C2", subcategory=self.subcategory, teacher=self.teacher_profile,
+            regular_price=1000, price=1000, is_published=True,
+        )
+        bundle = Bundle.objects.create(
+            name="Priced Bundle", regular_price=2000, is_published=True,
+        )
+        BundleCourse.objects.create(bundle=bundle, course=course1, order=0)
+        BundleCourse.objects.create(bundle=bundle, course=course2, order=1)
+        Bundle.objects.filter(pk=bundle.pk).update(discounted_price=1500)
+
+        # Reprice course2 to 200 (Total regular price becomes 1200, which is < 1500)
+        course2.regular_price = 200
+        course2.price = 200
+        course2.save()
+
+        # Bundle regular_price should be 1200, and discounted_price should be capped to 1200
+        bundle.refresh_from_db()
+        self.assertEqual(bundle.regular_price, 1200)
+        self.assertEqual(bundle.discounted_price, 1200)
+        self.assertTrue(bundle.discounted_price <= bundle.regular_price)
+
+    def test_bundle_rejected_payment_revokes_pending_enrollments_in_my_courses(self):
+        from apps.courses.models import Bundle, BundleCourse
+        from apps.payments.models import CourseEnrollment, EnrollmentStatus, PaymentSubmission, PaymentSubmissionStatus
+
+        student = User.objects.create_user(
+            email="bundle_student@example.com", password="pass", role=UserRole.STUDENT,
+        )
+        course = Course.objects.create(
+            name="Enrolled Bundle Course", subcategory=self.subcategory, teacher=self.teacher_profile,
+            price=500, is_published=True,
+        )
+        bundle = Bundle.objects.create(name="Enrollment Bundle", is_published=True)
+        BundleCourse.objects.create(bundle=bundle, course=course)
+
+        # Student has pending enrollment and rejected bundle payment submission
+        enrollment = CourseEnrollment.objects.create(
+            user=student, course=course, status=EnrollmentStatus.PENDING,
+        )
+        PaymentSubmission.objects.create(
+            user=student, bundle=bundle, transaction_id="TRX12345678",
+            status=PaymentSubmissionStatus.REJECTED,
+        )
+
+        # When student visits My Courses, auto-sync revokes the pending enrollment
+        self.client.force_authenticate(user=student)
+        resp = self.client.get("/api/student/courses/my-courses/")
+        self.assertEqual(resp.status_code, 200)
+
+        enrollment.refresh_from_db()
+        self.assertEqual(enrollment.status, EnrollmentStatus.REVOKED)
+
+    def test_free_bundle_enrollment(self):
+        from apps.courses.models import Bundle, BundleCourse
+        from apps.payments.models import CourseEnrollment, EnrollmentStatus
+
+        student = User.objects.create_user(
+            email="free_bundle_student@example.com", password="pass", role=UserRole.STUDENT,
+        )
+        course1 = Course.objects.create(
+            name="Free C1", subcategory=self.subcategory, teacher=self.teacher_profile,
+            price=0, is_published=True,
+        )
+        course2 = Course.objects.create(
+            name="Free C2", subcategory=self.subcategory, teacher=self.teacher_profile,
+            price=0, is_published=True,
+        )
+        bundle = Bundle.objects.create(
+            name="Free Bundle", regular_price=0, discounted_price=0, is_published=True,
+        )
+        BundleCourse.objects.create(bundle=bundle, course=course1, order=0)
+        BundleCourse.objects.create(bundle=bundle, course=course2, order=1)
+
+        self.assertTrue(bundle.is_free)
+
+        # Enrolling in free bundle via submit payment without transaction_id
+        self.client.force_authenticate(user=student)
+        resp = self.client.post(
+            f"/api/student/payments/{bundle.id}/submit-payment-form/",
+            {"type": "bundle"},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("free", resp.data["message"].lower())
+
+        # Verify active enrollments created for both courses in the bundle
+        e1 = CourseEnrollment.objects.filter(user=student, course=course1, status=EnrollmentStatus.ACTIVE).first()
+        e2 = CourseEnrollment.objects.filter(user=student, course=course2, status=EnrollmentStatus.ACTIVE).first()
+        self.assertIsNotNone(e1)
+        self.assertIsNotNone(e2)
+
+    def test_no_n_plus_one_queries_in_course_and_bundle_list(self):
+        from apps.courses.models import Bundle, BundleCourse
+        from apps.lessons.models import Module
+        from apps.mcqs.models import CourseCQ, CourseMCQ
+        from django.test.utils import CaptureQueriesContext
+        from django.db import connection
+
+        # Create 5 courses with modules, MCQs, and CQs
+        courses = []
+        for i in range(5):
+            c = Course.objects.create(
+                name=f"Batch Course {i}",
+                slug=f"batch-course-{i}",
+                subcategory=self.subcategory,
+                teacher=self.teacher_profile,
+                is_published=True,
+                price=500,
+            )
+            m1 = Module.objects.create(course=c, title=f"Module 1 for {i}", is_published=True)
+            m2 = Module.objects.create(course=c, title=f"Module 2 for {i}", is_published=True)
+            CourseMCQ.objects.create(module=m1, title=f"MCQ for {i}", is_published=True)
+            CourseCQ.objects.create(module=m2, title=f"CQ for {i}", is_published=True)
+            courses.append(c)
+
+        # Create 3 bundles
+        for i in range(3):
+            b = Bundle.objects.create(
+                name=f"Batch Bundle {i}",
+                slug=f"batch-bundle-{i}",
+                category=self.category,
+                subcategory=self.subcategory,
+                is_published=True,
+                discounted_price=1000,
+            )
+            BundleCourse.objects.create(bundle=b, course=courses[0], order=0)
+            BundleCourse.objects.create(bundle=b, course=courses[1], order=1)
+
+        # Query the list view and capture SQL queries
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.get("/api/student/courses/")
+
+        self.assertEqual(response.status_code, 200)
+        # Without optimization: 5 courses * (1 modules.count + 1 mcq.count + 1 cq.count) + 3 bundles * (total_courses.count + get_category + get_subcategory) = 25+ queries!
+        # With optimization: constant number of queries (<= 10 queries total regardless of item count)
+        query_count = len(ctx.captured_queries)
+        self.assertLessEqual(query_count, 10, f"Query count too high ({query_count}), possible N+1 query issue.")
+
+        # Verify accurate counts in response data
+        course_items = response.data["data"]["courses"]
+        sample_course = next(item for item in course_items if item["slug"] == "batch-course-0")
+        self.assertEqual(sample_course["modules_count"], 2)
+        self.assertEqual(sample_course["mcq_count"], 1)
+        self.assertEqual(sample_course["cq_count"], 1)
+
+        bundle_items = response.data["data"]["bundles"]
+        sample_bundle = next(item for item in bundle_items if item["slug"] == "batch-bundle-0")
+        self.assertEqual(sample_bundle["total_courses_count"], 2)
