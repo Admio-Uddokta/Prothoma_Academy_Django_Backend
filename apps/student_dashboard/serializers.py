@@ -62,3 +62,6 @@ def serialize_course_card(course, progress=None, request=None):
     }
 
 
+course_card = serialize_course_card
+
+

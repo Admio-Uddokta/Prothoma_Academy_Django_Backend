@@ -236,7 +236,7 @@ class StudentDashboardView(APIView):
                 "lesson_name": lesson.title if lesson else None,
                 "lesson_id": lesson.id if lesson else None,
                 "progress_percent": progress.progress_percent,
-                "course": course_card(course, progress),
+                "course": serialize_course_card(course, progress, request=request),
                 "resume": (
                     {
                         "type": (
