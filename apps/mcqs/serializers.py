@@ -152,7 +152,7 @@ class StudentMCQAttemptSerializer(serializers.ModelSerializer):
     total = serializers.SerializerMethodField()
     passed = serializers.SerializerMethodField()
     pass_score = serializers.IntegerField(source="mcq.pass_score", read_only=True)
-    is_submitted = serializers.BooleanField(source="mcq.is_submitted", read_only=True)
+    is_submitted = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = MCQAttempt
@@ -454,6 +454,17 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
                     f"Question #{index} has an invalid correct_option; must be A, B, C, or D."
                 )
 
+            qid = item.get("id")
+            if qid is not None and self.instance:
+                try:
+                    qid_int = int(qid)
+                    if not self.instance.questions.filter(id=qid_int).exists():
+                        raise serializers.ValidationError(
+                            f"Question #{index} with id {qid} does not belong to this MCQ."
+                        )
+                except (ValueError, TypeError):
+                    raise serializers.ValidationError(f"Question #{index} has an invalid id.")
+
         return value
 
     def validate(self, attrs):
@@ -473,7 +484,7 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
 
     # ---- persistence ----
 
-    def _save_questions(self, mcq, questions):
+    def _save_question_item(self, mcq, item, index, existing_question=None):
         from django.conf import settings
         request = self.context.get("request")
         files = getattr(request, "FILES", {}) if request else {}
@@ -490,45 +501,58 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
                 return url[len(media_url):]
             return url
 
+        image_key = item.get("image_key")
+        explanation_image_key = item.get("explanation_image_key")
+
+        uploaded_image = files.get(image_key) if image_key else None
+        uploaded_explanation_image = files.get(explanation_image_key) if explanation_image_key else None
+        explanation_audio_key = item.get("explanation_audio_key")
+        uploaded_explanation_audio = files.get(explanation_audio_key) if explanation_audio_key else None
+        explanation_video_key = item.get("explanation_video_key")
+        uploaded_explanation_video = files.get(explanation_video_key) if explanation_video_key else None
+
+        fields_to_set = {
+            "question": item.get("question", ""),
+            "option_a": item.get("option_a", "").strip(),
+            "option_b": item.get("option_b", "").strip(),
+            "option_c": item.get("option_c", "").strip(),
+            "option_d": item.get("option_d", "").strip(),
+            "correct_option": str(item.get("correct_option")).strip().upper(),
+            "order": int(item.get("order") or index),
+            "explanation": item.get("explanation", "").strip(),
+            "explanation_video_url": item.get("explanation_video_url", "").strip(),
+            "explanation_image_url": item.get("explanation_image_url", "").strip(),
+            "explanation_audio_url": item.get("explanation_audio_url", "").strip(),
+        }
+
+        if existing_question:
+            question_obj = existing_question
+            for field, val in fields_to_set.items():
+                setattr(question_obj, field, val)
+        else:
+            question_obj = CourseMCQQuestion(mcq=mcq, **fields_to_set)
+
+        if uploaded_image:
+            question_obj.image = uploaded_image
+        elif item.get("image"):
+            cleaned = clean_media_path(item.get("image"))
+            if cleaned:
+                question_obj.image = cleaned
+
+        if uploaded_explanation_image:
+            question_obj.explanation_image = uploaded_explanation_image
+
+        if uploaded_explanation_audio:
+            question_obj.explanation_audio = uploaded_explanation_audio
+        if uploaded_explanation_video:
+            question_obj.explanation_video = uploaded_explanation_video
+
+        question_obj.save()
+        return question_obj
+
+    def _save_questions(self, mcq, questions):
         for index, item in enumerate(questions, start=1):
-            image_key = item.get("image_key")
-            explanation_image_key = item.get("explanation_image_key")
-
-            uploaded_image = files.get(image_key) if image_key else None
-            uploaded_explanation_image = files.get(explanation_image_key) if explanation_image_key else None
-            explanation_audio_key = item.get("explanation_audio_key")
-            uploaded_explanation_audio = files.get(explanation_audio_key) if explanation_audio_key else None
-            explanation_video_key = item.get("explanation_video_key")
-            uploaded_explanation_video = files.get(explanation_video_key) if explanation_video_key else None
-            question_obj = CourseMCQQuestion.objects.create(
-                mcq=mcq,
-                question=item.get("question", ""),
-                option_a=item.get("option_a", "").strip(),
-                option_b=item.get("option_b", "").strip(),
-                option_c=item.get("option_c", "").strip(),
-                option_d=item.get("option_d", "").strip(),
-                correct_option=str(item.get("correct_option")).strip().upper(),
-                order=int(item.get("order") or index),
-                explanation=item.get("explanation", "").strip(),
-                explanation_video_url=item.get("explanation_video_url", "").strip(),
-                explanation_image_url=item.get("explanation_image_url", "").strip(),
-                explanation_audio_url=item.get("explanation_audio_url", "").strip(),
-            )
-
-            if uploaded_image:
-                question_obj.image = uploaded_image
-            elif item.get("image"):
-                question_obj.image = clean_media_path(item.get("image"))
-
-            if uploaded_explanation_image:
-                question_obj.explanation_image = uploaded_explanation_image
-
-            if uploaded_explanation_audio:
-                question_obj.explanation_audio = uploaded_explanation_audio
-            if uploaded_explanation_video:
-                question_obj.explanation_video = uploaded_explanation_video
-
-            question_obj.save()
+            self._save_question_item(mcq, item, index)
 
     @transaction.atomic
     def create(self, validated_data):
@@ -548,8 +572,24 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
         instance.save()
 
         if questions is not None:
-            instance.questions.all().delete()
-            self._save_questions(instance, questions)
+            existing_questions = {q.id: q for q in instance.questions.all()}
+            retained_ids = set()
+
+            for index, item in enumerate(questions, start=1):
+                raw_qid = item.get("id")
+                try:
+                    qid = int(raw_qid) if raw_qid is not None else None
+                except (ValueError, TypeError):
+                    qid = None
+
+                existing_q = existing_questions.get(qid)
+                saved_q = self._save_question_item(
+                    instance, item, index, existing_question=existing_q
+                )
+                retained_ids.add(saved_q.id)
+
+            # Delete questions that were omitted from the provided list
+            instance.questions.exclude(id__in=retained_ids).delete()
 
         return instance
 

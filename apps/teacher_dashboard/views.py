@@ -347,7 +347,8 @@ def build_row_3_operations(request, now):
     """Row 3: Pending CQ Grading, Pending Approvals, Daily Workload (monthly), Live Activity Feed."""
     # 3.1 Pending CQ Grading
     pending_cq_grading_count = CQAttempt.objects.filter(
-        status=CQAttempt.StatusChoices.PENDING
+        status=CQAttempt.StatusChoices.PENDING,
+        is_submitted=True,
     ).count()
 
     # 3.2 Pending Approvals
@@ -364,6 +365,7 @@ def build_row_3_operations(request, now):
             submitted_at__year=target_year,
             submitted_at__month=target_month,
             status=CQAttempt.StatusChoices.PENDING,
+            is_submitted=True,
         )
         .values("submitted_at__day")
         .annotate(total=Count("id"))
@@ -580,7 +582,8 @@ def build_summary():
         status=PaymentSubmissionStatus.PENDING
     ).count()
     pending_cq_grading_count = CQAttempt.objects.filter(
-        status=CQAttempt.StatusChoices.PENDING
+        status=CQAttempt.StatusChoices.PENDING,
+        is_submitted=True,
     ).count()
     pending_approvals_count = ApprovalRequest.objects.filter(
         status=ApprovalRequest.ApprovalStatus.PENDING

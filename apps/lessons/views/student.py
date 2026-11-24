@@ -346,7 +346,7 @@ class ModuleContentDetailView(APIView):
             content.is_duration_enabled or content.mode == CourseMCQ.Mode.QUIZ
         ):
             submission = (
-                MCQAttempt.objects.filter(user=request.user, mcq=content)
+                MCQAttempt.objects.filter(user=request.user, mcq=content, is_submitted=True)
                 .order_by("-submitted_at", "-id")
                 .first()
             )
@@ -363,7 +363,7 @@ class ModuleContentDetailView(APIView):
                     "is_completed": (
                         (content_type == "lesson" and request.user.is_authenticated)
                         or practice_completed
-                        or (content_type == "cq" and submission is not None)
+                        or (content_type in {"cq", "mcq"} and submission is not None)
                     ),
                     "submission": submission,
                     "course": {"id": module.course_id, "name": module.course.name, "slug": module.course.slug},

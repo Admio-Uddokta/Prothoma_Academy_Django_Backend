@@ -53,20 +53,36 @@ class SubmitCQAttemptView(APIView):
             return Response({"error": "This CQ has no questions"}, status=status.HTTP_400_BAD_REQUEST)
 
         with transaction.atomic():
-            first_attempt = (
+            first_submitted = (
                 CQAttempt.objects.select_for_update()
-                .filter(user=request.user, cq=cq, is_retake=False)
+                .filter(user=request.user, cq=cq, is_submitted=True, is_retake=False)
                 .order_by("submitted_at", "id")
                 .first()
             )
-            is_retake = first_attempt is not None
+            is_retake = first_submitted is not None
 
-            attempt = CQAttempt.objects.create(
-                user=request.user,
-                cq=cq,
-                is_retake=is_retake,
-                is_submitted=True,
+            # If an unsubmitted placeholder attempt exists (e.g. from viewing practice CQ), reuse it
+            unsubmitted_attempt = (
+                CQAttempt.objects.select_for_update()
+                .filter(user=request.user, cq=cq, is_submitted=False)
+                .order_by("submitted_at", "id")
+                .first()
             )
+
+            if unsubmitted_attempt:
+                attempt = unsubmitted_attempt
+                attempt.is_submitted = True
+                attempt.is_retake = is_retake
+                attempt.status = CQAttempt.StatusChoices.PENDING
+                attempt.answers.all().delete()
+                attempt.save(update_fields=["is_submitted", "is_retake", "status"])
+            else:
+                attempt = CQAttempt.objects.create(
+                    user=request.user,
+                    cq=cq,
+                    is_retake=is_retake,
+                    is_submitted=True,
+                )
 
             # Collect per-question answers (text + file)
             # Expected form-data keys: answer_text_{question_id}, file_{question_id}
@@ -213,15 +229,11 @@ class SubmitMCQView(APIView):
                 mcq=mcq,
                 score=official_score,
                 is_retake=is_retake,
+                is_submitted=True,
                 answers={str(question.id): str(
                     answers.get(str(question.id)) or answers.get(question.id) or ""
                 ).upper() for question in questions},
             )
-
-            # Mark the MCQ as submitted
-            if not mcq.is_submitted:
-                mcq.is_submitted = True
-                mcq.save(update_fields=["is_submitted"])
 
         record_learning_activity(
             request.user,
@@ -246,7 +258,7 @@ class SubmitMCQView(APIView):
                     "total": total,
                     "passed": official_score >= mcq.pass_score,
                     "pass_score": mcq.pass_score,
-                    "is_submitted": mcq.is_submitted,
+                    "is_submitted": attempt.is_submitted,
                     "review": review,
                 },
             },

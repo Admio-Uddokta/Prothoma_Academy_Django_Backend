@@ -113,10 +113,10 @@ def _sync_cq_attempt_grading_state(attempt):
 class CourseMCQAdmin(ModelAdmin):
     list_display = (
         "id", "title", "course_name", "module", "lesson", "mode",
-        "pass_score", "question_total", "is_published", "is_submitted",
+        "pass_score", "question_total", "is_published",
         "created_at",
     )
-    list_filter = ("mode", "is_published", "is_submitted", "is_duration_enabled", "created_at")
+    list_filter = ("mode", "is_published", "is_duration_enabled", "created_at")
     search_fields = (
         "title", "lesson__title", "module__title", "module__course__name",
         "lesson__module__course__name",
@@ -128,7 +128,7 @@ class CourseMCQAdmin(ModelAdmin):
     inlines = (CourseMCQQuestionInline,)
     fieldsets = (
         ("Assessment", {"fields": ("title", "module", "lesson", "mode", "order")} ),
-        ("Publication and Results", {"fields": ("is_published", "is_submitted", "pass_score")} ),
+        ("Publication and Results", {"fields": ("is_published", "pass_score")} ),
         ("Duration", {"fields": ("is_duration_enabled", "duration_minutes")} ),
         ("Summary", {"fields": ("question_total", "created_at")} ),
     )
@@ -187,8 +187,8 @@ class CourseMCQQuestionAdmin(ModelAdmin):
 
 @admin.register(MCQAttempt)
 class MCQAttemptAdmin(ModelAdmin):
-    list_display = ("id", "student_name", "user", "mcq", "score", "is_retake", "submitted_at")
-    list_filter = ("is_retake", "submitted_at", "mcq__mode")
+    list_display = ("id", "student_name", "user", "mcq", "score", "is_retake", "is_submitted", "submitted_at")
+    list_filter = ("is_submitted", "is_retake", "submitted_at", "mcq__mode")
     search_fields = ("user__username", "user__email", "user__first_name", "user__last_name", "mcq__title")
     autocomplete_fields = ("user", "mcq")
     list_select_related = ("user", "mcq")
@@ -196,7 +196,7 @@ class MCQAttemptAdmin(ModelAdmin):
     list_per_page = 50
     readonly_fields = ("submitted_at",)
     fieldsets = (
-        ("Submission", {"fields": ("user", "mcq", "submitted_at", "is_retake")} ),
+        ("Submission", {"fields": ("user", "mcq", "submitted_at", "is_submitted", "is_retake")} ),
         ("Result", {"fields": ("score",)} ),
     )
 

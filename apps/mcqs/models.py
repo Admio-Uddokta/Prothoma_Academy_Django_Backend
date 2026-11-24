@@ -18,7 +18,6 @@ class CourseMCQ(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     duration_minutes = models.PositiveIntegerField(default=0)
     is_duration_enabled = models.BooleanField(default=False)
-    is_submitted = models.BooleanField(default=False)
 
     class Meta:
         db_table = "content_coursemcq"
@@ -58,6 +57,7 @@ class MCQAttempt(models.Model):
     mcq = models.ForeignKey(CourseMCQ, on_delete=models.CASCADE, related_name="attempts")
     score = models.PositiveSmallIntegerField(default=0, validators=[MinValueValidator(0), MaxValueValidator(100)])
     answers = models.JSONField(default=dict, blank=True)
+    is_submitted = models.BooleanField(default=False)
     submitted_at = models.DateTimeField(auto_now_add=True)
     is_retake = models.BooleanField(default=False)
 

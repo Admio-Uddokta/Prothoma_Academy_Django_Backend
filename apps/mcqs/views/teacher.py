@@ -379,7 +379,7 @@ class CourseCQQuestionView(APIView):
 
 
 def _teacher_cq_attempt_queryset(user):
-    queryset = CQAttempt.objects.select_related(
+    queryset = CQAttempt.objects.filter(is_submitted=True).select_related(
         "user",
         "user__student_profile",
         "cq",
@@ -496,7 +496,7 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
                 )
             queryset = queryset.filter(search_filter)
 
-        return queryset.distinct()
+        return queryset.order_by("-submitted_at", "-id").distinct()
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
@@ -557,13 +557,46 @@ class TeacherCQAttemptViewSet(viewsets.ReadOnlyModelViewSet):
         for course_group in courses.values():
             module_groups = list(course_group.pop("_modules_by_id").values())
             for module_group in module_groups:
-                module_group["cqs"] = list(module_group.pop("_cqs_by_id").values())
-                module_group["cqs"].sort(key=lambda item: (item["cq_order"], item["cq_id"]))
-            module_groups.sort(key=lambda item: (item["module_order"], item["module_id"] or 0))
+                cqs = list(module_group.pop("_cqs_by_id").values())
+                for cq in cqs:
+                    # Sort students by newest submission first
+                    cq["students"].sort(
+                        key=lambda s: (s.get("submitted_at") or "", s.get("attempt_id") or 0),
+                        reverse=True,
+                    )
+                    cq["_latest_submitted_at"] = (
+                        cq["students"][0]["submitted_at"] if cq["students"] else ""
+                    )
+
+                # Secondary: order by cq_order, cq_id; Primary: newest submission first
+                cqs.sort(key=lambda item: (item.get("cq_order") or 0, item.get("cq_id") or 0))
+                cqs.sort(key=lambda item: item.get("_latest_submitted_at") or "", reverse=True)
+                module_group["cqs"] = cqs
+                module_group["_latest_submitted_at"] = (
+                    cqs[0]["_latest_submitted_at"] if cqs else ""
+                )
+
+            # Secondary: order by module_order; Primary: newest submission first
+            module_groups.sort(key=lambda item: (item.get("module_order") or 0, item.get("module_id") or 0))
+            module_groups.sort(key=lambda item: item.get("_latest_submitted_at") or "", reverse=True)
             course_group["modules"] = module_groups
+            course_group["_latest_submitted_at"] = (
+                module_groups[0]["_latest_submitted_at"] if module_groups else ""
+            )
             grouped_data.append(course_group)
 
-        grouped_data.sort(key=lambda item: ((item["course_name"] or "").casefold(), item["course_id"] or 0))
+        # Secondary: alphabetical course name; Primary: newest submission first
+        grouped_data.sort(key=lambda item: ((item.get("course_name") or "").casefold(), item.get("course_id") or 0))
+        grouped_data.sort(key=lambda item: item.get("_latest_submitted_at") or "", reverse=True)
+
+        # Clean up internal helper fields before returning
+        for course_item in grouped_data:
+            course_item.pop("_latest_submitted_at", None)
+            for module_item in course_item.get("modules", []):
+                module_item.pop("_latest_submitted_at", None)
+                for cq_item in module_item.get("cqs", []):
+                    cq_item.pop("_latest_submitted_at", None)
+
         return Response({
             "message": "CQ attempts fetched successfully",
             "data": grouped_data,
@@ -584,6 +617,8 @@ class GradeCQAttemptView(APIView):
     def patch(self, request, pk):
         attempt = get_object_or_404(_teacher_cq_attempt_queryset(request.user), pk=pk)
         is_retake = attempt.is_retake
+        is_practice = attempt.cq.mode == CourseCQ.Mode.PRACTICE
+        can_grade_marks = (not is_retake) or is_practice
 
         attempt_feedback = request.data.get("feedback", attempt.feedback)
         if not isinstance(attempt_feedback, str):
@@ -596,7 +631,7 @@ class GradeCQAttemptView(APIView):
         if answer_updates is None:
             answer_id = request.data.get("answer_id")
             if answer_id is None:
-                if "feedback" not in request.data:
+                if "feedback" not in request.data and "status" not in request.data:
                     return Response(
                         {"message": "Provide feedback, answer_id, or an answers list.", "data": None},
                         status=status.HTTP_400_BAD_REQUEST,
@@ -604,13 +639,13 @@ class GradeCQAttemptView(APIView):
                 answer_updates = []
             else:
                 answer_update = {"answer_id": answer_id}
-                if not is_retake:
+                if can_grade_marks:
                     answer_update["marks_obtained"] = request.data.get("marks_obtained")
                 if "answer_feedback" in request.data:
                     answer_update["feedback"] = request.data.get("answer_feedback")
                 answer_updates = [answer_update]
 
-        if not isinstance(answer_updates, list) or (not answer_updates and "feedback" not in request.data):
+        if not isinstance(answer_updates, list) or (not answer_updates and "feedback" not in request.data and "status" not in request.data):
             return Response(
                 {"message": "answers must be a list with at least one item unless updating attempt feedback only.", "data": None},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -647,24 +682,33 @@ class GradeCQAttemptView(APIView):
             seen_answer_ids.add(answer.id)
 
             marks_obtained = None
-            if not is_retake:
+            if can_grade_marks:
                 raw_marks = item.get("marks_obtained")
-                try:
-                    if isinstance(raw_marks, bool):
-                        raise ValueError
-                    marks_obtained = int(raw_marks)
-                except (TypeError, ValueError):
+                if raw_marks is not None:
+                    try:
+                        if isinstance(raw_marks, bool):
+                            raise ValueError
+                        marks_obtained = int(raw_marks)
+                    except (TypeError, ValueError):
+                        return Response(
+                            {
+                                "message": f"A valid marks_obtained value is required for answer {answer.id}.",
+                                "data": None,
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    if marks_obtained < 0 or marks_obtained > answer.question.marks:
+                        return Response(
+                            {
+                                "message": f"Marks for answer {answer.id} must be between 0 and {answer.question.marks}.",
+                                "data": None,
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                elif "feedback" not in item:
                     return Response(
                         {
-                            "message": f"A valid marks_obtained value is required for answer {answer.id}.",
-                            "data": None,
-                        },
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-                if marks_obtained < 0 or marks_obtained > answer.question.marks:
-                    return Response(
-                        {
-                            "message": f"Marks for answer {answer.id} must be between 0 and {answer.question.marks}.",
+                            "message": f"Provide marks_obtained or feedback for answer {answer.id}.",
                             "data": None,
                         },
                         status=status.HTTP_400_BAD_REQUEST,
@@ -685,37 +729,44 @@ class GradeCQAttemptView(APIView):
         with transaction.atomic():
             for answer, marks_obtained, feedback in validated_updates:
                 answer.feedback = feedback
-                if is_retake:
-                    answer.save(update_fields=["feedback"])
-                else:
+                answer.is_graded = True
+                if can_grade_marks and marks_obtained is not None:
                     answer.marks_obtained = marks_obtained
-                    answer.is_graded = True
                     answer.save(update_fields=["marks_obtained", "feedback", "is_graded"])
+                else:
+                    answer.save(update_fields=["feedback", "is_graded"])
 
             attempt.feedback = attempt_feedback
-            if is_retake:
-                attempt.save(update_fields=["feedback"])
-            else:
-                # `attempt` comes from a queryset that prefetches answers. Its
-                # related-object cache still contains the pre-grading values,
-                # so read the saved answer states directly from the database.
-                answer_states = list(
-                    CQQuestionAnswer.objects.filter(attempt_id=attempt.pk)
-                    .values_list("marks_obtained", "is_graded")
-                )
+
+            answer_states = list(
+                CQQuestionAnswer.objects.filter(attempt_id=attempt.pk)
+                .values_list("marks_obtained", "is_graded")
+            )
+
+            if can_grade_marks:
                 attempt.total_marks = sum(
                     marks for marks, is_graded in answer_states if is_graded
                 )
+
+            requested_status = (request.data.get("status") or "").strip().lower()
+            all_answers_graded = not answer_states or all(is_graded for _, is_graded in answer_states)
+
+            if requested_status == CQAttempt.StatusChoices.GRADED or all_answers_graded or (is_retake and not is_practice):
+                attempt.status = CQAttempt.StatusChoices.GRADED
+            elif requested_status == CQAttempt.StatusChoices.PENDING:
+                attempt.status = CQAttempt.StatusChoices.PENDING
+            else:
                 attempt.status = (
                     CQAttempt.StatusChoices.GRADED
-                    if answer_states and all(is_graded for _, is_graded in answer_states)
+                    if all_answers_graded
                     else CQAttempt.StatusChoices.PENDING
                 )
-                attempt.save(update_fields=["total_marks", "feedback", "status"])
+
+            attempt.save(update_fields=["total_marks", "feedback", "status"])
 
         attempt.refresh_from_db()
         return Response({
-            "message": "Retake feedback saved successfully" if is_retake else "Answer grading saved successfully",
+            "message": "Retake feedback saved successfully" if (is_retake and not is_practice) else "Answer grading saved successfully",
             "data": CQAttemptSerializer(attempt, context={"request": request}).data,
         })
 

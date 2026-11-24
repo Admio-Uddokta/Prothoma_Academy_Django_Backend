@@ -15,7 +15,7 @@ urlpatterns =[
     path("questions/", McqQuestionsView.as_view(), name="teacher_mcq_question"),
 
     path("cqs/", CourseCQAPIView.as_view(), name="teacher-cqs"),
-    path("cqs-questions/", CourseCQQuestionView.as_view(), name="teacher_mcq_question"),
+    path("cqs-questions/", CourseCQQuestionView.as_view(), name="teacher_cq_question"),
     path("cqs/<int:pk>/grade/", GradeCQAttemptView.as_view(), name="grade-cq"),
     
 ] + router.urls
