@@ -65,6 +65,7 @@ class SubmitCQAttemptView(APIView):
                 user=request.user,
                 cq=cq,
                 is_retake=is_retake,
+                is_submitted=True,
             )
 
             # Collect per-question answers (text + file)
@@ -166,6 +167,8 @@ class SubmitMCQView(APIView):
                     "selected_option": selected,
                     "correct_option": question.correct_option,
                     "is_correct": is_correct,
+                    "marks_obtained": int(is_correct),
+                    "question_marks": 1,
                     "explanation": question.explanation,
                     "explanation_image": (
                         request.build_absolute_uri(question.explanation_image.url)
@@ -210,6 +213,9 @@ class SubmitMCQView(APIView):
                 mcq=mcq,
                 score=official_score,
                 is_retake=is_retake,
+                answers={str(question.id): str(
+                    answers.get(str(question.id)) or answers.get(question.id) or ""
+                ).upper() for question in questions},
             )
 
             # Mark the MCQ as submitted

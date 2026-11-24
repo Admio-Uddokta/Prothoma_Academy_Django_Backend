@@ -57,6 +57,7 @@ class MCQAttempt(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mcq_attempts")
     mcq = models.ForeignKey(CourseMCQ, on_delete=models.CASCADE, related_name="attempts")
     score = models.PositiveSmallIntegerField(default=0, validators=[MinValueValidator(0), MaxValueValidator(100)])
+    answers = models.JSONField(default=dict, blank=True)
     submitted_at = models.DateTimeField(auto_now_add=True)
     is_retake = models.BooleanField(default=False)
 
@@ -122,6 +123,7 @@ class CQAttempt(models.Model):
     total_marks = models.PositiveSmallIntegerField(default=0)
     feedback = models.TextField(blank=True, default="")
     status = models.CharField(max_length=15, choices=StatusChoices.choices, default=StatusChoices.PENDING)
+    is_submitted = models.BooleanField(default=False)
     submitted_at = models.DateTimeField(auto_now_add=True)
     is_retake = models.BooleanField(default=False)
 

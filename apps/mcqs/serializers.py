@@ -145,6 +145,77 @@ class StudentCQAttemptSerializer(serializers.ModelSerializer):
         read_only_fields = ["total_marks", "feedback", "status", "submitted_at"]
 
 
+class StudentMCQAttemptSerializer(serializers.ModelSerializer):
+    review = serializers.SerializerMethodField()
+    calculated_score = serializers.SerializerMethodField()
+    correct = serializers.SerializerMethodField()
+    total = serializers.SerializerMethodField()
+    passed = serializers.SerializerMethodField()
+    pass_score = serializers.IntegerField(source="mcq.pass_score", read_only=True)
+    is_submitted = serializers.BooleanField(source="mcq.is_submitted", read_only=True)
+
+    class Meta:
+        model = MCQAttempt
+        fields = [
+            "score", "calculated_score", "is_retake", "correct", "total",
+            "passed", "pass_score", "is_submitted", "review",
+        ]
+
+    def _review(self, obj):
+        selected = obj.answers or {}
+        request = self.context.get("request")
+        return [
+            {
+                "id": question.id,
+                "question": question.question,
+                "selected_option": selected.get(str(question.id), ""),
+                "correct_option": question.correct_option,
+                "is_correct": selected.get(str(question.id), "") == question.correct_option,
+                "marks_obtained": int(selected.get(str(question.id), "") == question.correct_option),
+                "question_marks": 1,
+                "explanation": question.explanation,
+                "explanation_image": (
+                    request.build_absolute_uri(question.explanation_image.url)
+                    if request and question.explanation_image else None
+                ),
+                "explanation_image_url": question.explanation_image_url,
+                "explanation_audio_url": question.explanation_audio_url,
+                "explanation_video": (
+                    request.build_absolute_uri(question.explanation_video.url)
+                    if request and question.explanation_video else None
+                ),
+                "explanation_video_url": question.explanation_video_url,
+                "explanation_audio": (
+                    request.build_absolute_uri(question.explanation_audio.url)
+                    if request and question.explanation_audio else None
+                ),
+                "options": {
+                    "A": question.option_a,
+                    "B": question.option_b,
+                    "C": question.option_c,
+                    "D": question.option_d,
+                },
+            }
+            for question in obj.mcq.questions.all()
+        ]
+
+    def get_review(self, obj):
+        return self._review(obj)
+
+    def get_correct(self, obj):
+        return sum(answer["is_correct"] for answer in self._review(obj))
+
+    def get_total(self, obj):
+        return obj.mcq.questions.count()
+
+    def get_calculated_score(self, obj):
+        total = obj.mcq.questions.count()
+        return round(self.get_correct(obj) * 100 / total) if total else 0
+
+    def get_passed(self, obj):
+        return obj.score >= obj.mcq.pass_score
+
+
 
 class CourseMCQQuestionSerializer(serializers.ModelSerializer):
     """Read-only representation of a question, used when returning mcq detail."""

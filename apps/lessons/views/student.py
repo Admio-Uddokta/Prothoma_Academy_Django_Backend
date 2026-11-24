@@ -9,7 +9,12 @@ from apps.lessons.models import Lesson, Module, ModuleVideoLecture
 from apps.lessons.serializers import ModuleVideoLectureSerializer, LessonCreateSerializer, LessonSerializer, ModuleSerializer
 from apps.courses.services import get_module_access
 from apps.mcqs.models import CourseCQ, CourseMCQ, CQAttempt, MCQAttempt
-from apps.mcqs.serializers import MCQPublicSerializer, StudentCourseCQSerializer
+from apps.mcqs.serializers import (
+    MCQPublicSerializer,
+    StudentCourseCQSerializer,
+    StudentCQAttemptSerializer,
+    StudentMCQAttemptSerializer,
+)
 from apps.student_dashboard.serializers import LessonResourceSerializer
 from apps.student_dashboard.models import LessonProgress, ModuleVideoProgress, ProgressStatus
 from apps.student_dashboard.services.learning import recompute_course_progress
@@ -325,6 +330,31 @@ class ModuleContentDetailView(APIView):
         elif content_type == "mcq":
             response_type = "mcq_exam" if content.is_duration_enabled else "mcq_practice"
 
+        submission = None
+        if content_type == "cq":
+            submission = (
+                CQAttempt.objects.filter(user=request.user, cq=content, is_submitted=True)
+                .prefetch_related("answers__question")
+                .order_by("-submitted_at", "-id")
+                .first()
+            )
+            if submission:
+                submission = StudentCQAttemptSerializer(
+                    submission, context={"request": request}
+                ).data
+        elif content_type == "mcq" and (
+            content.is_duration_enabled or content.mode == CourseMCQ.Mode.QUIZ
+        ):
+            submission = (
+                MCQAttempt.objects.filter(user=request.user, mcq=content)
+                .order_by("-submitted_at", "-id")
+                .first()
+            )
+            if submission:
+                submission = StudentMCQAttemptSerializer(
+                    submission, context={"request": request}
+                ).data
+
         return Response(
             {
                 "message": "Content retrieved successfully",
@@ -333,7 +363,9 @@ class ModuleContentDetailView(APIView):
                     "is_completed": (
                         (content_type == "lesson" and request.user.is_authenticated)
                         or practice_completed
+                        or (content_type == "cq" and submission is not None)
                     ),
+                    "submission": submission,
                     "course": {"id": module.course_id, "name": module.course.name, "slug": module.course.slug},
                     "module": {"id": module.id, "title": module.title, "slug": module.slug},
                     "content": detail,
