@@ -11,7 +11,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import serializers
 
 from apps.access_management.common import HybridImageField
-from apps.courses.models import Category, Subcategory, Course, Bundle, BundleCourse, CourseHighlight
+from apps.courses.models import Category, Subcategory, Course, Bundle, BundleCourse
 
 class CategorySimpleSerializer(serializers.ModelSerializer):
     class Meta:
@@ -161,12 +161,6 @@ SubcategorySerializer = SubcategoryCreateUpdateSerializer
 
 
 
-class CourseHighlightSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = CourseHighlight
-        fields = ("id", "text", "order")
-
-
 class CourseListSerializer(serializers.ModelSerializer):
     category = serializers.SerializerMethodField(read_only=True)
     subcategory = SubcategorySimpleSerializer(read_only=True)
@@ -177,7 +171,6 @@ class CourseListSerializer(serializers.ModelSerializer):
     mcq_count = serializers.SerializerMethodField()
     cq_count = serializers.SerializerMethodField()
     is_enrolled = serializers.SerializerMethodField(read_only=True)
-    highlights = CourseHighlightSerializer(many=True, read_only=True)
 
     class Meta:
         model = Course
@@ -200,7 +193,6 @@ class CourseListSerializer(serializers.ModelSerializer):
             "category",
             "subcategory",
             "is_enrolled",
-            "highlights",
         )
 
     def get_category(self, obj):

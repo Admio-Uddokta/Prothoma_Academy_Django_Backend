@@ -51,7 +51,7 @@ class StudentCourseListView(APIView):
         courses = (
             Course.objects.filter(is_published=True)
             .select_related("subcategory__category")
-            .prefetch_related("modules", "highlights")
+            .prefetch_related("modules")
             .order_by("name")
         )
         p = request.query_params
@@ -134,7 +134,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
         return (
             Course.objects.filter(slug=course_slug, is_published=True)
             .select_related("subcategory__category", "teacher__user")
-            .prefetch_related("highlights", "teachers__user", module_prefetch)
+            .prefetch_related("teachers__user", module_prefetch)
             .first()
         )
 
@@ -147,7 +147,7 @@ class UnauthorizedStudentCourseDetailView(APIView):
                     "courses",
                     queryset=Course.objects.filter(is_published=True)
                     .select_related("subcategory__category", "teacher__user")
-                    .prefetch_related("highlights", module_prefetch)
+                    .prefetch_related(module_prefetch)
                     .order_by("bundle_courses__order", "id"),
                 )
             )

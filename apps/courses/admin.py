@@ -7,14 +7,8 @@ from apps.courses.models import (
     BundleCourse,
     Category,
     Course,
-    CourseHighlight,
     Subcategory,
 )
-
-
-class CourseHighlightInline(TabularInline):
-    model = CourseHighlight
-    extra = 1
 
 
 @admin.register(Category)
@@ -72,7 +66,6 @@ class CourseAdmin(ModelAdmin):
     autocomplete_fields = ("subcategory", "teacher", "teachers")
     readonly_fields = ("slug", "module_total", "lesson_total", "resource_total", "enrollment_count")
     date_hierarchy = "created_at"
-    inlines = [CourseHighlightInline]
 
     def get_queryset(self, request):
         return (

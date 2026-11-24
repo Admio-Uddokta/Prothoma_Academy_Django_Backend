@@ -135,15 +135,6 @@ class Course(models.Model):
     def effective_price(self):
         return self.discounted_price if self.discounted_price is not None else self.regular_price
 
-class CourseHighlight(models.Model):
-    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="highlights")
-    text = models.CharField(max_length=255)
-    order = models.PositiveIntegerField(default=0)
-
-    class Meta:
-        ordering = ["order", "id"]
-
-
 
 class Bundle(models.Model):
     name = models.CharField(max_length=255)
