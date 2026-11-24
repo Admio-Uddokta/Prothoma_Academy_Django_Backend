@@ -37,6 +37,24 @@ class CourseEnrollment(models.Model):
         constraints = [models.UniqueConstraint(fields=["user", "course"], name="uniq_enrollment_per_user_course")]
         indexes = [models.Index(fields=["user", "status"]), models.Index(fields=["course", "status"])]
 
+    def _update_course_enrollment_count(self, course_id=None):
+        target_course_id = course_id or self.course_id
+        if target_course_id:
+            from apps.courses.models import Course
+            active_count = CourseEnrollment.objects.filter(
+                course_id=target_course_id, status=EnrollmentStatus.ACTIVE
+            ).count()
+            Course.objects.filter(pk=target_course_id).update(enrollment_count=active_count)
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        self._update_course_enrollment_count()
+
+    def delete(self, *args, **kwargs):
+        course_id = self.course_id
+        super().delete(*args, **kwargs)
+        self._update_course_enrollment_count(course_id=course_id)
+
 
 
 class PaymentSubmission(models.Model):

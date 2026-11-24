@@ -690,6 +690,10 @@ class CourseWriteSerializer(serializers.ModelSerializer):
         subcategory = attrs.get("subcategory")
         selected_teachers = attrs.get("teachers")
 
+        if self.instance is None and is_admin_user and not teacher_profile:
+            if not selected_teachers:
+                raise serializers.ValidationError({"teachers": "Please select at least one teacher for this course."})
+
         if selected_teachers is not None and teacher_profile and not is_admin_user:
             if any(profile.pk != teacher_profile.pk for profile in selected_teachers):
                 raise serializers.ValidationError({"teachers": "Teachers can only manage courses assigned to them."})
@@ -758,9 +762,8 @@ class CourseWriteSerializer(serializers.ModelSerializer):
         selected_teachers = validated_data.pop("teachers", None)
         if selected_teachers is None:
             selected_teachers = [teacher_profile] if teacher_profile else []
-        if not selected_teachers and user and (user.is_staff or user.is_superuser):
-            fallback = TeacherProfile.objects.order_by("id").first()
-            selected_teachers = [fallback] if fallback else []
+        if not selected_teachers:
+            raise serializers.ValidationError({"teachers": "Please select at least one teacher for this course."})
         if teacher_profile is None and selected_teachers:
             teacher_profile = selected_teachers[0]
         if teacher_profile is None:

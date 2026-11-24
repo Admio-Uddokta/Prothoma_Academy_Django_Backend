@@ -387,3 +387,82 @@ class CourseImageApprovalTests(TestCase):
         bundle_items = response.data["data"]["bundles"]
         sample_bundle = next(item for item in bundle_items if item["slug"] == "batch-bundle-0")
         self.assertEqual(sample_bundle["total_courses_count"], 2)
+
+    def test_course_price_sync_with_effective_price(self):
+        # 1. When regular_price is set, price syncs to regular_price
+        c = Course(
+            name="Sync Test Course",
+            subcategory=self.subcategory,
+            regular_price=800,
+        )
+        c.save()
+        self.assertEqual(c.price, 800)
+
+        # 2. When discounted_price is set, price syncs to discounted_price
+        c.discounted_price = 500
+        c.save()
+        self.assertEqual(c.price, 500)
+
+        # 3. When discounted_price is cleared, price syncs back to regular_price
+        c.discounted_price = None
+        c.save()
+        self.assertEqual(c.price, 800)
+
+    def test_enrollment_count_auto_updates(self):
+        from apps.payments.models import CourseEnrollment, EnrollmentStatus
+
+        course = Course.objects.create(
+            name="Enrollment Count Course",
+            subcategory=self.subcategory,
+            price=100,
+        )
+        self.assertEqual(course.enrollment_count, 0)
+
+        user1 = User.objects.create_user(email="ec_user1@example.com", password="pass")
+        user2 = User.objects.create_user(email="ec_user2@example.com", password="pass")
+
+        # 1. Active enrollment increments count
+        e1 = CourseEnrollment.objects.create(user=user1, course=course, status=EnrollmentStatus.ACTIVE)
+        course.refresh_from_db()
+        self.assertEqual(course.enrollment_count, 1)
+
+        # 2. Second active enrollment increments count to 2
+        e2 = CourseEnrollment.objects.create(user=user2, course=course, status=EnrollmentStatus.ACTIVE)
+        course.refresh_from_db()
+        self.assertEqual(course.enrollment_count, 2)
+
+        # 3. Revoking one enrollment decrements count to 1
+        e2.status = EnrollmentStatus.REVOKED
+        e2.save()
+        course.refresh_from_db()
+        self.assertEqual(course.enrollment_count, 1)
+
+        # 4. Deleting enrollment decrements count to 0
+        e1.delete()
+        course.refresh_from_db()
+        self.assertEqual(course.enrollment_count, 0)
+
+    def test_admin_course_create_requires_explicit_teacher(self):
+        from apps.courses.serializers import CourseWriteSerializer
+
+        admin_user = User.objects.create_user(
+            email="admin_creator@example.com",
+            password="pass",
+            role=UserRole.SUPER_ADMIN,
+            is_staff=True,
+            is_superuser=True,
+        )
+
+        # Admin tries to create course without assigning teachers
+        serializer = CourseWriteSerializer(
+            data={
+                "name": "Admin Course No Teacher",
+                "category": self.category.id,
+                "subcategory": self.subcategory.id,
+                "regular_price": "500.00",
+            },
+            context={"request": type("Req", (), {"user": admin_user})()},
+        )
+        # Must fail with validation error asking for teacher selection instead of silently assigning a random teacher
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("teachers", serializer.errors)

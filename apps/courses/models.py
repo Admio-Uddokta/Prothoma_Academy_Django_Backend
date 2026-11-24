@@ -104,11 +104,21 @@ class Course(models.Model):
                 slug = f"{base_slug}-{counter}"
                 counter += 1
             self.slug = slug
+
+        # Keep price synchronized with discounted_price / regular_price
+        self.price = self.discounted_price if self.discounted_price is not None else self.regular_price
+
         super().save(*args, **kwargs)
         # Keep bundle regular prices aligned when an included course is repriced.
         bundles = Bundle.objects.filter(bundle_courses__course=self).distinct()
         for bundle in bundles:
             bundle.recalculate_regular_price()
+
+    def sync_enrollment_count(self):
+        count = self.enrollments.filter(status="active").count()
+        Course.objects.filter(pk=self.pk).update(enrollment_count=count)
+        self.enrollment_count = count
+        return count
 
     def delete(self, *args, **kwargs):
         bundle_ids = list(self.bundle_courses.values_list("bundle_id", flat=True).distinct())
