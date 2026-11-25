@@ -956,8 +956,6 @@ def build_public_modules_data(course):
 
         cqs_by_id = {cq.id: cq for cq in module.cqs.all()}
         mcqs_by_id = {mcq.id: mcq for mcq in module.course_mcqs.all()}
-        for lesson in lessons:
-            mcqs_by_id.update({mcq.id: mcq for mcq in lesson.mcqs.all()})
 
         cqs = sorted(cqs_by_id.values(), key=lambda cq: (cq.order, -cq.id))
         mcqs = sorted(mcqs_by_id.values(), key=lambda mcq: (mcq.order, -mcq.id))
