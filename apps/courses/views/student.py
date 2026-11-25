@@ -203,9 +203,10 @@ class UnauthorizedStudentCourseDetailView(APIView):
         seen_teacher_ids = set()
         teachers_data = []
         for c in bundle_courses:
-            if c.teacher_id and c.teacher_id not in seen_teacher_ids:
-                seen_teacher_ids.add(c.teacher_id)
-                teachers_data.append(serialize_public_teacher(c.teacher, request))
+            for profile in c.teachers.all():
+                if profile.is_published and profile.pk not in seen_teacher_ids:
+                    seen_teacher_ids.add(profile.pk)
+                    teachers_data.append(serialize_public_teacher(profile, request))
 
         curriculum = []
         free_module = None
