@@ -30,7 +30,7 @@ class ModuleCompletenessFilter(admin.SimpleListFilter):
         queryset = queryset.annotate(
             lesson_total=Count("lessons", distinct=True),
             resource_total=Count("lessons__resources", filter=Q(lessons__resources__is_published=True), distinct=True),
-            mcq_total=Count("course_mcqs", distinct=True) + Count("lessons__mcqs", distinct=True),
+            mcq_total=Count("course_mcqs", distinct=True),
             cq_total=Count("cqs", distinct=True),
         )
         if self.value() == "ready":
@@ -101,7 +101,7 @@ class ModuleAdmin(ModelAdmin):
             .annotate(
                 lesson_total=Count("lessons", distinct=True),
                 resource_total=Count("lessons__resources", filter=Q(lessons__resources__is_published=True), distinct=True),
-                mcq_total=Count("course_mcqs", distinct=True) + Count("lessons__mcqs", distinct=True),
+                mcq_total=Count("course_mcqs", distinct=True),
                 cq_total=Count("cqs", distinct=True),
                 video_total=Count("video_lectures", distinct=True),
             )
@@ -165,7 +165,6 @@ class LessonAdmin(ModelAdmin):
         "module",
         "order",
         "resource_total",
-        "mcq_total",
         "is_preview",
         "is_published",
         "updated_at",
@@ -177,13 +176,13 @@ class LessonAdmin(ModelAdmin):
     date_hierarchy = "created_at"
     list_per_page = 50
     inlines = (LessonResourceInline,)
-    readonly_fields = ("slug", "resource_total", "mcq_total", "created_at", "updated_at")
+    readonly_fields = ("slug", "resource_total", "created_at", "updated_at")
 
     fieldsets = (
         ("Basic Info", {"fields": ("module", "title", "slug", "order")}),
         ("Content", {"fields": ("description", "body_content")}),
         ("Visibility", {"fields": ("is_preview", "is_published")}),
-        ("Summary", {"fields": ("resource_total", "mcq_total")}),
+        ("Summary", {"fields": ("resource_total",)}),
         ("Audit", {"fields": ("created_at", "updated_at"), "classes": ("collapse",)}),
     )
 
@@ -193,18 +192,12 @@ class LessonAdmin(ModelAdmin):
             .select_related("module", "module__course")
             .annotate(
                 resource_total=Count("resources", distinct=True),
-                mcq_total=Count("mcqs", distinct=True),
             )
         )
 
     @admin.display(description="Resources", ordering="resource_total")
     def resource_total(self, obj):
         return obj.resource_total
-
-    @admin.display(description="MCQs", ordering="mcq_total")
-    def mcq_total(self, obj):
-        return obj.mcq_total
-
 
 @admin.register(LessonResource)
 class LessonResourceAdmin(ModelAdmin):

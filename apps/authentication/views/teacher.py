@@ -1,4 +1,4 @@
-from django.db.models import Count, Q
+from django.db.models import Count
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -137,7 +137,7 @@ class TeacherDirectoryView(APIView):
                 return api_error("Teacher profile not found.", status.HTTP_404_NOT_FOUND)
             data = TeacherProfileSerializer(profile, context={"request": request}).data
             courses = Course.objects.filter(
-                Q(teacher=profile) | Q(teachers=profile), is_published=True
+                teachers=profile, is_published=True
             ).distinct().select_related(
                 "subcategory__category"
             ).annotate(

@@ -24,6 +24,5 @@ def visible_lessons_qs():
     visible_lesson_resources = LessonResource.objects.filter(is_published=True).order_by("order", "created_at")
     return Lesson.objects.filter(is_published=True).order_by("order", "created_at").prefetch_related(
         Prefetch("resources", queryset=visible_lesson_resources),
-        "mcqs",
     )
 

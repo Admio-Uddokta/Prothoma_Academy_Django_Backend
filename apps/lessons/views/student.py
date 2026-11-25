@@ -60,7 +60,6 @@ class ModuleDetailView(APIView):
         def _build_items(module_obj):
             lessons = list(
                 Lesson.objects.filter(module=module_obj, is_published=True)
-                .prefetch_related("mcqs")
                 .order_by("order", "created_at")
             )
             video_lectures = list(

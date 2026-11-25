@@ -39,7 +39,7 @@ class ModuleListView(APIView):
             courses = Course.objects.all()
             if not user.is_staff:
                 courses = courses.filter(
-                    Q(teacher=profile) | Q(teachers=profile)
+                    Q(teachers=profile)
                 ).distinct()
             course, err = get_object_or_404_response(courses, "Course not found.", use_api_response=True, id=course_id)
             if err:
@@ -79,7 +79,7 @@ class ModuleListView(APIView):
         user = request.user
         course_id = request.query_params.get("course_id")
 
-        target_courses = Course.objects.all() if user.is_staff else Course.objects.filter(Q(teacher=profile) | Q(teachers=profile))
+        target_courses = Course.objects.all() if user.is_staff else Course.objects.filter(teachers=profile)
         course, err = get_object_or_404_response(target_courses, "Course not found.", use_api_response=True, id=course_id)
         if err:
             return err
@@ -102,7 +102,7 @@ class ModuleListView(APIView):
         course_id = request.query_params.get("course_id")
         module_id = request.query_params.get("module_id")
 
-        mods = Module.objects.all() if user.is_staff else Module.objects.filter(course__in=Course.objects.filter(Q(teacher=profile) | Q(teachers=profile)))
+        mods = Module.objects.all() if user.is_staff else Module.objects.filter(course__in=Course.objects.filter(teachers=profile))
         if course_id:
             mods = mods.filter(course_id=course_id)
         module, err = get_object_or_404_response(mods, "Module not found.", use_api_response=True, id=module_id)
@@ -125,7 +125,7 @@ class ModuleListView(APIView):
         course_id = request.query_params.get("course_id")
         module_id = request.query_params.get("module_id")
 
-        mods = Module.objects.all() if user.is_staff else Module.objects.filter(course__in=Course.objects.filter(Q(teacher=profile) | Q(teachers=profile)))
+        mods = Module.objects.all() if user.is_staff else Module.objects.filter(course__in=Course.objects.filter(teachers=profile))
         if course_id:
             mods = mods.filter(course_id=course_id)
         module, err = get_object_or_404_response(mods, "Module not found.", use_api_response=True, id=module_id)

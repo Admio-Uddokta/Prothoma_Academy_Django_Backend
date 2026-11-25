@@ -826,13 +826,12 @@ class CourseWriteSerializer(serializers.ModelSerializer):
 
 class CourseLessonDetailSerializer(serializers.ModelSerializer):
     resources = LessonResourceSerializer(many=True, read_only=True)
-    mcqs = CourseMCQListSerializer(many=True, read_only=True)
 
     class Meta:
         model = Lesson
         fields = (
             "id", "title", "description", "body_content", "order",
-            "is_preview", "is_published", "resources", "mcqs",
+            "is_preview", "is_published", "resources",
         )
 
 

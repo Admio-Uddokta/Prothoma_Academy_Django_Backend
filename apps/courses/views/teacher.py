@@ -322,7 +322,7 @@ class CourseListView(APIView):
         if user.is_staff or user.is_superuser or getattr(user, "role", "") in (UserRole.SUPER_ADMIN, UserRole.ADMIN):
             courses = Course.objects.select_related("subcategory__category")
         elif profile:
-            courses = Course.objects.filter(Q(teacher=profile) | Q(teachers=profile)).select_related("subcategory__category").distinct()
+            courses = Course.objects.filter(teachers=profile).select_related("subcategory__category").distinct()
         else:
             return err
 
@@ -395,7 +395,6 @@ class CourseDetailView(APIView):
         user = request.user
         courses = Course.objects.select_related("subcategory__category").prefetch_related(
             "teachers__user", "bundles", "modules__lessons__resources",
-            "modules__lessons__mcqs__questions",
             "modules__video_lectures", "modules__course_mcqs__questions", "modules__cqs__questions",
         )
         if user.is_staff or user.is_superuser or getattr(user, "role", "") in (UserRole.SUPER_ADMIN, UserRole.ADMIN):
@@ -403,7 +402,7 @@ class CourseDetailView(APIView):
         profile = getattr(user, "teacher_profile", None)
         if not profile:
             raise Http404
-        return get_object_or_404(courses.filter(Q(teacher=profile) | Q(teachers=profile)).distinct(), pk=course_id)
+        return get_object_or_404(courses.filter(teachers=profile).distinct(), pk=course_id)
 
     def get(self, request, course_id):
         course = self.get_object(request, course_id)
