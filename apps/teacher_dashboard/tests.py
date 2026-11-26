@@ -119,7 +119,7 @@ class EarningsCategoriesTests(TestCase):
         self.assertEqual(cat_map["rocket"]["amount"], 0.0)
         self.assertEqual(cat_map["bank"]["amount"], 0.0)
 
-    def test_enrollment_fallback_populates_other_category(self):
+    def test_enrollment_fallback_keeps_only_four_standard_categories(self):
         CourseEnrollment.objects.create(
             user=self.student,
             course=self.course_1,
@@ -128,12 +128,12 @@ class EarningsCategoriesTests(TestCase):
 
         data, cat_map = self._get_categories_map()
         self.assertEqual(data["total_earnings"]["value"], 5500.0)
-        self.assertIn("other", cat_map)
-        self.assertEqual(cat_map["other"]["amount"], 5500.0)
-        self.assertEqual(cat_map["other"]["formatted_amount"], "5,500")
-        self.assertEqual(cat_map["other"]["percentage"], 100.0)
+        self.assertEqual(list(cat_map.keys()), ["bkash", "rocket", "nagad", "bank"])
+        for item in cat_map.values():
+            self.assertEqual(item["amount"], 0.0)
+            self.assertEqual(item["percentage"], 0.0)
 
-    def test_unrecognized_method_included_under_other(self):
+    def test_unrecognized_method_excluded_and_alias_mapped_within_four_categories(self):
         PaymentSubmission.objects.create(
             user=self.student,
             course=self.course_1,
@@ -153,7 +153,6 @@ class EarningsCategoriesTests(TestCase):
 
         data, cat_map = self._get_categories_map()
         self.assertEqual(data["total_earnings"]["value"], 400.0)
+        self.assertEqual(list(cat_map.keys()), ["bkash", "rocket", "nagad", "bank"])
         self.assertEqual(cat_map["bank"]["amount"], 100.0)
-        self.assertEqual(cat_map["bank"]["percentage"], 25.0)
-        self.assertEqual(cat_map["other"]["amount"], 300.0)
-        self.assertEqual(cat_map["other"]["percentage"], 75.0)
+        self.assertEqual(cat_map["bank"]["percentage"], 100.0)

@@ -68,11 +68,11 @@ def _normalize_payment_method(raw_method):
     return PAYMENT_METHOD_ALIASES.get(cleaned, "other")
 
 
-def _build_earnings_categories(total_earnings):
+def _build_earnings_categories():
     """
-    Aggregate approved payment amounts by canonical payment method.
-    Falls back to 'other' when total_earnings comes from active CourseEnrollments
-    without approved PaymentSubmissions, or when submissions use 'other'/'cash'/etc.
+    Aggregate approved payment amounts across the 4 standard payment methods
+    (bkash, rocket, nagad, bank) using case- and alias-normalized summation.
+    Always returns exactly those 4 items.
     """
     method_stats_query = (
         PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.APPROVED)
@@ -85,20 +85,13 @@ def _build_earnings_categories(total_earnings):
         amount = Decimal(str(row["total"] or 0))
         if amount > 0:
             key = _normalize_payment_method(row["payment_method"])
-            method_totals[key] += amount
+            if key != "other":
+                method_totals[key] += amount
 
     total_categorized = sum(method_totals.values(), Decimal("0"))
-    total_earnings_dec = Decimal(str(total_earnings or 0))
-    if total_categorized == 0 and total_earnings_dec > 0:
-        method_totals["other"] = total_earnings_dec
-        total_categorized = total_earnings_dec
-
-    categories_to_render = list(STANDARD_PAYMENT_METHODS)
-    if method_totals.get("other", Decimal("0")) > 0:
-        categories_to_render.append(("other", "Other"))
 
     earnings_categories = []
-    for key, display_name in categories_to_render:
+    for key, display_name in STANDARD_PAYMENT_METHODS:
         cat_amount_dec = method_totals.get(key, Decimal("0"))
         cat_amount = float(cat_amount_dec)
         cat_percent = (
@@ -230,7 +223,7 @@ def build_row_1_financial(request, now):
     ).count()
 
     # 1.3 Earnings Categories (Breakdown by Payment Method)
-    earnings_categories = _build_earnings_categories(total_earnings)
+    earnings_categories = _build_earnings_categories()
 
     # 1.4 Earnings Statistics (Yearly filter — ?year=, monthly bar chart)
     target_year = _parse_year(request, now.year)
