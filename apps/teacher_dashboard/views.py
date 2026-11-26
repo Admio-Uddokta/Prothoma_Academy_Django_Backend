@@ -53,19 +53,35 @@ PAYMENT_METHOD_ALIASES = {
     "b-kash": "bkash",
     "rocket": "rocket",
     "dbbl": "rocket",
+    "রকেট": "rocket",
     "nagad": "nagad",
     "nogod": "nagad",
+    "নগদ": "nagad",
     "bank": "bank",
     "bank transfer": "bank",
     "bank_transfer": "bank",
     "bank-transfer": "bank",
+    "ব্যাংক": "bank",
+    "ব্যাংক ট্রান্সফার": "bank",
 }
+
+PAYMENT_METHOD_KEYWORDS = (
+    ("bkash", ("bkash", "b-kash", "বিকাশ")),
+    ("rocket", ("rocket", "dbbl", "রকেট")),
+    ("nagad", ("nagad", "nogod", "নগদ")),
+    ("bank", ("bank", "ব্যাংক")),
+)
 
 
 def _normalize_payment_method(raw_method):
-    """Map raw payment_method values (varying case, whitespace, aliases) to a canonical key."""
+    """Map raw payment_method values (English, Bengali, varying case/whitespace) to a canonical key."""
     cleaned = (raw_method or "").strip().lower()
-    return PAYMENT_METHOD_ALIASES.get(cleaned, "other")
+    if cleaned in PAYMENT_METHOD_ALIASES:
+        return PAYMENT_METHOD_ALIASES[cleaned]
+    for canonical, keywords in PAYMENT_METHOD_KEYWORDS:
+        if any(kw in cleaned for kw in keywords):
+            return canonical
+    return "other"
 
 
 def _build_earnings_categories():

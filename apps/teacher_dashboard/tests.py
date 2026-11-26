@@ -156,3 +156,49 @@ class EarningsCategoriesTests(TestCase):
         self.assertEqual(list(cat_map.keys()), ["bkash", "rocket", "nagad", "bank"])
         self.assertEqual(cat_map["bank"]["amount"], 100.0)
         self.assertEqual(cat_map["bank"]["percentage"], 100.0)
+
+    def test_bengali_payment_methods_mapped_correctly(self):
+        for idx in range(7):
+            PaymentSubmission.objects.create(
+                user=self.student,
+                course=self.course_1,
+                payment_method="বিকাশ",
+                transaction_id=f"TRX_BN_BKASH_{idx}",
+                amount=Decimal("500.00"),
+                status=PaymentSubmissionStatus.APPROVED,
+            )
+        PaymentSubmission.objects.create(
+            user=self.student,
+            course=self.course_2,
+            payment_method="নগদ",
+            transaction_id="TRX_BN_NAGAD",
+            amount=Decimal("500.00"),
+            status=PaymentSubmissionStatus.APPROVED,
+        )
+        PaymentSubmission.objects.create(
+            user=self.student,
+            course=self.course_3,
+            payment_method="রকেট",
+            transaction_id="TRX_BN_ROCKET",
+            amount=Decimal("500.00"),
+            status=PaymentSubmissionStatus.APPROVED,
+        )
+        PaymentSubmission.objects.create(
+            user=self.student,
+            course=self.course_3,
+            payment_method="ব্যাংক ট্রান্সফার",
+            transaction_id="TRX_BN_BANK",
+            amount=Decimal("500.00"),
+            status=PaymentSubmissionStatus.APPROVED,
+        )
+
+        data, cat_map = self._get_categories_map()
+        self.assertEqual(data["total_earnings"]["value"], 5000.0)
+        self.assertEqual(cat_map["bkash"]["amount"], 3500.0)
+        self.assertEqual(cat_map["bkash"]["percentage"], 70.0)
+        self.assertEqual(cat_map["nagad"]["amount"], 500.0)
+        self.assertEqual(cat_map["nagad"]["percentage"], 10.0)
+        self.assertEqual(cat_map["rocket"]["amount"], 500.0)
+        self.assertEqual(cat_map["rocket"]["percentage"], 10.0)
+        self.assertEqual(cat_map["bank"]["amount"], 500.0)
+        self.assertEqual(cat_map["bank"]["percentage"], 10.0)
