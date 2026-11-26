@@ -190,22 +190,17 @@ def _academic_level_matches(student_level, category_name):
 def _build_students_categories():
     """
     Build Row 2 students_categories distribution (Educational Level x Group %).
-    Uses StudentProfile academic fields first, and falls back to active CourseEnrollment
-    course categories/subcategories when profile level/group are blank.
+    Percentages are calculated over all students (including those with blank level/group),
+    using only StudentProfile.student_level and StudentProfile.student_group.
     """
     student_profiles = list(
         StudentProfile.objects.filter(user__role=UserRole.STUDENT)
-        .values("user_id", "student_level", "student_group")
+        .values("student_level", "student_group")
     )
-    enrollments_by_cat = defaultdict(list)
-    for row in CourseEnrollment.objects.filter(
-        status=EnrollmentStatus.ACTIVE,
-        course__subcategory__isnull=False,
-        course__subcategory__category__isnull=False,
-    ).values("user_id", "course__subcategory__name", "course__subcategory__category_id"):
-        enrollments_by_cat[row["course__subcategory__category_id"]].append(
-            (row["user_id"], row["course__subcategory__name"])
-        )
+    total_students = max(
+        User.objects.filter(role=UserRole.STUDENT).count(),
+        len(student_profiles),
+    )
 
     categories_distribution = {}
     group_names = set()
@@ -215,7 +210,6 @@ def _build_students_categories():
         group_names.update(sub.name for sub in subcategories)
 
         counts_by_sub = {sub.name: 0 for sub in subcategories}
-        matched_user_ids = set()
 
         for profile in student_profiles:
             if not _academic_level_matches(profile["student_level"], category.name):
@@ -234,19 +228,9 @@ def _build_students_categories():
 
             if matched_sub_name:
                 counts_by_sub[matched_sub_name] += 1
-                matched_user_ids.add(profile["user_id"])
 
-        seen_enrolled_pairs = set()
-        for user_id, sub_name in enrollments_by_cat.get(category.id, ()):
-            pair = (user_id, sub_name)
-            if user_id in matched_user_ids or pair in seen_enrolled_pairs or sub_name not in counts_by_sub:
-                continue
-            seen_enrolled_pairs.add(pair)
-            counts_by_sub[sub_name] += 1
-
-        cat_total = sum(counts_by_sub.values())
         categories_distribution[category.name] = {
-            sub.name: round((counts_by_sub[sub.name] / cat_total) * 100, 1) if cat_total else 0.0
+            sub.name: round((counts_by_sub[sub.name] / total_students) * 100, 1) if total_students else 0.0
             for sub in subcategories
         }
 
