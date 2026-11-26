@@ -382,7 +382,7 @@ class AdminCreateManualEnrollmentSerializer(serializers.Serializer):
         target_status = validated_data.get("status", EnrollmentStatus.ACTIVE)
         reason = validated_data.get("enrollment_reason", "Manual Enrollment by Admin")
         payment_amount = validated_data.get("payment_amount", Decimal("0.00"))
-        payment_method = validated_data.get("payment_method", "").strip() or "other"
+        payment_method = (validated_data.get("payment_method") or "").strip().lower() or "other"
         payment_status = validated_data.get("payment_status", "approved").strip().lower()
 
         enrollment, _ = CourseEnrollment.objects.update_or_create(

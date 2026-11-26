@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
 from django.db.models import Count, Q, Sum, IntegerField
@@ -39,6 +40,80 @@ def _format_money(amount):
 
 
 MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+STANDARD_PAYMENT_METHODS = [
+    ("bkash", "Bkash"),
+    ("rocket", "Rocket"),
+    ("nagad", "Nogod"),
+    ("bank", "Bank"),
+]
+
+PAYMENT_METHOD_ALIASES = {
+    "bkash": "bkash",
+    "b-kash": "bkash",
+    "rocket": "rocket",
+    "dbbl": "rocket",
+    "nagad": "nagad",
+    "nogod": "nagad",
+    "bank": "bank",
+    "bank transfer": "bank",
+    "bank_transfer": "bank",
+    "bank-transfer": "bank",
+}
+
+
+def _normalize_payment_method(raw_method):
+    """Map raw payment_method values (varying case, whitespace, aliases) to a canonical key."""
+    cleaned = (raw_method or "").strip().lower()
+    return PAYMENT_METHOD_ALIASES.get(cleaned, "other")
+
+
+def _build_earnings_categories(total_earnings):
+    """
+    Aggregate approved payment amounts by canonical payment method.
+    Falls back to 'other' when total_earnings comes from active CourseEnrollments
+    without approved PaymentSubmissions, or when submissions use 'other'/'cash'/etc.
+    """
+    method_stats_query = (
+        PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.APPROVED)
+        .values("payment_method")
+        .annotate(total=Sum("amount"))
+    )
+
+    method_totals = defaultdict(Decimal)
+    for row in method_stats_query:
+        amount = Decimal(str(row["total"] or 0))
+        if amount > 0:
+            key = _normalize_payment_method(row["payment_method"])
+            method_totals[key] += amount
+
+    total_categorized = sum(method_totals.values(), Decimal("0"))
+    total_earnings_dec = Decimal(str(total_earnings or 0))
+    if total_categorized == 0 and total_earnings_dec > 0:
+        method_totals["other"] = total_earnings_dec
+        total_categorized = total_earnings_dec
+
+    categories_to_render = list(STANDARD_PAYMENT_METHODS)
+    if method_totals.get("other", Decimal("0")) > 0:
+        categories_to_render.append(("other", "Other"))
+
+    earnings_categories = []
+    for key, display_name in categories_to_render:
+        cat_amount_dec = method_totals.get(key, Decimal("0"))
+        cat_amount = float(cat_amount_dec)
+        cat_percent = (
+            round(float((cat_amount_dec / total_categorized) * Decimal("100")), 1)
+            if total_categorized > 0
+            else 0.0
+        )
+        earnings_categories.append({
+            "method": key,
+            "display_name": display_name,
+            "amount": cat_amount,
+            "formatted_amount": _format_money(cat_amount_dec),
+            "percentage": cat_percent,
+        })
+    return earnings_categories
 
 
 def _check_dashboard_permission(user):
@@ -155,41 +230,7 @@ def build_row_1_financial(request, now):
     ).count()
 
     # 1.3 Earnings Categories (Breakdown by Payment Method)
-    method_stats_query = (
-        PaymentSubmission.objects.filter(status=PaymentSubmissionStatus.APPROVED)
-        .values("payment_method")
-        .annotate(total=Sum("amount"), count=Count("id"))
-    )
-    methods_map = {row["payment_method"].lower(): row for row in method_stats_query}
-
-    total_categorized_amount = sum(
-        float(row["total"] or 0) for row in methods_map.values()
-    )
-    if total_categorized_amount == 0 and float(total_earnings) > 0:
-        total_categorized_amount = float(total_earnings)
-
-    standard_methods = [
-        ("bkash", "Bkash"),
-        ("rocket", "Rocket"),
-        ("nagad", "Nogod"),
-        ("bank", "Bank"),
-    ]
-    earnings_categories = []
-    for key, display_name in standard_methods:
-        cat_data = methods_map.get(key)
-        cat_amount = float(cat_data["total"]) if cat_data and cat_data.get("total") else 0.0
-        cat_percent = (
-            round((cat_amount / total_categorized_amount) * 100, 1)
-            if total_categorized_amount > 0
-            else 0.0
-        )
-        earnings_categories.append({
-            "method": key,
-            "display_name": display_name,
-            "amount": cat_amount,
-            "formatted_amount": _format_money(cat_amount),
-            "percentage": cat_percent,
-        })
+    earnings_categories = _build_earnings_categories(total_earnings)
 
     # 1.4 Earnings Statistics (Yearly filter — ?year=, monthly bar chart)
     target_year = _parse_year(request, now.year)

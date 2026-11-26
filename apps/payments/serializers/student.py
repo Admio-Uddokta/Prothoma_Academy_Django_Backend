@@ -76,3 +76,7 @@ class StudentPaymentSubmissionCreateSerializer(serializers.Serializer):
     )
     payment_method = serializers.CharField(required=False, allow_blank=True, default="other")
     note = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate_payment_method(self, value):
+        cleaned = (value or "").strip().lower()
+        return cleaned or "other"
