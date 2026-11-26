@@ -12,7 +12,8 @@ from apps.payments.models import (
     PaymentSubmission,
     PaymentSubmissionStatus,
 )
-from apps.teacher_dashboard.views import build_row_1_financial
+from apps.student_dashboard.models import StudentProfile
+from apps.teacher_dashboard.views import build_row_1_financial, build_row_2_academic
 
 
 class EarningsCategoriesTests(TestCase):
@@ -202,3 +203,56 @@ class EarningsCategoriesTests(TestCase):
         self.assertEqual(cat_map["rocket"]["percentage"], 10.0)
         self.assertEqual(cat_map["bank"]["amount"], 500.0)
         self.assertEqual(cat_map["bank"]["percentage"], 10.0)
+
+
+class StudentsCategoriesTests(TestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.hsc = Category.objects.create(name="HSC-27", slug="hsc-27")
+        self.hsc_common, _ = Subcategory.objects.get_or_create(
+            category=self.hsc, name="Common", defaults={"slug": "hsc-common"}
+        )
+        self.hsc_science, _ = Subcategory.objects.get_or_create(
+            category=self.hsc, name="Science", defaults={"slug": "hsc-science"}
+        )
+
+        self.ssc = Category.objects.create(name="SSC-28", slug="ssc-28")
+        self.ssc_common, _ = Subcategory.objects.get_or_create(
+            category=self.ssc, name="Common", defaults={"slug": "ssc-common"}
+        )
+
+    def _get_students_categories(self):
+        req = Request(self.factory.get("/api/teacher/dashboard/academic/"))
+        return build_row_2_academic(req, timezone.now())["students_categories"]
+
+    def test_profile_level_variants_single_group_blank_and_percentage_sum(self):
+        # Student 1: HSC-27 Science
+        u1 = User.objects.create_user(email="hsc1@example.com", password="pass", role=UserRole.STUDENT)
+        StudentProfile.objects.create(user=u1, student_level="HSC-27", student_group="Science")
+
+        # Student 2: HSC-27 with blank group (must not dilute Science to 50%)
+        u2 = User.objects.create_user(email="hsc2@example.com", password="pass", role=UserRole.STUDENT)
+        StudentProfile.objects.create(user=u2, student_level="HSC-27", student_group="")
+
+        # Student 3: SSC 2028 formatted without hyphen and blank group (single-group level -> Common 100%)
+        u3 = User.objects.create_user(email="ssc1@example.com", password="pass", role=UserRole.STUDENT)
+        StudentProfile.objects.create(user=u3, student_level="SSC 2028", student_group="")
+
+        res = self._get_students_categories()
+        self.assertEqual(res["groups"], ["Common", "Science"])
+        self.assertEqual(res["levels"]["HSC-27"], {"Common": 0.0, "Science": 100.0})
+        self.assertEqual(res["levels"]["SSC-28"], {"Common": 100.0})
+
+    def test_enrollment_fallback_when_profile_level_blank(self):
+        u = User.objects.create_user(email="enrolled_ssc@example.com", password="pass", role=UserRole.STUDENT)
+        StudentProfile.objects.create(user=u, student_level="", student_group="")
+        course = Course.objects.create(
+            name="SSC Common Course",
+            slug="ssc-common-course",
+            subcategory=self.ssc_common,
+            is_published=True,
+        )
+        CourseEnrollment.objects.create(user=u, course=course, status=EnrollmentStatus.ACTIVE)
+
+        res = self._get_students_categories()
+        self.assertEqual(res["levels"]["SSC-28"], {"Common": 100.0})

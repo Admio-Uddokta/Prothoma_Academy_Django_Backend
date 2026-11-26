@@ -18,10 +18,12 @@ class StudentProfileForm(forms.ModelForm):
             "profile_picture",
             "student_institution",
             "student_level",
+            "student_group",
         )
         widgets = {
             "student_institution": forms.TextInput(attrs={"class": "w-full"}),
             "student_level": forms.TextInput(attrs={"class": "w-full"}),
+            "student_group": forms.TextInput(attrs={"class": "w-full"}),
         }
 
     def clean(self):
@@ -34,13 +36,13 @@ class StudentProfileForm(forms.ModelForm):
 @admin.register(StudentProfile)
 class StudentProfileAdmin(ModelAdmin):
     form = StudentProfileForm
-    list_display = ("user", "full_name", "student_institution", "student_level")
-    search_fields = ("user__email", "full_name", "student_institution", "student_level")
+    list_display = ("user", "full_name", "student_institution", "student_level", "student_group")
+    search_fields = ("user__email", "full_name", "student_institution", "student_level", "student_group")
     autocomplete_fields = ("user",)
 
     fieldsets = (
         ("Student", {"fields": ("user", "full_name", "phone_number", "profile_picture")}),
-        ("Academic Info", {"fields": ("student_institution", "student_level")}),
+        ("Academic Info", {"fields": ("student_institution", "student_level", "student_group")}),
     )
 
     def get_queryset(self, request):
