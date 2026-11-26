@@ -30,6 +30,7 @@ UNFOLD = {
                 "items": [
                     {"title": "Users", "icon": "person", "link": reverse_lazy("admin:authentication_user_changelist")},
                     {"title": "Teachers", "icon": "school", "link": reverse_lazy("admin:teacher_dashboard_teacherprofile_changelist")},
+                    {"title": "Students", "icon": "groups", "link": reverse_lazy("admin:student_dashboard_studentprofile_changelist")},
                     {"title": "Device Sessions", "icon": "devices", "link": reverse_lazy("admin:student_dashboard_studentdevicesession_changelist")},
                     {"title": "Email OTPs", "icon": "mark_email_read", "link": reverse_lazy("admin:authentication_otp_changelist")},
                 ],
