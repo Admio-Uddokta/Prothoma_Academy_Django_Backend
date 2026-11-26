@@ -190,16 +190,12 @@ def _academic_level_matches(student_level, category_name):
 def _build_students_categories():
     """
     Build Row 2 students_categories distribution (Educational Level x Group %).
-    Percentages are calculated over all students (including those with blank level/group),
-    using only StudentProfile.student_level and StudentProfile.student_group.
+    Uses only StudentProfile.student_level and StudentProfile.student_group
+    (no CourseEnrollment fallback), with per-level percentages summing to 100%.
     """
     student_profiles = list(
         StudentProfile.objects.filter(user__role=UserRole.STUDENT)
         .values("student_level", "student_group")
-    )
-    total_students = max(
-        User.objects.filter(role=UserRole.STUDENT).count(),
-        len(student_profiles),
     )
 
     categories_distribution = {}
@@ -229,8 +225,9 @@ def _build_students_categories():
             if matched_sub_name:
                 counts_by_sub[matched_sub_name] += 1
 
+        cat_total = sum(counts_by_sub.values())
         categories_distribution[category.name] = {
-            sub.name: round((counts_by_sub[sub.name] / total_students) * 100, 1) if total_students else 0.0
+            sub.name: round((counts_by_sub[sub.name] / cat_total) * 100, 1) if cat_total else 0.0
             for sub in subcategories
         }
 

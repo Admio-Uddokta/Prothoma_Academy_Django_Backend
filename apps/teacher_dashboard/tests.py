@@ -225,26 +225,25 @@ class StudentsCategoriesTests(TestCase):
         req = Request(self.factory.get("/api/teacher/dashboard/academic/"))
         return build_row_2_academic(req, timezone.now())["students_categories"]
 
-    def test_percentage_calculated_over_total_students_including_blank_levels(self):
-        # 2 students in HSC-27 Science
+    def test_per_level_percentage_without_enrollment_fallback(self):
+        # 2 students in HSC-27 Science + 1 student with blank level/group
         u1 = User.objects.create_user(email="hsc1@example.com", password="pass", role=UserRole.STUDENT)
         StudentProfile.objects.create(user=u1, student_level="hsc-27", student_group="science")
 
         u2 = User.objects.create_user(email="hsc2@example.com", password="pass", role=UserRole.STUDENT)
-        StudentProfile.objects.create(user=u2, student_level="HSC-27", student_group="Science")
+        StudentProfile.objects.create(user=u2, student_level="HSC-27", student_group="")
 
-        # 1 student in SSC 2028 with blank group (single-group level -> Common)
+        # 1 student in SSC 2028 with blank group (single-group level -> Common 100%)
         u3 = User.objects.create_user(email="ssc1@example.com", password="pass", role=UserRole.STUDENT)
         StudentProfile.objects.create(user=u3, student_level="SSC 2028", student_group="")
 
-        # 1 student with completely blank level and group (still part of total_students = 4)
         u4 = User.objects.create_user(email="blank@example.com", password="pass", role=UserRole.STUDENT)
         StudentProfile.objects.create(user=u4, student_level="", student_group="")
 
         res = self._get_students_categories()
         self.assertEqual(res["groups"], ["Common", "Science"])
-        self.assertEqual(res["levels"]["HSC-27"], {"Common": 0.0, "Science": 50.0})
-        self.assertEqual(res["levels"]["SSC-28"], {"Common": 25.0})
+        self.assertEqual(res["levels"]["HSC-27"], {"Common": 0.0, "Science": 100.0})
+        self.assertEqual(res["levels"]["SSC-28"], {"Common": 100.0})
 
     def test_no_enrollment_fallback_when_profile_level_blank(self):
         u = User.objects.create_user(email="enrolled_ssc@example.com", password="pass", role=UserRole.STUDENT)
