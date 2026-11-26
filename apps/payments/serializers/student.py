@@ -72,7 +72,7 @@ class StudentPaymentSubmissionCreateSerializer(serializers.Serializer):
     )
     bkash_phone_number = serializers.RegexField(
         regex=r"^01[3-9]\d{8}$",
-        error_messages={"invalid": "Invalid phone number. Must be a valid Bangladesh mobile number (01XXXXXXXXX)."},
+        error_messages={"invalid": "Invalid phone number. Must be a valid Bangladesh mobile number"},
     )
     payment_method = serializers.CharField(required=False, allow_blank=True, default="other")
     note = serializers.CharField(required=False, allow_blank=True, default="")

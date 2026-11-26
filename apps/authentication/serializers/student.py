@@ -34,9 +34,23 @@ class StudentRegisterSerializer(_PhoneMixin, serializers.Serializer):
         contact = validated_data.pop("email_or_phone")
         if self._is_phone(contact):
             normalized = contact.replace(" ", "").replace("-", "")
-            user = User.objects.create_user(phone_number=normalized, password=validated_data["password"], full_name=validated_data["full_name"], role=UserRole.STUDENT)
+            user = User.objects.create_user(
+                phone_number=normalized,
+                password=validated_data["password"],
+                full_name=validated_data["full_name"],
+                role=UserRole.STUDENT,
+                is_active=False,
+                is_verified=False,
+            )
         else:
-            user = User.objects.create_user(email=contact.lower(), password=validated_data["password"], full_name=validated_data["full_name"], role=UserRole.STUDENT)
+            user = User.objects.create_user(
+                email=contact.lower(),
+                password=validated_data["password"],
+                full_name=validated_data["full_name"],
+                role=UserRole.STUDENT,
+                is_active=False,
+                is_verified=False,
+            )
         try:
             StudentProfile.objects.update_or_create(
                 user=user,
@@ -54,16 +68,32 @@ class StudentLoginSerializer(_PhoneMixin, serializers.Serializer):
     email_or_phone = serializers.CharField()
     password = serializers.CharField(write_only=True)
 
+    def _validate_student_account(self, user):
+        if user.role != UserRole.STUDENT and not user.is_superuser:
+            raise serializers.ValidationError({"detail": "Student account required"})
+        if not user.is_verified and not user.is_superuser:
+            raise serializers.ValidationError({"detail": "Account is not verified. Please verify your OTP."})
+        if not user.is_active:
+            raise serializers.ValidationError({"detail": "Account is inactive"})
+
     def validate(self, data):
         contact = data.get("email_or_phone")
         password = data.get("password")
-        user = authenticate(username=contact.replace(" ", "").replace("-", "") if self._is_phone(contact) else contact.lower(), password=password)
+        is_phone = self._is_phone(contact)
+        normalized_contact = contact.replace(" ", "").replace("-", "") if is_phone else contact.lower()
+
+        user = authenticate(username=normalized_contact, password=password)
         if not user:
+            candidate = (
+                User.objects.filter(phone_number=normalized_contact).first()
+                if is_phone
+                else User.objects.filter(email__iexact=normalized_contact).first()
+            )
+            if candidate and candidate.check_password(password):
+                self._validate_student_account(candidate)
             raise serializers.ValidationError({"detail": "Invalid credentials"})
-        if user.role != UserRole.STUDENT and not user.is_superuser:
-            raise serializers.ValidationError({"detail": "Student account required"})
-        if not user.is_active:
-            raise serializers.ValidationError({"detail": "Account is inactive"})
+
+        self._validate_student_account(user)
         data["user"] = user
         return data
 

@@ -212,3 +212,80 @@ class AuthRefactorUnitTests(TestCase):
         self.assertEqual(res.data["message"], "Password updated successfully.")
         self.teacher.refresh_from_db()
         self.assertTrue(self.teacher.check_password("new-teacher-password-888"))
+
+    @patch("apps.authentication.services.otp_service.send_verification_email", return_value=True)
+    def test_student_registration_requires_otp_verification_before_login(self, mock_email):
+        reg_res = self.client.post(
+            "/api/student/authentication/register/",
+            {
+                "full_name": "New Student",
+                "email_or_phone": "new_unverified_student@example.com",
+                "password": "Password123!",
+                "confirm_password": "Password123!",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_res.status_code, 201)
+
+        user = User.objects.get(email="new_unverified_student@example.com")
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.is_verified)
+
+        # Login must fail before OTP verification
+        login_before = self.client.post(
+            "/api/student/authentication/login/",
+            {
+                "email_or_phone": "new_unverified_student@example.com",
+                "password": "Password123!",
+            },
+            format="json",
+        )
+        self.assertEqual(login_before.status_code, 400)
+        self.assertIn("not verified", str(login_before.data).lower())
+
+        # Verify OTP activates the student and allows login
+        otp = OTP.objects.get(user=user, is_used=False)
+        verify_res = self.client.post(
+            "/api/student/authentication/verify-otp/",
+            {
+                "email_or_phone": "new_unverified_student@example.com",
+                "otp": otp.code,
+                "otp_type": "register",
+            },
+            format="json",
+        )
+        self.assertEqual(verify_res.status_code, 200)
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.is_verified)
+
+        login_after = self.client.post(
+            "/api/student/authentication/login/",
+            {
+                "email_or_phone": "new_unverified_student@example.com",
+                "password": "Password123!",
+                "force": True,
+            },
+            format="json",
+        )
+        self.assertEqual(login_after.status_code, 200)
+        self.assertIn("access_token", login_after.data)
+
+    def test_legacy_active_but_unverified_student_cannot_login(self):
+        User.objects.create_user(
+            email="legacy_unverified@example.com",
+            password="Password123!",
+            role=UserRole.STUDENT,
+            is_active=True,
+            is_verified=False,
+        )
+        res = self.client.post(
+            "/api/student/authentication/login/",
+            {
+                "email_or_phone": "legacy_unverified@example.com",
+                "password": "Password123!",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("not verified", str(res.data).lower())

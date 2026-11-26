@@ -11,7 +11,7 @@ from apps.payments.models import PaymentSubmission, PaymentSubmissionStatus
 from apps.payments.payments import (
     create_bundle_payment_submission,
     create_or_update_payment_submission,
-    ensure_enrollment,
+    enroll_free_target,
 )
 from apps.payments.serializers import (
     StudentPaymentSubmissionCreateSerializer,
@@ -74,25 +74,22 @@ class StudentSubmitPaymentFormView(APIView):
         if target_type == "bundle" and not target.courses.exists():
             return Response({"message": "This bundle has no courses."}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Free target check: immediately enroll without requiring payment transaction fields
+        # Free target check: immediately enroll and record in PaymentSubmission without requiring transaction fields
         if target.is_free:
+            enroll_free_target(request.user, target, target_type=target_type)
             if target_type == "bundle":
-                for course in target.courses.all():
-                    ensure_enrollment(request.user, course)
                 return Response(
                     {"message": f'"{target.name}" is free and all its courses have been added to your account.'},
                     status=status.HTTP_200_OK,
                 )
-            else:
-                ensure_enrollment(request.user, target)
-                return Response(
-                    {"message": f'"{target.name}" is free and has been added to your account.'},
-                    status=status.HTTP_200_OK,
-                )
+            return Response(
+                {"message": f'"{target.name}" is free and has been added to your account.'},
+                status=status.HTTP_200_OK,
+            )
 
         payload = StudentPaymentSubmissionCreateSerializer(data=request.data)
         if not payload.is_valid():
-            return Response({"message": "Invalid payment details.", "errors": payload.errors}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"message": "Invalid Phone number. Please Check and try again."}, status=status.HTTP_400_BAD_REQUEST)
         data = payload.validated_data
         target_filter = {"bundle" if target_type == "bundle" else "course": target}
         if PaymentSubmission.objects.filter(user=request.user, status=PaymentSubmissionStatus.PENDING, **target_filter).exists():

@@ -1,7 +1,11 @@
+from decimal import Decimal
 from django.utils import timezone
 from django.db import transaction
 
 from apps.payments.models import CourseEnrollment, EnrollmentStatus, PaymentSubmission, PaymentSubmissionStatus
+
+
+FREE_PAYMENT_LABEL = "ফ্রী"
 
 
 def ensure_enrollment(user, course, granted_by=None):
@@ -14,6 +18,36 @@ def ensure_enrollment(user, course, granted_by=None):
         },
     )
     return enrollment
+
+
+@transaction.atomic
+def enroll_free_target(user, target, target_type="course"):
+    """Grant active enrollment(s) for a free course or bundle and record an approved payment entry."""
+    if target_type == "bundle":
+        for course in target.courses.all():
+            ensure_enrollment(user, course)
+        target_filter = {"bundle": target}
+    else:
+        ensure_enrollment(user, target)
+        target_filter = {"course": target}
+
+    submission = PaymentSubmission.objects.filter(
+        user=user,
+        status=PaymentSubmissionStatus.APPROVED,
+        **target_filter,
+    ).first()
+    if submission is None:
+        submission = PaymentSubmission.objects.create(
+            user=user,
+            payment_method=FREE_PAYMENT_LABEL,
+            transaction_id=FREE_PAYMENT_LABEL,
+            bkash_phone_number="",
+            amount=Decimal("0"),
+            status=PaymentSubmissionStatus.APPROVED,
+            reviewed_at=timezone.now(),
+            **target_filter,
+        )
+    return submission
 
 
 def create_or_update_payment_submission(user, course, payment_method, transaction_id, amount=0, bkash_phone_number="", note=""):
