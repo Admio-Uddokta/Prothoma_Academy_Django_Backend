@@ -44,6 +44,19 @@ class ModuleVideoLectureSerializer(serializers.ModelSerializer):
     def get_youtube_embed_url(self, obj):
         return obj.get_youtube_embed_url()
 
+    def update(self, instance, validated_data):
+        uploaded_file = validated_data.get("file")
+        new_external_url = validated_data.get("external_url")
+        new_embed_url = validated_data.get("embed_url")
+        if uploaded_file:
+            if "external_url" not in validated_data:
+                validated_data["external_url"] = ""
+            if "embed_url" not in validated_data:
+                validated_data["embed_url"] = ""
+        elif (new_external_url or new_embed_url) and "file" not in validated_data:
+            validated_data["file"] = None
+        return super().update(instance, validated_data)
+
 
 class ModuleSerializer(serializers.ModelSerializer):
     slug = serializers.SlugField(read_only=True)
@@ -295,6 +308,8 @@ class LessonCreateSerializer(serializers.ModelSerializer):
 
                 if r_id and r_id in existing_resources:
                     resource = existing_resources[r_id]
+                    old_external_url = resource.external_url
+                    old_embed_url = resource.embed_url
                     resource.title = (resource_data.get("title") or "Untitled").strip() or "Untitled"
                     resource.content_type = content_type
                     resource.order = int(resource_data.get("order") or index)
@@ -305,8 +320,26 @@ class LessonCreateSerializer(serializers.ModelSerializer):
                     resource.embed_url = embed_url
                     resource.duration_seconds = int(resource_data.get("duration_seconds") or 0)
 
+                    explicit_clear = bool(resource_data.get("clear_file")) or (
+                        "file" in resource_data
+                        and resource_data.get("file") in (None, "")
+                        and not resource_data.get("file_url")
+                    )
+                    switched_to_non_file_type = content_type in (
+                        LessonResourceType.TEXT,
+                        LessonResourceType.MCQ,
+                        LessonResourceType.EXTERNAL_LINK,
+                        LessonResourceType.EMBED,
+                    )
+                    switched_to_link = bool(
+                        (external_url and external_url != old_external_url)
+                        or (embed_url and embed_url != old_embed_url)
+                    )
+
                     if uploaded_file:
                         resource.file = uploaded_file
+                    elif explicit_clear or switched_to_non_file_type or switched_to_link:
+                        resource.file = None
                     resource.save()
                 else:
                     kwargs = {

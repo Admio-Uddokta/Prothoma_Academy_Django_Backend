@@ -272,6 +272,16 @@ class CourseMCQQuestionSerializer(serializers.ModelSerializer):
         return request.build_absolute_uri(url) if request else url
 
 
+def _sync_file_and_url_pairs(validated_data, pairs):
+    """Clear stale uploaded files when a link URL is set, and vice versa."""
+    for file_field, url_field in pairs:
+        if validated_data.get(file_field):
+            if url_field not in validated_data:
+                validated_data[url_field] = ""
+        elif validated_data.get(url_field) and file_field not in validated_data:
+            validated_data[file_field] = None
+
+
 class CourseMCQQuestionCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseMCQQuestion
@@ -295,6 +305,17 @@ class CourseMCQQuestionCreateSerializer(serializers.ModelSerializer):
             "explanation_audio",
         )
         read_only_fields = ("id",)
+
+    def update(self, instance, validated_data):
+        _sync_file_and_url_pairs(
+            validated_data,
+            (
+                ("explanation_image", "explanation_image_url"),
+                ("explanation_audio", "explanation_audio_url"),
+                ("explanation_video", "explanation_video_url"),
+            ),
+        )
+        return super().update(instance, validated_data)
 
 class CourseMCQListSerializer(serializers.ModelSerializer):
     """Read serializer — used for list, detail, and as the response after create/update."""
@@ -496,6 +517,8 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
 
         if uploaded_image:
             question_obj.image = uploaded_image
+        elif item.get("clear_image"):
+            question_obj.image = None
         elif item.get("image"):
             cleaned = clean_media_path(item.get("image"))
             if cleaned:
@@ -503,11 +526,18 @@ class CourseMCQCreateSerializer(serializers.ModelSerializer):
 
         if uploaded_explanation_image:
             question_obj.explanation_image = uploaded_explanation_image
+        elif item.get("clear_explanation_image") or fields_to_set["explanation_image_url"]:
+            question_obj.explanation_image = None
 
         if uploaded_explanation_audio:
             question_obj.explanation_audio = uploaded_explanation_audio
+        elif item.get("clear_explanation_audio") or fields_to_set["explanation_audio_url"]:
+            question_obj.explanation_audio = None
+
         if uploaded_explanation_video:
             question_obj.explanation_video = uploaded_explanation_video
+        elif item.get("clear_explanation_video") or fields_to_set["explanation_video_url"]:
+            question_obj.explanation_video = None
 
         question_obj.save()
         return question_obj
@@ -573,6 +603,16 @@ class CourseCQQuestionSerializer(serializers.ModelSerializer):
             if course and not course.teachers.filter(pk=profile.pk).exists():
                 raise serializers.ValidationError("You can only manage questions for your assigned courses.")
         return value
+
+    def update(self, instance, validated_data):
+        _sync_file_and_url_pairs(
+            validated_data,
+            (
+                ("question_image", "question_image_url"),
+                ("answer_attachment", "answer_attachment_url"),
+            ),
+        )
+        return super().update(instance, validated_data)
 
 
 class CourseCQSerializer(serializers.ModelSerializer):

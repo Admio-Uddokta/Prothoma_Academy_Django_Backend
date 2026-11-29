@@ -1,4 +1,8 @@
+from pathlib import Path
+
 from django.contrib.auth import authenticate, get_user_model
+from django.core.files import File
+from django.core.files.storage import default_storage
 from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework import serializers
@@ -7,9 +11,32 @@ from apps.access_management.common import HybridImageField
 from apps.authentication.models import OTP, PasswordResetSession, UserRole
 from apps.courses.models import Course
 from apps.teacher_dashboard.models import TeacherProfile
+from project.media_cleanup import is_local_storage_path, schedule_media_cleanup
 from .common import _PhoneMixin
 
 User = get_user_model()
+
+
+def _normalize_profile_picture_input(mutable_data, *, allow_local_path=False):
+    """Normalize alias keys and strip URL/empty string values from profile_picture."""
+    for alias in ("avatar", "profile_picture_file"):
+        if alias in mutable_data:
+            alias_val = mutable_data.pop(alias)
+            if "profile_picture" not in mutable_data:
+                mutable_data["profile_picture"] = alias_val
+
+    if "profile_picture" in mutable_data:
+        pic_val = mutable_data["profile_picture"]
+        if pic_val is None:
+            mutable_data.pop("profile_picture")
+        elif isinstance(pic_val, str):
+            is_valid_staged = (
+                allow_local_path
+                and is_local_storage_path(pic_val)
+                and default_storage.exists(pic_val.strip())
+            )
+            if not is_valid_staged:
+                mutable_data.pop("profile_picture")
 
 class TeacherRegisterSerializer(_PhoneMixin, serializers.Serializer):
     email_or_phone = serializers.CharField()
@@ -177,21 +204,7 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
             if "current_password" not in mutable_data:
                 mutable_data["current_password"] = val
 
-        # Handle profile_picture upload vs string URL
-        if "profile_picture" in mutable_data:
-            pic_val = mutable_data["profile_picture"]
-            if isinstance(pic_val, str) or pic_val is None:
-                mutable_data.pop("profile_picture")
-
-        if "avatar" in mutable_data and "profile_picture" not in mutable_data:
-            mutable_data["profile_picture"] = mutable_data.pop("avatar")
-        elif "avatar" in mutable_data:
-            mutable_data.pop("avatar")
-
-        if "profile_picture_file" in mutable_data and "profile_picture" not in mutable_data:
-            mutable_data["profile_picture"] = mutable_data.pop("profile_picture_file")
-        elif "profile_picture_file" in mutable_data:
-            mutable_data.pop("profile_picture_file")
+        _normalize_profile_picture_input(mutable_data, allow_local_path=True)
 
         # Normalize teacher_subject if string (e.g. JSON string or comma-separated from form-data)
         subj = mutable_data.get("teacher_subject")
@@ -335,7 +348,21 @@ class TeacherProfileSerializer(serializers.ModelSerializer):
             setattr(instance, attr, value)
 
         if profile_picture is not None:
-            instance.profile_picture = profile_picture
+            if (
+                isinstance(profile_picture, str)
+                and is_local_storage_path(profile_picture)
+                and profile_picture.startswith("staged_approvals/")
+                and default_storage.exists(profile_picture)
+            ):
+                with default_storage.open(profile_picture, "rb") as staged_file:
+                    instance.profile_picture.save(
+                        Path(profile_picture).name,
+                        File(staged_file),
+                        save=False,
+                    )
+                schedule_media_cleanup([profile_picture])
+            else:
+                instance.profile_picture = profile_picture
 
         instance.save()
         return instance
@@ -408,21 +435,7 @@ class StaffProfileSerializer(serializers.ModelSerializer):
         if "old_password" in mutable_data and "current_password" not in mutable_data:
             mutable_data["current_password"] = mutable_data.get("old_password")
 
-        # Handle profile_picture
-        if "profile_picture" in mutable_data:
-            val = mutable_data["profile_picture"]
-            if isinstance(val, str) or val is None:
-                mutable_data.pop("profile_picture")
-
-        if "avatar" in mutable_data and "profile_picture" not in mutable_data:
-            mutable_data["profile_picture"] = mutable_data.pop("avatar")
-        elif "avatar" in mutable_data:
-            mutable_data.pop("avatar")
-
-        if "profile_picture_file" in mutable_data and "profile_picture" not in mutable_data:
-            mutable_data["profile_picture"] = mutable_data.pop("profile_picture_file")
-        elif "profile_picture_file" in mutable_data:
-            mutable_data.pop("profile_picture_file")
+        _normalize_profile_picture_input(mutable_data, allow_local_path=False)
 
         return super().to_internal_value(mutable_data)
 

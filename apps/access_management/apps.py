@@ -16,4 +16,7 @@ class AccessManagementConfig(AppConfig):
     verbose_name = 'Access Management & Permissions'
 
     def ready(self):
+        from project.media_cleanup import register_media_cleanup_signals
+
+        register_media_cleanup_signals()
         post_migrate.connect(_auto_seed_permissions, sender=self)

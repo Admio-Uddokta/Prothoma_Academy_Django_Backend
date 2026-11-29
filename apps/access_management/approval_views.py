@@ -48,7 +48,19 @@ def create_approval(request, request_type, action, payload=None, target_id=None,
                 picture_url = request.build_absolute_uri(profile.profile_picture.url) if request else profile.profile_picture.url
             else:
                 picture_url = None
-            display_changes["profile_picture"] = {"current": picture_url, "new": picture_url}
+            new_picture = proposed.get("profile_picture")
+            if isinstance(new_picture, str) and new_picture.strip():
+                if new_picture.startswith(("http://", "https://")):
+                    new_picture_url = new_picture
+                else:
+                    try:
+                        storage_url = default_storage.url(new_picture)
+                        new_picture_url = request.build_absolute_uri(storage_url) if request else storage_url
+                    except Exception:
+                        new_picture_url = picture_url
+            else:
+                new_picture_url = picture_url
+            display_changes["profile_picture"] = {"current": picture_url, "new": new_picture_url}
             category_ids = list(profile.assigned_categories.order_by("id").values_list("id", flat=True))
             display_changes["assigned_categories"] = {"current": category_ids, "new": category_ids}
             display_changes["assigned_categories_count"] = {"current": len(category_ids), "new": len(category_ids)}
@@ -128,11 +140,17 @@ def create_approval(request, request_type, action, payload=None, target_id=None,
     )
 
 
-def approval_payload(data):
+def approval_payload(data, *, allowed_keys=None, key_aliases=None):
     """Convert DRF input into JSON data; stages file uploads to storage."""
     result = {}
+    key_aliases = key_aliases or {}
     entries = data.lists() if hasattr(data, "lists") else data.items()
-    for key, value in entries:
+    for raw_key, value in entries:
+        key = key_aliases.get(raw_key, raw_key)
+        if allowed_keys is not None and key not in allowed_keys:
+            continue
+        if key in result and raw_key != key:
+            continue
         if isinstance(value, list) and len(value) == 1:
             value = value[0]
         if isinstance(value, UploadedFile):
