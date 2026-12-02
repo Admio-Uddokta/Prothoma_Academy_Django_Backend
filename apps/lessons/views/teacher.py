@@ -324,6 +324,10 @@ class NextResourceIdView(APIView):
         if err:
             return err
 
+        category = request.query_params.get("category")
+        subcategory = request.query_params.get("subcategory")
+        course = request.query_params.get("course")
+
         # Build base queryset
         queryset = LessonResource.objects.all()
         # Apply optional filters

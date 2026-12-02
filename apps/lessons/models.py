@@ -102,6 +102,7 @@ class LessonResourceType(models.TextChoices):
     EXTERNAL_LINK = "external_link", "External Link"
     EMBED = "embed", "Embedded Content"
     IMAGE = "image", "Image"
+    # WEB_URL = "web_url", "Web URL"
 
 
 class ModuleVideoLecture(models.Model):
