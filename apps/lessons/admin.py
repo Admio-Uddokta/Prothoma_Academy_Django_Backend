@@ -236,7 +236,8 @@ class LessonResourceAdmin(ModelAdmin):
         if obj.content_type == LessonResourceType.VIDEO and obj.file:
             return format_html('<video controls preload="none" style="max-height:100px;max-width:180px;"><source src="{}"></video>', obj.file.url)
         if obj.external_url:
-            return format_html('<a href="{}" target="_blank" rel="noopener noreferrer">Open external link</a>', obj.external_url)
+            label = "Open web URL" if obj.content_type == LessonResourceType.WEB_URL else "Open external link"
+            return format_html('<a href="{}" target="_blank" rel="noopener noreferrer">{}</a>', obj.external_url, label)
         if obj.embed_url:
             return format_html('<a href="{}" target="_blank" rel="noopener noreferrer">Open embedded link</a>', obj.embed_url)
         if obj.text_content:

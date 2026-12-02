@@ -200,6 +200,15 @@ class LessonCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("You can only add lessons to your own modules.")
         return module
 
+    @staticmethod
+    def _extract_external_url(resource_data):
+        return (
+            resource_data.get("external_url", "")
+            or resource_data.get("web_url", "")
+            or resource_data.get("youtube_url", "")
+            or resource_data.get("video_url", "")
+        )
+
     def validate_resources(self, resources):
         if resources in (None, ""):
             return []
@@ -218,6 +227,10 @@ class LessonCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(f"Unsupported content_type '{content_type}'.")
             if content_type == "youtube" and not (resource.get("youtube_url") or resource.get("external_url")):
                 raise serializers.ValidationError("YouTube media items require a youtube_url or external_url.")
+            if content_type == LessonResourceType.WEB_URL and not str(
+                resource.get("external_url") or resource.get("web_url") or ""
+            ).strip():
+                raise serializers.ValidationError("Web URL items require an external_url or web_url.")
         return resources
 
     @transaction.atomic
@@ -236,7 +249,7 @@ class LessonCreateSerializer(serializers.ModelSerializer):
             if content_type == "youtube":
                 content_type = LessonResourceType.VIDEO
             text_content = resource_data.get("text_content", "")
-            external_url = resource_data.get("external_url", "") or resource_data.get("youtube_url", "") or resource_data.get("video_url", "")
+            external_url = self._extract_external_url(resource_data)
             embed_url = resource_data.get("embed_url", "")
 
             if content_type == LessonResourceType.VIDEO and not embed_url:
@@ -300,7 +313,7 @@ class LessonCreateSerializer(serializers.ModelSerializer):
                 if content_type == "youtube":
                     content_type = LessonResourceType.VIDEO
                 text_content = resource_data.get("text_content", "")
-                external_url = resource_data.get("external_url", "") or resource_data.get("youtube_url", "") or resource_data.get("video_url", "")
+                external_url = self._extract_external_url(resource_data)
                 embed_url = resource_data.get("embed_url", "")
 
                 if content_type == LessonResourceType.VIDEO and not embed_url:
@@ -330,6 +343,7 @@ class LessonCreateSerializer(serializers.ModelSerializer):
                         LessonResourceType.MCQ,
                         LessonResourceType.EXTERNAL_LINK,
                         LessonResourceType.EMBED,
+                        LessonResourceType.WEB_URL,
                     )
                     switched_to_link = bool(
                         (external_url and external_url != old_external_url)
