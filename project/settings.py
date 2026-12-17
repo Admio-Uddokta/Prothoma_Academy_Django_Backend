@@ -22,7 +22,8 @@ SECRET_KEY = config('SECRET_KEY', default='django-insecure-change-me')
 DEBUG = config('DEBUG', default=True, cast=_cast_debug)
 ALLOWED_HOSTS = [
     "api.prothomaacademy.com",
-    "*",]
+    "teacher.prothomaacademy.com",
+    "prothomaacademy.com",]
 
 
 CORS_ALLOWED_ORIGINS = [
@@ -40,7 +41,7 @@ CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:8000",
     "https://api.prothomaacademy.com",
-    "https://temporary.api.prothomaacademy.com",
+    # "https://temporary.api.prothomaacademy.com",
     
 ]
 
